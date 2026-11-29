@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "@/app/generated/prisma/client";
 import { scanBrokenLinks } from "./crawl";
 import { BROKEN_LINK_REPORT_ID, parseBrokenLinkReport } from "./report";
-import type { BrokenLinkReport } from "./types";
+import { BROKEN_LINK_DAILY_SAMPLE, type BrokenLinkReport } from "./types";
 
 const DAY_MS = 24 * 60 * 60_000;
 const RETRY_MS = 60 * 60_000;
@@ -31,7 +31,8 @@ export async function runBrokenLinkReportTick(options: {
   if (!lease.count) return { status: "not-due-or-in-progress" };
 
   try {
-    const report = parseBrokenLinkReport(await (options.scan ?? scanBrokenLinks)());
+    const result = options.scan ? await options.scan() : await scanBrokenLinks(BROKEN_LINK_DAILY_SAMPLE);
+    const report = parseBrokenLinkReport(result);
     const useful = report.pagesScanned > 0 && report.linksChecked > 0;
     const finishedAt = now();
     const saved = await state.updateMany({

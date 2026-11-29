@@ -1,4 +1,5 @@
 export const BROKEN_LINK_STORE_ORIGIN = "https://coralsanonymous.com";
+export const BROKEN_LINK_DAILY_SAMPLE = { maxPages: 16, maxTargets: 60, maxRequests: 85 } as const;
 
 export type BrokenLinkIssue = {
   url: string;

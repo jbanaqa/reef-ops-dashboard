@@ -192,6 +192,20 @@ test("an unavailable homepage cannot be mistaken for a complete scan with no bro
   assert.deepEqual(report.issues, []);
 });
 
+test("the storefront request limit counts sitemap calls and redirect hops", async () => {
+  const shop = fakeStore({
+    "/": () => html('<a href="/old-sale">Sale</a>'),
+    "/sitemap.xml": () => sitemap([]),
+    "/old-sale": () => redirect("/collections/sale"),
+  });
+  const report = await scanBrokenLinks({ fetch: shop.fetch, maxRequests: 3 });
+  assert.deepEqual(shop.unexpected, []);
+  assert.equal(shop.visited.length, 3);
+  assert.equal(report.linksChecked, 0);
+  assert.equal(report.unverified, 1);
+  assert.equal(report.incomplete, true);
+});
+
 test("an exhausted scan deadline prevents even its first outbound request", async () => {
   const shop = fakeStore({});
   const report = await scanBrokenLinks({ fetch: shop.fetch, budgetMs: 0 });

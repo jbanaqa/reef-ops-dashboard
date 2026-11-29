@@ -1,5 +1,5 @@
 import { getLatestBrokenLinkReport } from "@/lib/broken-links/report";
-import { BROKEN_LINK_STORE_ORIGIN } from "@/lib/broken-links/types";
+import { BROKEN_LINK_DAILY_SAMPLE, BROKEN_LINK_STORE_ORIGIN } from "@/lib/broken-links/types";
 import styles from "./report.module.css";
 
 export const dynamic = "force-dynamic";
@@ -117,7 +117,7 @@ export default async function BrokenLinksPage() {
         </>
       )}
 
-      <p className={styles.scope}><strong>Scope:</strong> Internal links found on a sample of public Corals Anonymous pages, up to 100 source pages and 250 destinations per scan. It does not check external links, links added by scripts, or missing URLs seen only in visitor traffic.</p>
+      <p className={styles.scope}><strong>Scope:</strong> Internal links found on a sample of public Corals Anonymous pages, up to {BROKEN_LINK_DAILY_SAMPLE.maxPages} source pages and {BROKEN_LINK_DAILY_SAMPLE.maxTargets} destinations per scan. It does not check external links, links added by scripts, or missing URLs seen only in visitor traffic.</p>
     </div>
   );
 }

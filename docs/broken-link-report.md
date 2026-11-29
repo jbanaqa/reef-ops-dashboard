@@ -7,14 +7,14 @@ The Reef Ops homepage shows a shortcut to the report when the latest saved scan 
 ## What it checks
 
 - The homepage, links in public storefront HTML, and a bounded sample of indexable pages from [Shopify's sitemap](https://help.shopify.com/en/manual/promoting-marketing/seo/find-site-map). It prioritizes navigation and key content and rotates supplemental product samples. It does not check every product or infer links generated only by JavaScript.
-- A maximum of 100 source pages and 250 distinct link targets per scheduled scan. Tracking queries and fragments are not tested. Cart, checkout, account, app actions, and offsite URLs are excluded. No Shopify credentials or shopper cookies are used.
+- Each scheduled scan samples up to 16 source pages and 60 destinations. It makes at most 85 requests, including sitemap and redirect requests. Tracking queries and fragments are not tested. Cart, checkout, account, app actions, and offsite URLs are excluded. No Shopify credentials or shopper cookies are used.
 - Working internal redirects are followed and not flagged. If a same-store redirect ends in `404` or `410`, the report shows the originally linked URL. Timeouts, rate limits, blocked requests and redirects it cannot verify are not reported as confirmed broken links.
 - This identifies links published on sampled storefront pages. It does **not** measure customer visits to old URLs from bookmarks, ads, emails, search results, or other websites. An incomplete sample with no findings is not a store-wide clean bill of health.
 
 ## Rollout
 
 1. Deploy the Reef Ops code and apply `20261128130000_broken_link_report` through the normal migration process. The page does not start a scan when opened and its results are read-only.
-2. For a smaller read-only preview with no database write, run `npm run broken-links:preview`. It checks the live public storefront and prints the sample report.
+2. For a read-only preview with no database write, run `npm run broken-links:preview`. It checks the live public storefront and prints the sample report.
 3. When ready, set `BROKEN_LINK_REPORT_ENABLED=true` on Railway's **Collection Rotation Cron** service. Its command remains `npm run scheduled:all`. The new task runs about once per day and saves its result to Reef Ops only. Leave Booster and existing Shopify redirects alone.
 4. Review **Merchandising → Broken links** and the `[broken-links]` cron output. Long-running operational jobs take priority, so a scan can wait for the next tick. If a scan cannot verify any links, Reef Ops keeps the previous useful report and retries later. Turning the environment flag off pauses future scans without erasing the saved result.
 

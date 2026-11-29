@@ -19,7 +19,8 @@ async function main() {
     if (preview) {
       const { scanBrokenLinks } = await import("../lib/broken-links/crawl");
       const { parseBrokenLinkReport } = await import("../lib/broken-links/report");
-      const report = parseBrokenLinkReport(await scanBrokenLinks({ maxPages: 16, maxTargets: 60 }));
+      const { BROKEN_LINK_DAILY_SAMPLE } = await import("../lib/broken-links/types");
+      const report = parseBrokenLinkReport(await scanBrokenLinks(BROKEN_LINK_DAILY_SAMPLE));
       console.log("[broken-links] Preview only; no report or storefront changes saved.");
       console.log(JSON.stringify(report, null, 2));
       if (!report.linksChecked) process.exitCode = 1;

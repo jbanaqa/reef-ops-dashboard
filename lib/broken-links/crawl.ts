@@ -215,6 +215,7 @@ export async function scanBrokenLinks(options: {
   budgetMs?: number;
   maxPages?: number;
   maxTargets?: number;
+  maxRequests?: number;
 } = {}): Promise<BrokenLinkReport> {
   const request = options.fetch ?? fetch;
   const now = options.now ?? Date.now;
@@ -223,10 +224,11 @@ export async function scanBrokenLinks(options: {
   const deadline = started + between(options.budgetMs, LIMITS.totalMs, 0);
   const maxPages = between(options.maxPages, LIMITS.sources);
   const maxTargets = between(options.maxTargets, LIMITS.targets);
+  const maxRequests = between(options.maxRequests, LIMITS.requests);
   let requests = 0;
   let throttled = false;
   let incomplete = false;
-  const canRequest = () => !throttled && requests < LIMITS.requests && now() < deadline;
+  const canRequest = () => !throttled && requests < maxRequests && now() < deadline;
 
   async function probe(initial: URL, kind?: BodyKind): Promise<Probe> {
     let url = initial;
