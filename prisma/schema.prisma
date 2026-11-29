@@ -7,6 +7,37 @@ datasource db {
   provider = "postgresql"
 }
 
+model BrokenLinkReportState {
+  id         String    @id
+  report     Json?
+  nextScanAt DateTime  @default(now())
+  leaseToken String?
+  leaseUntil DateTime?
+}
+
+model ProductImageAltSweep {
+  id             String    @id
+  scanAfter      String?
+  scanPages      Int       @default(0)
+  auditStartedAt DateTime?
+  pending        Json      @default("[]")
+  morePending    Boolean   @default(false)
+  lastPhotoId    String?
+  nextRunAt      DateTime  @default(now())
+  leaseToken     String?
+  leaseUntil     DateTime?
+  pages          ProductImageAltSweepPage[]
+}
+
+model ProductImageAltSweepPage {
+  sweepId String
+  page    Int
+  rows    Json
+  sweep   ProductImageAltSweep @relation(fields: [sweepId], references: [id], onDelete: Cascade)
+
+  @@id([sweepId, page])
+}
+
 model SkuSyncPair {
   id String @id
   sourceKey String

@@ -1,10 +1,9 @@
 import { spawn } from "node:child_process";
 
 /**
- * Railway invokes this command from the existing cron service. Keeping the
- * two jobs as separate child processes means each runner retains its own
- * environment loading and Prisma cleanup while one cron tick can service
- * both marketing messages and collection rotations.
+ * Railway invokes this command from the existing cron service. Separate
+ * child processes let each job retain its own environment loading,
+ * Prisma cleanup, and time limits.
  */
 function run(command: string, args: string[]) {
   return new Promise<void>((resolve, reject) => {
@@ -34,6 +33,7 @@ function run(command: string, args: string[]) {
 
 async function main() {
   const runner = "node_modules/tsx/dist/cli.mjs";
+  const tickStartedAt = Date.now();
   const failures: Array<{ job: string; error: Error }> = [];
 
   function recordFailure(job: string, error: unknown) {
@@ -76,6 +76,30 @@ async function main() {
     await run(process.execPath, [runner, "scripts/run-sale-rotation.ts"]);
   } catch (error) {
     recordFailure("Sale rotation scheduler", error);
+  }
+
+  if (process.env.PRODUCT_IMAGE_ALT_ENABLED === "true") {
+    console.log("[scheduled] Running the product image alt-text check.");
+    try {
+      await run(process.execPath, [runner, "scripts/run-product-image-alt.ts"]);
+    } catch {
+      // An optional SEO task must not mark the other scheduled jobs as failed.
+      console.error("[scheduled] Product image alt-text check did not complete. See its log above.");
+    }
+  }
+
+  if (process.env.BROKEN_LINK_REPORT_ENABLED === "true") {
+    // Leave room for the scanner's 75-second watchdog in the five-minute tick.
+    if (Date.now() - tickStartedAt >= 210_000) {
+      console.log("[scheduled] Deferring the broken-link report check to a quieter tick.");
+    } else {
+      try {
+        await run(process.execPath, [runner, "scripts/run-broken-link-report.ts"]);
+      } catch {
+        // Storefront monitoring is independent of the operational cron jobs.
+        console.error("[scheduled] Broken-link report check did not complete. See its log above.");
+      }
+    }
   }
 
   if (failures.length) {

@@ -1,0 +1,156 @@
+.workspace {
+  max-width: 1120px;
+}
+
+.sectionHeading,
+.destination {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+}
+
+.scanTime,
+.detailNote,
+.scope {
+  color: var(--text-muted);
+  font-size: 13px;
+  margin: 0;
+}
+
+.detailNote {
+  margin-top: 8px;
+}
+
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 12px 0 0;
+}
+
+.metric {
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 14px 18px;
+}
+
+.metric dt {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.metric dd {
+  color: var(--text-main);
+  font-size: 27px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  margin: 4px 0 0;
+}
+
+.notice {
+  margin: 12px 0 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--warning-soft);
+  padding: 10px 14px;
+  font-size: 14px;
+}
+
+.panel {
+  min-width: 0;
+}
+
+.panelHeader,
+.issue,
+.empty {
+  padding: 18px 22px;
+}
+
+.issueList,
+.sources ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.issue,
+.empty {
+  border-top: 1px solid var(--border);
+}
+
+.url {
+  font-size: 15px;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+
+.status {
+  flex: none;
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-radius: var(--radius-sm);
+  padding: 4px 8px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.sources {
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+}
+
+.sources li,
+.sources summary,
+.sourceLabel {
+  font-size: 14px;
+}
+
+.sourceLabel {
+  color: var(--text-main);
+  font-weight: 600;
+  margin: 0 0 4px;
+}
+
+.sources li {
+  margin: 3px 0;
+}
+
+.sources a,
+.sources summary {
+  color: var(--brand-dark);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.sources details {
+  margin-top: 7px;
+}
+
+.empty p {
+  color: var(--text-muted);
+  margin: 4px 0 0;
+}
+
+@media (max-width: 900px) {
+  .metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 500px) {
+  .metric,
+  .panelHeader,
+  .issue,
+  .empty {
+    padding: 13px 15px;
+  }
+
+  .destination {
+    align-items: flex-start;
+    flex-direction: column-reverse;
+  }
+}

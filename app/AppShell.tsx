@@ -17,6 +17,7 @@ const navigation = [
     { href: "/collection-rotation", label: "Collection rotation", icon: "rotation" },
     { href: "/sale-rotation", label: "Sale rotation", icon: "sale" },
     { href: "/species-library", label: "Species library", icon: "species" },
+    { href: "/broken-links", label: "Broken links", icon: "shop" },
   ] },
   { label: "Customer insights", items: [{ href: "/feedback", label: "Customer intelligence", icon: "intelligence" }] },
 ];
@@ -26,6 +27,7 @@ const pageTitles: Record<string, string> = {
   "/reorder-planner": "Reorder planner", "/reorder-planner/upload": "Upload supplier inventory",
   "/reorder-planner/mappings": "Product mappings", "/collection-rotation": "Collection rotation",
   "/sale-rotation": "Sale rotation",
+  "/broken-links": "Broken links",
   "/sku-sync": "SKU sync",
   "/species-library": "Species library", "/feedback": "Customer intelligence", "/feedback/new": "Add customer signal", "/monitoring": "Brand monitoring",
 };
