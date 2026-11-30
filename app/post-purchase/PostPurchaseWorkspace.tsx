@@ -98,7 +98,7 @@ export default function PostPurchaseWorkspace({ shops, canManage, updateOffers }
         <p className="page-description">
           Pause or resume Reef Ops offers by store. Pausing stops new offers. Shoppers who already see an offer can still complete it.
         </p>
-        {!canManage && <a className={styles.shopifyLink} href="/post-purchase?manage=1">Unlock offer controls</a>}
+        {!canManage && <a className={styles.shopifyLink} href="/post-purchase?manage=1">Unlock offer controls and revenue</a>}
       </header>
 
       <section className={styles.stores} aria-label="Store controls">

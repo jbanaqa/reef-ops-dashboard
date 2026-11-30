@@ -1,6 +1,8 @@
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { isDashboardRequestAuthorized } from "@/lib/dashboard-request-auth";
+import { readOfferRevenueReport } from "@/lib/offer-revenue/report-store";
+import OfferRevenueReport, { type OfferRevenueReportStore } from "./OfferRevenueReport";
 import { readPostPurchaseConfigs } from "@/lib/post-purchase/offers";
 import { readPostPurchaseSettings, setPostPurchasePaused } from "@/lib/post-purchase/settings";
 import PostPurchaseWorkspace, {
@@ -45,7 +47,7 @@ async function updateOffers(input: { shop: string; paused: boolean }): Promise<U
 export default async function PostPurchasePage() {
   const configured = new Set(readPostPurchaseConfigs(process.env).map(config => config.shopDomain));
   const canManage = isDashboardRequestAuthorized({ headers: await headers() }, { allowDisabled: false });
-  const shops = await Promise.all(stores.map(async (store): Promise<PostPurchaseShop> => {
+  const shopStatuses = Promise.all(stores.map(async (store): Promise<PostPurchaseShop> => {
     if (!configured.has(store.shop)) {
       return { ...store, status: "unavailable", statusDetail: "Reef Ops offers are unavailable for this store." };
     }
@@ -56,5 +58,32 @@ export default async function PostPurchasePage() {
       return { ...store, status: "unavailable", statusDetail: "Couldn’t read this store’s offer settings. Reload to try again." };
     }
   }));
-  return <PostPurchaseWorkspace shops={shops} canManage={canManage} updateOffers={updateOffers} />;
+  const reportStores = canManage ? Promise.all(stores.map(async (store): Promise<OfferRevenueReportStore> => {
+    const checkoutTrackingSince = process.env.REEF_OPS_MACRO_CHECKOUT_TRACKING_SINCE;
+    const checkoutTrackingDate = checkoutTrackingSince ? new Date(checkoutTrackingSince) : null;
+    const trackingIsLive = checkoutTrackingDate !== null && Number.isFinite(checkoutTrackingDate.getTime());
+    const meta = store.shop === "macroalgaefarms.myshopify.com" ? {
+      checkoutLabel: "Macroalgae Farms Offers",
+      checkoutTrackingAvailable: trackingIsLive,
+      checkoutNote: trackingIsLive
+        ? `Tracking began ${new Intl.DateTimeFormat("en-US", {
+          timeZone: "America/Los_Angeles", month: "short", day: "numeric",
+        }).format(checkoutTrackingDate)}.`
+        : "Checkout tracking has not started.",
+    } : {};
+    try {
+      const report = await readOfferRevenueReport(store.shop);
+      if (report) return { name: store.name, status: "ready", ...report, ...meta };
+    } catch {
+      // Offer controls remain available while reporting is unavailable.
+    }
+    return { name: store.name, status: "unavailable", ...meta };
+  })) : Promise.resolve(null);
+  const [shops, reports] = await Promise.all([shopStatuses, reportStores]);
+  return (
+    <>
+      <PostPurchaseWorkspace shops={shops} canManage={canManage} updateOffers={updateOffers} />
+      {reports && <OfferRevenueReport stores={reports} />}
+    </>
+  );
 }

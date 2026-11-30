@@ -111,6 +111,14 @@ async function main() {
     }
   }
 
+  if (Date.now() - tickStartedAt < 220_000) {
+    try {
+      await run(process.execPath, [runner, "scripts/run-offer-revenue.ts"]);
+    } catch {
+      console.error("[scheduled] Offer revenue did not refresh. The prior report remains available.");
+    }
+  }
+
   if (failures.length) {
     const summary = failures
       .map(({ job, error }) => `${job}: ${error.message}`)
