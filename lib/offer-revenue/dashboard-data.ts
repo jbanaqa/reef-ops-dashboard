@@ -1,4 +1,5 @@
 import { readOfferRevenueReport } from "./report-store";
+import { offerRevenueDay, type OfferRevenueRange } from "./ranges";
 
 export const offerDashboardStores = [
   {
@@ -20,16 +21,16 @@ const coverageDate = new Intl.DateTimeFormat("en-US", {
   timeZone: "America/Los_Angeles", month: "short", day: "numeric",
 });
 
-export async function getOfferDashboardRevenue(store: OfferDashboardStore) {
+export async function getOfferDashboardRevenue(store: OfferDashboardStore, range: OfferRevenueRange) {
   const trackingDate = new Date(process.env.REEF_OPS_MACRO_CHECKOUT_TRACKING_SINCE ?? "");
   const trackingIsLive = Number.isFinite(trackingDate.getTime());
   const meta = store.shop === "macroalgaefarms.myshopify.com" ? {
     checkoutLabel: "Macroalgae Farms Offers",
-    checkoutTrackingAvailable: trackingIsLive,
+    checkoutTrackingAvailable: trackingIsLive && offerRevenueDay(trackingDate) <= range.through,
     checkoutNote: trackingIsLive ? `Tracking began ${coverageDate.format(trackingDate)}.` : "Checkout tracking has not started.",
   } : {};
   try {
-    const report = await readOfferRevenueReport(store.shop);
+    const report = await readOfferRevenueReport(store.shop, range);
     if (report) return { name: store.name, status: "ready" as const, ...report, ...meta };
   } catch {
     // A report failure should leave the rest of the offer dashboard usable.

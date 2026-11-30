@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  REEF_OPS_POST_PURCHASE_APP_ID, summarizeOfferRevenue,
-  type RevenueAgreement, type RevenueOrder, type RevenueSale,
+  REEF_OPS_POST_PURCHASE_APP_ID, summarizeOfferRevenue, summarizeOfferRevenueByDay, combineOfferRevenueDays,
+  type OfferRevenueDay, type RevenueAgreement, type RevenueOrder, type RevenueSale,
 } from "../lib/offer-revenue/attribution";
 
 function sale(id: string, changes: Partial<RevenueSale> = {}): RevenueSale {
@@ -143,4 +143,112 @@ test("malformed monetary evidence fails the report rather than publishing invent
 
 test("empty cohorts always produce both stable surface rows", () => {
   assert.deepEqual(summarizeOfferRevenue([]), [row("checkout", 0, 0), row("post-purchase", 0, 0)]);
+});
+
+test("daily summaries use Pacific creation dates for both surfaces and never the later edit date", () => {
+  const first = order([
+    agreement([marked("checkout")]),
+    post([sale("post")], { happenedAt: "2026-12-01T12:00:00Z" }),
+  ], { id: "private-order-id", createdAt: "2026-11-30T07:59:59Z" });
+  const next = order([post([sale("next")])], { id: "next-order", createdAt: "2026-11-30T08:00:00Z" });
+  const daily = summarizeOfferRevenueByDay([next, first, first]);
+  assert.deepEqual(daily, [
+    { date: "2026-11-29", rows: [row("checkout", 1, 1, 20), row("post-purchase", 1, 1, 20)] },
+    { date: "2026-11-30", rows: [row("checkout", 0, 0), row("post-purchase", 1, 1, 20)] },
+  ]);
+  assert.deepEqual(combineOfferRevenueDays(daily), summarizeOfferRevenue([first, next]));
+  assert.deepEqual(Object.keys(daily[0]), ["date", "rows"]);
+  assert.equal(JSON.stringify(daily).includes("private-order-id"), false);
+  assert.equal(JSON.stringify(daily).includes("agreements"), false);
+});
+
+test("Pacific day boundaries adjust for the spring daylight saving transition", () => {
+  const times = [
+    "2026-03-08T07:59:59Z", "2026-03-08T08:00:00Z",
+    "2026-03-09T06:59:59Z", "2026-03-09T07:00:00Z",
+  ];
+  const orders = times.map((createdAt, index) => order([agreement([marked(`spring-${index}`)])], { id: `spring-${index}`, createdAt }));
+  assert.deepEqual(summarizeOfferRevenueByDay(orders), [
+    { date: "2026-03-07", rows: [row("checkout", 1, 1, 20), row("post-purchase", 0, 0)] },
+    { date: "2026-03-08", rows: [row("checkout", 2, 2, 40), row("post-purchase", 0, 0)] },
+    { date: "2026-03-09", rows: [row("checkout", 1, 1, 20), row("post-purchase", 0, 0)] },
+  ]);
+});
+
+test("the repeated fall daylight saving hour remains in one Pacific day", () => {
+  const times = [
+    "2026-11-01T06:59:59Z", "2026-11-01T07:00:00Z", "2026-11-01T08:30:00Z",
+    "2026-11-01T09:30:00Z", "2026-11-02T07:59:59Z", "2026-11-02T08:00:00Z",
+  ];
+  const orders = times.map((createdAt, index) => order([post([sale(`fall-${index}`)])], { id: `fall-${index}`, createdAt }));
+  assert.deepEqual(summarizeOfferRevenueByDay(orders), [
+    { date: "2026-10-31", rows: [row("checkout", 0, 0), row("post-purchase", 1, 1, 20)] },
+    { date: "2026-11-01", rows: [row("checkout", 0, 0), row("post-purchase", 4, 4, 80)] },
+    { date: "2026-11-02", rows: [row("checkout", 0, 0), row("post-purchase", 1, 1, 20)] },
+  ]);
+});
+
+test("equivalent timestamps with explicit timezone offsets share a Pacific date", () => {
+  const first = order([post([sale("offset")])], { id: "offset", createdAt: "2026-11-30T00:30:00+09:00" });
+  const second = order([post([sale("utc")])], { id: "utc", createdAt: "2026-11-29T15:30:00Z" });
+  assert.deepEqual(summarizeOfferRevenueByDay([first, second]), [
+    { date: "2026-11-29", rows: [row("checkout", 0, 0), row("post-purchase", 2, 2, 40)] },
+  ]);
+});
+
+test("daily deduplication is global and counts an order at most once per surface and creation day", () => {
+  const first = order([agreement([marked("one"), marked("two")]), post([sale("three")])]);
+  const duplicate = { ...first, createdAt: "2026-12-02T12:00:00Z" };
+  const second = order([post([sale("next")])], { id: "next", createdAt: first.createdAt });
+  assert.deepEqual(summarizeOfferRevenueByDay([first, duplicate, second]), [
+    { date: "2026-11-29", rows: [row("checkout", 1, 2, 40), row("post-purchase", 2, 2, 40)] },
+  ]);
+});
+
+test("daily rows preserve existing payment, refund and retained-quantity rules", () => {
+  const line = { id: "partly-refunded", currentQuantity: 1, attributes: [] };
+  const sample = order([
+    post([sale("bought", { quantity: 2, amount: "21.60", tax: "1.60", lineItem: line })]),
+    agreement([sale("refund", { action: "RETURN", quantity: -1, amount: "-10.80", tax: "-0.80", lineItem: line })], { kind: "RefundAgreement" }),
+  ], { displayFinancialStatus: "PARTIALLY_REFUNDED" });
+  const testOrder = order([agreement([marked("test")])], { id: "test", test: true });
+  const unpaid = order([agreement([marked("unpaid")])], { id: "unpaid", fullyPaid: false });
+  assert.deepEqual(summarizeOfferRevenueByDay([sample, testOrder, unpaid]), [
+    { date: "2026-11-29", rows: [row("checkout", 0, 0), row("post-purchase", 1, 1, 10)] },
+  ]);
+});
+
+test("combining daily snapshots adds decimal currency values exactly and preserves stable row order", () => {
+  const first = order([agreement([marked("usd-one", { amount: "0.1", tax: "0" }), marked("jpy", { amount: "123", tax: "0", currencyCode: "JPY" })])], { id: "day-one", createdAt: "2026-11-29T12:00:00Z" });
+  const second = order([agreement([marked("usd-two", { amount: "0.2", tax: "0" })]), post([sale("post")])], { id: "day-two", createdAt: "2026-11-30T12:00:00Z" });
+  const days = summarizeOfferRevenueByDay([second, first]);
+  assert.deepEqual(combineOfferRevenueDays([...days].reverse()), [
+    { surface: "checkout", orders: 2, items: 3, revenue: [{ currency: "JPY", amount: 123 }, { currency: "USD", amount: 0.3 }] },
+    row("post-purchase", 1, 1, 20),
+  ]);
+  assert.deepEqual(combineOfferRevenueDays([days[1]]), summarizeOfferRevenue([second]));
+});
+
+test("empty daily cohorts and empty ranges preserve the appropriate zero structures", () => {
+  assert.deepEqual(summarizeOfferRevenueByDay([]), []);
+  assert.deepEqual(combineOfferRevenueDays([]), [row("checkout", 0, 0), row("post-purchase", 0, 0)]);
+  const unpaid = order([], { fullyPaid: false });
+  assert.deepEqual(summarizeOfferRevenueByDay([unpaid]), [
+    { date: "2026-11-29", rows: [row("checkout", 0, 0), row("post-purchase", 0, 0)] },
+  ]);
+});
+
+test("invalid timestamps and duplicate or invalid day snapshots cannot silently change a range", () => {
+  for (const createdAt of ["invalid", "2026-11-30", "2026-11-30T00:00:00", "2026-13-01T00:00:00Z", "2026-02-30T00:00:00Z"]) {
+    assert.throws(() => summarizeOfferRevenueByDay([order([], { createdAt })]), /invalid offer order timestamp/);
+  }
+  const day: OfferRevenueDay = { date: "2026-11-30", rows: [row("checkout", 1, 1, 20), row("post-purchase", 0, 0)] };
+  assert.throws(() => combineOfferRevenueDays([day, day]), /valid and unique/);
+  for (const date of ["2026-02-30", "2026-2-01", "2026-11-31", "not-a-date"]) {
+    assert.throws(() => combineOfferRevenueDays([{ ...day, date }]), /valid and unique/);
+  }
+  assert.throws(() => combineOfferRevenueDays([{ ...day, rows: [day.rows[0]] }]), /both surfaces/);
+  assert.throws(() => combineOfferRevenueDays([{ ...day, rows: [day.rows[0], day.rows[0]] }]), /counts/);
+  assert.throws(() => combineOfferRevenueDays([{ ...day, rows: [{ ...day.rows[0], orders: 0.5 }, day.rows[1]] }]), /counts/);
+  assert.throws(() => combineOfferRevenueDays([{ ...day, rows: [{ ...day.rows[0], revenue: [{ currency: "USD", amount: Infinity }] }, day.rows[1]] }]), /amounts/);
 });

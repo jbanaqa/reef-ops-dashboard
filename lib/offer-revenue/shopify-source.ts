@@ -31,7 +31,7 @@ const AGREEMENTS = `
     node {
       id __typename happenedAt
       app { id title }
-      sales(first: 12) { ${SALES} }
+      sales(first: 40) { ${SALES} }
     }
   }
   ${PAGE_INFO}

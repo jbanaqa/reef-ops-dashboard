@@ -1,4 +1,5 @@
 import { Decimal } from "@prisma/client/runtime/client";
+import { isOfferRevenueDate, offerRevenueDay } from "./ranges";
 
 export const REEF_OPS_POST_PURCHASE_APP_ID = "gid://shopify/App/402622840833";
 
@@ -44,6 +45,10 @@ export type OfferRevenueRow = {
   orders: number;
   items: number;
   revenue: { currency: string; amount: number }[];
+};
+export type OfferRevenueDay = {
+  date: string;
+  rows: OfferRevenueRow[];
 };
 type LineSale = { agreement: RevenueAgreement; sale: RevenueSale };
 
@@ -139,5 +144,77 @@ export function summarizeOfferRevenue(orders: readonly RevenueOrder[]): OfferRev
     revenue: [...total.revenue].sort(([a], [b]) => a.localeCompare(b)).map(([currency, amount]) => ({
       currency, amount: amount.toNumber(),
     })),
+  }));
+}
+
+function orderPacificDay(createdAt: string) {
+  // Shopify timestamps include a timezone. Refuse ambiguous local dates rather
+  // than allowing the reporting server's timezone to change the order cohort.
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(createdAt) ||
+      !isOfferRevenueDate(createdAt.slice(0, 10))) {
+    throw new Error("Shopify returned an invalid offer order timestamp.");
+  }
+  const instant = new Date(createdAt);
+  if (!Number.isFinite(instant.getTime())) throw new Error("Shopify returned an invalid offer order timestamp.");
+  return offerRevenueDay(instant);
+}
+
+/** Both offer surfaces belong to the order's Pacific creation-date cohort. */
+export function summarizeOfferRevenueByDay(orders: readonly RevenueOrder[]): OfferRevenueDay[] {
+  const byDay = new Map<string, RevenueOrder[]>();
+  const seenOrders = new Set<string>();
+  for (const order of orders) {
+    if (seenOrders.has(order.id)) continue;
+    seenOrders.add(order.id);
+    const date = orderPacificDay(order.createdAt);
+    const day = byDay.get(date) ?? [];
+    day.push(order);
+    byDay.set(date, day);
+  }
+  return [...byDay].sort(([a], [b]) => a.localeCompare(b)).map(([date, day]) => ({
+    date, rows: summarizeOfferRevenue(day),
+  }));
+}
+
+/** Combines unique daily snapshots without retaining any individual order data. */
+export function combineOfferRevenueDays(days: readonly OfferRevenueDay[]): OfferRevenueRow[] {
+  const totals = new Map<Surface, { orders: number; items: number; revenue: Map<string, Decimal> }>([
+    ["checkout", { orders: 0, items: 0, revenue: new Map() }],
+    ["post-purchase", { orders: 0, items: 0, revenue: new Map() }],
+  ]);
+  const seenDays = new Set<string>();
+  for (const day of days) {
+    if (!isOfferRevenueDate(day.date) || seenDays.has(day.date)) throw new Error("Offer revenue dates must be valid and unique.");
+    seenDays.add(day.date);
+    const seenSurfaces = new Set<Surface>();
+    for (const row of day.rows) {
+      const total = totals.get(row.surface);
+      if (!total || seenSurfaces.has(row.surface) ||
+          !Number.isSafeInteger(row.orders) || row.orders < 0 || !Number.isSafeInteger(row.items) || row.items < 0) {
+        throw new Error("Invalid daily offer revenue counts.");
+      }
+      seenSurfaces.add(row.surface);
+      total.orders += row.orders;
+      total.items += row.items;
+      if (!Number.isSafeInteger(total.orders) || !Number.isSafeInteger(total.items)) {
+        throw new Error("Daily offer revenue counts exceeded the safe range.");
+      }
+      const seenCurrencies = new Set<string>();
+      for (const money of row.revenue) {
+        if (!/^[A-Z]{3}$/.test(money.currency) || seenCurrencies.has(money.currency) ||
+            !Number.isFinite(money.amount) || money.amount < 0) throw new Error("Invalid daily offer revenue amounts.");
+        seenCurrencies.add(money.currency);
+        total.revenue.set(money.currency, (total.revenue.get(money.currency) ?? new Decimal(0)).plus(new Decimal(money.amount)));
+      }
+    }
+    if (seenSurfaces.size !== 2) throw new Error("Daily offer revenue must include both surfaces.");
+  }
+  return [...totals].map(([surface, total]) => ({
+    surface, orders: total.orders, items: total.items,
+    revenue: [...total.revenue].sort(([a], [b]) => a.localeCompare(b)).map(([currency, amount]) => {
+      const value = amount.toNumber();
+      if (!Number.isFinite(value)) throw new Error("Daily offer revenue exceeded the safe range.");
+      return { currency, amount: value };
+    }),
   }));
 }

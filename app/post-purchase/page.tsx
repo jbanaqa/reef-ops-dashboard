@@ -10,6 +10,7 @@ import {
 } from "@/lib/post-purchase/dashboard-session";
 import OfferSignIn, { type OfferSignInState } from "./OfferSignIn";
 import { getOfferDashboardRevenue, offerDashboardStores as stores } from "@/lib/offer-revenue/dashboard-data";
+import { selectOfferRevenueRange } from "@/lib/offer-revenue/ranges";
 import OfferRevenueReport from "./OfferRevenueReport";
 import { readPostPurchaseConfigs } from "@/lib/post-purchase/offers";
 import { readPostPurchaseSettings, setPostPurchasePaused } from "@/lib/post-purchase/settings";
@@ -84,7 +85,7 @@ async function updateOffers(input: { shop: string; paused: boolean }): Promise<U
 export default async function PostPurchasePage({
   searchParams,
 }: {
-  searchParams: Promise<{ controls?: string | string[] }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const [session, requested] = await Promise.all([hasReportSession(), searchParams]);
   const canManage = session || isDashboardRequestAuthorized({ headers: await headers() }, { allowDisabled: false });
@@ -102,12 +103,13 @@ export default async function PostPurchasePage({
       return { ...store, status: "unavailable", statusDetail: "Couldn’t read this store’s offer settings. Reload to try again." };
     }
   }));
-  const reportStores = canManage ? Promise.all(stores.map(getOfferDashboardRevenue)) : Promise.resolve(null);
+  const { range, limits, error } = selectOfferRevenueRange(requested);
+  const reportStores = canManage ? Promise.all(stores.map(store => getOfferDashboardRevenue(store, range))) : Promise.resolve(null);
   const [shops, reports] = await Promise.all([shopStatuses, reportStores]);
   return (
     <>
       <PostPurchaseWorkspace shops={shops} canManage={canManage} updateOffers={updateOffers} signOut={session ? signOut : undefined} />
-      {reports && <OfferRevenueReport stores={reports} />}
+      {reports && <OfferRevenueReport stores={reports} range={range} limits={limits} rangeError={error} />}
     </>
   );
 }

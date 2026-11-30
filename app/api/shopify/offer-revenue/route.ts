@@ -12,9 +12,10 @@ const STYLE = `
     background: #f5f7f6;
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body { margin: 0; }
   main { margin: 0 auto; max-width: 1000px; padding: 32px 24px; }
-  .heading, .store-heading {
+  .store-heading {
     display: flex;
     justify-content: space-between;
     align-items: baseline;
@@ -24,15 +25,6 @@ const STYLE = `
   h1, h2, p { margin: 0; }
   h1 { font-size: 28px; letter-spacing: -.4px; }
   h2 { font-size: 17px; }
-  .period {
-    padding: 3px 9px;
-    border-radius: 6px;
-    background: #e2f1ed;
-    color: #215a51;
-    font-size: 12px;
-    font-weight: 650;
-    white-space: nowrap;
-  }
   .description { margin-top: 8px; color: #53625e; max-width: 640px; }
   .panel {
     margin-top: 20px;
@@ -41,6 +33,30 @@ const STYLE = `
     padding: 18px 20px;
     background: #fff;
   }
+  .date-fields, .custom-dates {
+    display: flex;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+  }
+  .date-fields { margin: 0; padding: 0; border: 0; min-width: 0; }
+  .custom-dates, .date-fields label { min-width: 0; }
+  .date-fields label { display: grid; gap: 4px; font-weight: 600; }
+  .date-fields input, .date-fields select {
+    border: 1px solid #879893;
+    border-radius: 6px;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 41px;
+    padding: 7px 9px;
+    background: #fff;
+    color: inherit;
+    font: inherit;
+    font-weight: 400;
+  }
+  .date-fields button { margin: 0; min-height: 41px; }
+  .date-fields button:disabled { opacity: .55; cursor: default; }
+  .date-summary { margin-top: 8px; color: #53625e; font-size: 13px; }
   .store-heading { margin-bottom: 14px; }
   #report-refresh, small, .unavailable { color: #53625e; font-size: 12px; }
   time { white-space: nowrap; }
@@ -64,7 +80,7 @@ const STYLE = `
     font-weight: 600;
     cursor: pointer;
   }
-  button:focus-visible { outline: 2px solid #215a51; outline-offset: 3px; }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid #215a51; outline-offset: 3px; }
   @media (max-width: 480px) {
     main { padding: 20px 12px; }
     .panel { padding: 14px 11px; }
@@ -74,7 +90,6 @@ const STYLE = `
 `;
 
 const SCRIPT = `
-  const message = document.getElementById("message");
   const status = document.getElementById("report-status");
   const notice = document.getElementById("notice");
   const retry = document.getElementById("retry");
@@ -83,7 +98,17 @@ const SCRIPT = `
   const refresh = document.getElementById("report-refresh");
   const timestamp = document.getElementById("report-timestamp");
   const rows = document.getElementById("report-rows");
+  const filters = document.getElementById("report-filters");
+  const fields = document.getElementById("report-date-fields");
+  const selection = document.getElementById("report-range");
+  const customDates = document.getElementById("report-custom-dates");
+  const from = document.getElementById("report-from");
+  const through = document.getElementById("report-through");
+  const summary = document.getElementById("report-dates");
   const counts = new Intl.NumberFormat("en-US");
+  const reportDates = new Intl.DateTimeFormat("en-US", {
+    timeZone: "UTC", month: "short", day: "numeric", year: "numeric"
+  });
   const pacific = new Intl.DateTimeFormat("en-US", {
     timeZone: "America/Los_Angeles", timeZoneName: "short", year: "numeric",
     month: "short", day: "numeric", hour: "numeric", minute: "2-digit"
@@ -140,19 +165,47 @@ const SCRIPT = `
     }
   }
 
-  async function loadReport() {
+  function toggleCustomDates() {
+    const custom = selection.value === "custom";
+    customDates.hidden = !custom;
+    from.disabled = !custom;
+    through.disabled = !custom;
+  }
+
+  function updateDateBounds() {
+    from.max = through.value || through.max;
+    through.min = from.value || from.min;
+  }
+
+  function displayDates(range, limits) {
+    selection.value = range.key;
+    from.value = range.from;
+    from.min = limits.earliest;
+    through.value = range.through;
+    through.max = limits.latest;
+    updateDateBounds();
+    toggleCustomDates();
+    summary.textContent = reportDates.formatRange(new Date(range.from), new Date(range.through)) + " · Pacific time";
+    summary.hidden = false;
+  }
+
+  async function loadReport(focusReport = false) {
     const openInAdmin = "Open Reef Ops Checkout Protection in your Shopify admin to view offer revenue.";
-    const usingRetry = document.activeElement === retry;
+    const params = new URLSearchParams(new FormData(filters));
     retry.hidden = true;
+    notice.hidden = false;
+    panel.hidden = true;
+    summary.hidden = true;
     status.textContent = "Loading offer revenue…";
     if (window.top === window || typeof window.shopify?.idToken !== "function") {
       status.textContent = openInAdmin;
       return;
     }
 
+    fields.disabled = true;
     try {
       const token = await window.shopify.idToken();
-      const response = await fetch("/api/shopify/offer-revenue/report", {
+      const response = await fetch("/api/shopify/offer-revenue/report?" + params, {
         headers: { Authorization: "Bearer " + token },
         credentials: "omit",
         cache: "no-store",
@@ -160,23 +213,42 @@ const SCRIPT = `
       });
       if (response.status === 401 || response.status === 403) {
         status.textContent = response.status === 403 ? "Offer revenue is unavailable for this store." : openInAdmin;
+        filters.hidden = true;
+        return;
+      }
+      if (response.status === 400) {
+        const {error} = await response.json();
+        status.textContent = typeof error === "string" ? error : "Choose a valid date range and try again.";
+        if (focusReport) status.focus();
         return;
       }
       if (!response.ok) throw new Error("Could not load the report");
+      const data = await response.json();
       rows.replaceChildren();
       refresh.hidden = true;
-      displayReport(await response.json());
+      displayReport(data);
+      displayDates(data.range, data.limits);
+      filters.hidden = false;
       panel.hidden = false;
       notice.hidden = true;
-      if (usingRetry) store.focus();
+      if (focusReport) store.focus();
     } catch {
       status.textContent = "Offer revenue couldn’t load. Try again in a moment.";
       retry.hidden = false;
-      if (usingRetry) retry.focus();
+      if (focusReport) retry.focus();
+    } finally {
+      fields.disabled = false;
     }
   }
 
-  retry.addEventListener("click", loadReport);
+  selection.addEventListener("change", toggleCustomDates);
+  from.addEventListener("input", updateDateBounds);
+  through.addEventListener("input", updateDateBounds);
+  filters.addEventListener("submit", event => {
+    event.preventDefault();
+    loadReport(true);
+  });
+  retry.addEventListener("click", () => loadReport(true));
   loadReport();
 `;
 
@@ -202,14 +274,29 @@ export function GET(request: Request) {
 <body>
   <main>
     <header>
-      <div class="heading">
-        <h1>Offer revenue</h1>
-        <span class="period">Last 30 days</span>
-      </div>
+      <h1>Offer revenue</h1>
       <p class="description">Shows paid orders and retained offer items. Product revenue is after discounts and line refunds, excluding shipping and tax.</p>
     </header>
+    <form class="panel" id="report-filters" aria-label="Offer revenue dates" hidden>
+      <fieldset class="date-fields" id="report-date-fields">
+        <label>Date range
+          <select id="report-range" name="range">
+            <option value="7">Last 7 days</option>
+            <option value="30" selected>Last 30 days</option>
+            <option value="90">Last 90 days</option>
+            <option value="custom">Custom range</option>
+          </select>
+        </label>
+        <div class="custom-dates" id="report-custom-dates" hidden>
+          <label>From <input type="date" id="report-from" name="from" required disabled></label>
+          <label>Through <input type="date" id="report-through" name="through" required disabled></label>
+        </div>
+        <button type="submit">Apply</button>
+      </fieldset>
+      <p id="report-dates" class="date-summary" hidden></p>
+    </form>
     <section class="panel" id="notice">
-      <p id="report-status" role="status">${clientId ? "Loading offer revenue…" : "Offer revenue is currently unavailable."}</p>
+      <p id="report-status" role="status" tabindex="-1">${clientId ? "Loading offer revenue…" : "Offer revenue is currently unavailable."}</p>
       <button type="button" id="retry" hidden>Try again</button>
     </section>
     <section class="panel" id="report" aria-labelledby="report-store" hidden>
@@ -217,7 +304,7 @@ export function GET(request: Request) {
         <h2 id="report-store" tabindex="-1"></h2>
         <p id="report-refresh" hidden>Refreshed <time id="report-timestamp"></time></p>
       </div>
-      <table aria-labelledby="report-store">
+      <table aria-labelledby="report-store" aria-describedby="report-dates">
         <thead>
           <tr>
             <th scope="col">Offer surface</th>

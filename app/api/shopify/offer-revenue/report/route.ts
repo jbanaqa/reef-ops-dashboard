@@ -1,5 +1,6 @@
 import { getOfferDashboardRevenue, offerDashboardStores } from "@/lib/offer-revenue/dashboard-data";
 import { verifyShopifyOfferReportSession } from "@/lib/offer-revenue/shopify-admin-session";
+import { selectOfferRevenueRange } from "@/lib/offer-revenue/ranges";
 
 export const runtime = "nodejs";
 
@@ -13,5 +14,10 @@ export async function GET(request: Request) {
   const session = verifyShopifyOfferReportSession(request.headers.get("authorization"));
   const store = session && offerDashboardStores.find(candidate => candidate.shop === session.shop);
   if (!store) return Response.json({ error: "Open Reef Ops from your Shopify admin." }, { status: 401, headers });
-  return Response.json(await getOfferDashboardRevenue(store), { headers });
+  const query = new URL(request.url).searchParams;
+  const { range, limits, error } = selectOfferRevenueRange({
+    range: query.get("range"), from: query.get("from"), through: query.get("through"),
+  });
+  if (error) return Response.json({ error }, { status: 400, headers });
+  return Response.json({ ...await getOfferDashboardRevenue(store, range), range, limits }, { headers });
 }

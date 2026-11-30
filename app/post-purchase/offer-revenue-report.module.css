@@ -6,16 +6,7 @@
 }
 
 .header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px 16px;
   margin-bottom: 16px;
-}
-
-.header > div {
-  flex: 1 1 400px;
 }
 
 .header h2 {
@@ -29,10 +20,43 @@
   color: var(--text-muted);
 }
 
-.period {
-  background: var(--surface-muted);
+.dates {
+  margin-bottom: 16px;
+}
+
+.dateControls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 12px;
+}
+
+.dateControls label {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.dateControls input,
+.dateControls select {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.dateControls button {
+  min-height: 44px;
+}
+
+.dateSummary {
+  margin: 8px 0 0;
   color: var(--text-muted);
-  white-space: nowrap;
+  font-size: 13px;
+}
+
+.dateError {
+  margin: 8px 0 0;
+  color: var(--danger);
+  font-size: 13px;
 }
 
 .table {

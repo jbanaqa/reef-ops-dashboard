@@ -1,3 +1,6 @@
+"use client";
+
+import { useState } from "react";
 import styles from "./offer-revenue-report.module.css";
 
 type Surface = "checkout" | "post-purchase";
@@ -13,6 +16,16 @@ export type OfferRevenueReportStore = {
   checkoutNote?: string;
   checkoutTrackingAvailable?: boolean;
 };
+
+export type OfferRevenueReportRange = { key: "7" | "30" | "90" | "custom"; from: string; through: string };
+export type OfferRevenueReportLimits = { earliest: string; latest: string };
+
+const reportDateFormat = new Intl.DateTimeFormat("en-US", {
+  timeZone: "UTC",
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+});
 
 const surfaceLabels = {
   checkout: "Picks for Your Reef",
@@ -34,20 +47,68 @@ function formatRevenue({ currency, amount }: Revenue) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency, currencyDisplay: "code" }).format(amount);
 }
 
-export default function OfferRevenueReport({ stores }: { stores: readonly OfferRevenueReportStore[] }) {
+function OfferRevenueDates({ range, limits, rangeError }: {
+  range: OfferRevenueReportRange;
+  limits: OfferRevenueReportLimits;
+  rangeError?: string;
+}) {
+  const [selected, setSelected] = useState<string>(range.key);
+  const [from, setFrom] = useState(range.from);
+  const [through, setThrough] = useState(range.through);
+  const displayDates = reportDateFormat.formatRange(new Date(range.from), new Date(range.through));
+
+  return (
+    <form action="/post-purchase#offer-revenue-title" method="get" className={styles.dates} aria-label="Offer revenue dates">
+      <div className={styles.dateControls}>
+        <label className="form-label">
+          Date range
+          <select className="form-select" name="range" value={selected} onChange={event => setSelected(event.currentTarget.value)}>
+            <option value="7">Last 7 days</option>
+            <option value="30">Last 30 days</option>
+            <option value="90">Last 90 days</option>
+            <option value="custom">Custom range</option>
+          </select>
+        </label>
+        {selected === "custom" && (
+          <>
+            <label className="form-label">
+              From
+              <input className="form-input" type="date" name="from" min={limits.earliest} max={through || limits.latest}
+                value={from} onChange={event => setFrom(event.currentTarget.value)} required />
+            </label>
+            <label className="form-label">
+              Through
+              <input className="form-input" type="date" name="through" min={from || limits.earliest} max={limits.latest}
+                value={through} onChange={event => setThrough(event.currentTarget.value)} required />
+            </label>
+          </>
+        )}
+        <button type="submit" className="button button-secondary">Apply</button>
+      </div>
+      {rangeError && <p className={styles.dateError} role="alert">{rangeError}</p>}
+      <p className={styles.dateSummary} id="offer-revenue-dates">{displayDates} · Pacific time</p>
+    </form>
+  );
+}
+
+export default function OfferRevenueReport({ stores, range, limits, rangeError }: {
+  stores: readonly OfferRevenueReportStore[];
+  range: OfferRevenueReportRange;
+  limits: OfferRevenueReportLimits;
+  rangeError?: string;
+}) {
   return (
     <section className={`card ${styles.report}`} aria-labelledby="offer-revenue-title">
       <header className={styles.header}>
-        <div>
-          <h2 id="offer-revenue-title" className="card-title">Offer revenue</h2>
-          <p id="offer-revenue-description">
-            Shows paid orders and retained offer items. Product revenue is after discounts and line refunds, excluding shipping and tax.
-          </p>
-        </div>
-        <span className={`badge ${styles.period}`}>Last 30 days</span>
+        <h2 id="offer-revenue-title" className="card-title">Offer revenue</h2>
+        <p id="offer-revenue-description">
+          Shows paid orders and retained offer items. Product revenue is after discounts and line refunds, excluding shipping and tax.
+        </p>
       </header>
 
-      <table className={styles.table} aria-labelledby="offer-revenue-title" aria-describedby="offer-revenue-description">
+      <OfferRevenueDates key={`${range.key}:${range.from}:${range.through}`} range={range} limits={limits} rangeError={rangeError} />
+
+      <table className={styles.table} aria-labelledby="offer-revenue-title" aria-describedby="offer-revenue-dates offer-revenue-description">
         <thead>
           <tr>
             <th scope="col">Offer surface</th>
