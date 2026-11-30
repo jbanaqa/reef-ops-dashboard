@@ -88,9 +88,10 @@ interface PostPurchaseWorkspaceProps {
   shops: readonly PostPurchaseShop[];
   canManage: boolean;
   updateOffers: UpdatePostPurchaseAction;
+  signOut?: () => Promise<void>;
 }
 
-export default function PostPurchaseWorkspace({ shops, canManage, updateOffers }: PostPurchaseWorkspaceProps) {
+export default function PostPurchaseWorkspace({ shops, canManage, updateOffers, signOut }: PostPurchaseWorkspaceProps) {
   return (
     <div className={`page-stack ${styles.workspace}`}>
       <header className="page-header">
@@ -99,6 +100,11 @@ export default function PostPurchaseWorkspace({ shops, canManage, updateOffers }
           Pause or resume Reef Ops offers by store. Pausing stops new offers. Shoppers who already see an offer can still complete it.
         </p>
         {!canManage && <a className={styles.shopifyLink} href="/post-purchase?manage=1">Unlock offer controls and revenue</a>}
+        {signOut && (
+          <form action={signOut}>
+            <button type="submit" className="button button-secondary">Sign out</button>
+          </form>
+        )}
       </header>
 
       <section className={styles.stores} aria-label="Store controls">

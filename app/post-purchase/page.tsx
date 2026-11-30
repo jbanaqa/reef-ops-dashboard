@@ -1,6 +1,14 @@
 import { revalidatePath } from "next/cache";
-import { headers } from "next/headers";
-import { isDashboardRequestAuthorized } from "@/lib/dashboard-request-auth";
+import { cookies, headers } from "next/headers";
+import { redirect } from "next/navigation";
+import { areDashboardCredentialsValid, isDashboardRequestAuthorized } from "@/lib/dashboard-request-auth";
+import {
+  createDashboardSession,
+  DASHBOARD_SESSION_MAX_AGE_SECONDS,
+  POST_PURCHASE_DASHBOARD_COOKIE,
+  verifyDashboardSession,
+} from "@/lib/post-purchase/dashboard-session";
+import OfferSignIn, { type OfferSignInState } from "./OfferSignIn";
 import { readOfferRevenueReport } from "@/lib/offer-revenue/report-store";
 import OfferRevenueReport, { type OfferRevenueReportStore } from "./OfferRevenueReport";
 import { readPostPurchaseConfigs } from "@/lib/post-purchase/offers";
@@ -25,10 +33,52 @@ const stores = [
   },
 ] as const;
 
+const reportPath = "/post-purchase";
+const sessionCookieOptions = {
+  httpOnly: true,
+  secure: process.env.NODE_ENV === "production",
+  sameSite: "lax",
+  path: reportPath,
+} as const;
+
+async function hasReportSession() {
+  const stored = (await cookies()).get(POST_PURCHASE_DASHBOARD_COOKIE);
+  return verifyDashboardSession(stored?.value);
+}
+
+async function canManageOffers() {
+  if (await hasReportSession()) return true;
+  return isDashboardRequestAuthorized({ headers: await headers() }, { allowDisabled: false });
+}
+
+async function signIn(_previous: OfferSignInState, formData: FormData): Promise<OfferSignInState> {
+  "use server";
+  const username = formData.get("username");
+  const password = formData.get("password");
+  if (typeof username !== "string" || typeof password !== "string" ||
+      username.length > 256 || password.length > 1024 ||
+      !areDashboardCredentialsValid(username, password)) {
+    return { error: "Check your Reef Ops username and password and try again." };
+  }
+
+  const token = createDashboardSession();
+  if (!token) return { error: "Reef Ops sign-in is temporarily unavailable." };
+  (await cookies()).set(POST_PURCHASE_DASHBOARD_COOKIE, token, {
+    ...sessionCookieOptions,
+    maxAge: DASHBOARD_SESSION_MAX_AGE_SECONDS,
+  });
+  redirect(reportPath);
+}
+
+async function signOut() {
+  "use server";
+  (await cookies()).set(POST_PURCHASE_DASHBOARD_COOKIE, "", { ...sessionCookieOptions, maxAge: 0 });
+  redirect(reportPath);
+}
+
 async function updateOffers(input: { shop: string; paused: boolean }): Promise<UpdatePostPurchaseResult> {
   "use server";
-  const request = { headers: await headers() };
-  if (!isDashboardRequestAuthorized(request, { allowDisabled: false })) {
+  if (!(await canManageOffers())) {
     return { ok: false, error: "Sign in to Reef Ops to change offer settings." };
   }
   if (!input || typeof input.paused !== "boolean" || !stores.some(store => store.shop === input.shop) ||
@@ -44,9 +94,16 @@ async function updateOffers(input: { shop: string; paused: boolean }): Promise<U
   }
 }
 
-export default async function PostPurchasePage() {
+export default async function PostPurchasePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ manage?: string | string[] }>;
+}) {
+  const [session, requested] = await Promise.all([hasReportSession(), searchParams]);
+  const canManage = session || isDashboardRequestAuthorized({ headers: await headers() }, { allowDisabled: false });
+  if (!canManage && requested.manage === "1") return <OfferSignIn signIn={signIn} />;
+
   const configured = new Set(readPostPurchaseConfigs(process.env).map(config => config.shopDomain));
-  const canManage = isDashboardRequestAuthorized({ headers: await headers() }, { allowDisabled: false });
   const shopStatuses = Promise.all(stores.map(async (store): Promise<PostPurchaseShop> => {
     if (!configured.has(store.shop)) {
       return { ...store, status: "unavailable", statusDetail: "Reef Ops offers are unavailable for this store." };
@@ -82,7 +139,7 @@ export default async function PostPurchasePage() {
   const [shops, reports] = await Promise.all([shopStatuses, reportStores]);
   return (
     <>
-      <PostPurchaseWorkspace shops={shops} canManage={canManage} updateOffers={updateOffers} />
+      <PostPurchaseWorkspace shops={shops} canManage={canManage} updateOffers={updateOffers} signOut={session ? signOut : undefined} />
       {reports && <OfferRevenueReport stores={reports} />}
     </>
   );

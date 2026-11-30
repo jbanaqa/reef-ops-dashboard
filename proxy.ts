@@ -10,9 +10,7 @@ export function proxy(request: NextRequest) {
     return NextResponse.next();
   }
   if (request.nextUrl.pathname.startsWith("/api/")) return NextResponse.next();
-  const unlockOfferControls = request.nextUrl.pathname === "/post-purchase" &&
-    request.nextUrl.searchParams.get("manage") === "1";
-  if (isDashboardRequestAuthorized(request, { allowDisabled: !unlockOfferControls })) {
+  if (isDashboardRequestAuthorized(request)) {
     return NextResponse.next();
   }
 
