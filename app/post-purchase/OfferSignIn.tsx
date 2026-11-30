@@ -14,7 +14,7 @@ export default function OfferSignIn({ signIn }: { signIn: OfferSignInAction }) {
 
   return (
     <section className={`card ${styles.panel}`} aria-labelledby="offer-sign-in">
-      <h2 className="card-title" id="offer-sign-in">Sign in to view offer revenue</h2>
+      <h2 className="card-title" id="offer-sign-in">Sign in to manage offer controls</h2>
       <p>Use your Reef Ops username and password.</p>
       <form action={submit} aria-labelledby="offer-sign-in" aria-describedby={error ? errorId : undefined}>
         <div className={styles.fields}>

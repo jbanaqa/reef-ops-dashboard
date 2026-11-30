@@ -9,6 +9,7 @@ export type PostPurchaseShop = {
   status: "active" | "paused" | "unavailable";
   statusDetail?: string;
   shopifyUrl?: string;
+  shopifyAppUrl?: string;
 };
 
 export type UpdatePostPurchaseResult = { ok: true; paused: boolean } | { ok: false; error: string };
@@ -52,7 +53,7 @@ function StoreControl({ shop, canManage, updateOffers }: {
         <span className={`badge ${styles.status}`} data-status={status}>{statusText[status]}</span>
       </header>
       {shop.statusDetail && <p className={styles.storeDetail}>{shop.statusDetail}</p>}
-      {(showControl || shop.shopifyUrl) && (
+      {(showControl || shop.shopifyUrl || shop.shopifyAppUrl) && (
         <div className={styles.actions}>
           {showControl && (
             <button
@@ -64,6 +65,11 @@ function StoreControl({ shop, canManage, updateOffers }: {
             >
               {actionLabel}
             </button>
+          )}
+          {shop.shopifyAppUrl && (
+            <a className={styles.shopifyLink} href={shop.shopifyAppUrl} target="_blank" rel="noreferrer">
+              View revenue in Shopify<span className="sr-only"> for {shop.name} (opens in a new tab)</span>
+            </a>
           )}
           {shop.shopifyUrl && (
             <a
@@ -99,7 +105,7 @@ export default function PostPurchaseWorkspace({ shops, canManage, updateOffers, 
         <p className="page-description">
           Pause or resume Reef Ops offers by store. Pausing stops new offers. Shoppers who already see an offer can still complete it.
         </p>
-        {!canManage && <a className={styles.shopifyLink} href="/post-purchase?manage=1">Unlock offer controls and revenue</a>}
+        {!canManage && <a className={styles.shopifyLink} href="/post-purchase?controls=1">Manage Reef Ops offer controls</a>}
         {signOut && (
           <form action={signOut}>
             <button type="submit" className="button button-secondary">Sign out</button>
