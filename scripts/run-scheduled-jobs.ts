@@ -78,6 +78,15 @@ async function main() {
     recordFailure("Sale rotation scheduler", error);
   }
 
+  if (process.env.REEF_OPS_POST_PURCHASE_RECOMMENDATIONS_ENABLED === "true" &&
+      Date.now() - tickStartedAt < 165_000) {
+    try {
+      await run(process.execPath, [runner, "scripts/run-post-purchase-recommendations.ts"]);
+    } catch {
+      console.error("[scheduled] Post-purchase recommendations did not refresh. Checkout can proceed to order confirmation if the counts are unavailable.");
+    }
+  }
+
   if (process.env.PRODUCT_IMAGE_ALT_ENABLED === "true") {
     console.log("[scheduled] Running the product image alt-text check.");
     try {
