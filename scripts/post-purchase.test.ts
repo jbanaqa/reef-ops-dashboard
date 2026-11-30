@@ -70,7 +70,8 @@ function request(body: object, token = shopToken()) {
   });
 }
 
-function makeHandler(initialStock = stock, recommendations?: RecommendationLoader) {
+function makeHandler(initialStock = stock, recommendations?: RecommendationLoader,
+  settings: (shop: string) => Promise<{ paused: boolean }> = async () => ({ paused: false })) {
   let now = started + 1000;
   let catalogProducts = initialStock;
   const catalogCalls: number[][] = [];
@@ -80,6 +81,7 @@ function makeHandler(initialStock = stock, recommendations?: RecommendationLoade
       env: useEnv,
       now: () => now,
       recommendations,
+      settings,
       catalog: async (shop, ids, country) => {
         assert.equal(shop, useEnv.REEF_OPS_POST_PURCHASE_SHOP);
         catalogCalls.push([...ids]);
@@ -94,12 +96,82 @@ function makeHandler(initialStock = stock, recommendations?: RecommendationLoade
   };
 }
 
+test("pausing new offers does not block completion of an already-issued ticket", async () => {
+  let paused = false;
+  let reads = 0;
+  const { call, catalogCalls } = makeHandler(stock, undefined, async shop => {
+    reads++;
+    assert.equal(shop, env.REEF_OPS_POST_PURCHASE_SHOP);
+    return { paused };
+  });
+  const { offers: [offer] } = await (await call("offer", request({}))).json();
+  paused = true;
+  const catalogBefore = catalogCalls.length;
+  assert.deepEqual(await (await call("offer", request({}))).json(), { offers: [] });
+  assert.equal(catalogCalls.length, catalogBefore, "paused checkouts avoid catalog traffic");
+  const accepted = await call("accept", request({ offerId: offer.id, variantId: firstVariant, quantity: 1 }));
+  assert.equal(accepted.status, 200);
+  assert.equal(reads, 2, "acceptance must not depend on the paused setting or its availability");
+  paused = false;
+  assert.equal((await (await call("offer", request({}))).json()).offers.length, 2);
+});
+
+test("unavailable or stalled pause state fails safely without querying recommendations or catalog", async () => {
+  for (const settings of [async () => { throw new Error("Settings unavailable"); },
+    () => new Promise<{ paused: boolean }>(() => {})]) {
+    let recommendationCalls = 0;
+    const { call, catalogCalls } = makeHandler(stock, async () => {
+      recommendationCalls++;
+      return new Map([[alreadyPurchased, new Map([[firstProduct, 3]])]]);
+    }, settings);
+    let watchdog: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const response = await Promise.race([
+        call("offer", request({}), historyEnv),
+        new Promise<never>((_, reject) => { watchdog = setTimeout(() => reject(new Error("Settings lookup blocked checkout")), 1200); }),
+      ]);
+      assert.deepEqual(await response.json(), { offers: [] });
+      assert.equal(recommendationCalls, 0);
+      assert.deepEqual(catalogCalls, []);
+    } finally {
+      clearTimeout(watchdog);
+    }
+  }
+});
+
+test("pause lookup trusts only the authenticated configured tenant and is skipped on acceptance", async () => {
+  const configured = { ...historyEnv, REEF_OPS_POST_PURCHASE_ADDITIONAL_SHOP: macroShop };
+  const reads: string[] = [];
+  let failReads = false;
+  const call = (action: "offer" | "accept", req: Request) => handlePostPurchase(req, action, {
+    env: configured, now: () => started + 1000,
+    settings: async shop => {
+      reads.push(shop);
+      if (failReads) throw new Error("Settings unavailable");
+      return { paused: shop === macroShop };
+    },
+    recommendations: async () => new Map([[alreadyPurchased, new Map([[firstProduct, 3]])]]),
+    catalog: async (_shop, ids) => stock.filter(item => ids.includes(item.productId)),
+  });
+  const ca = (await (await call("offer", request({ shop: macroShop, paused: true }))).json()).offers[0];
+  assert.ok(ca);
+  assert.deepEqual(await (await call("offer", request({ shop: env.REEF_OPS_POST_PURCHASE_SHOP, paused: false },
+    shopToken([alreadyPurchased], { domain: macroAdminShop })))).json(), { offers: [] });
+  assert.equal((await call("offer", request({}, shopToken([alreadyPurchased], { domain: "third.myshopify.com" })))).status, 401);
+  assert.equal((await call("offer", request({}, shopToken([alreadyPurchased], { key: "wrong-secret" })))).status, 401);
+  assert.deepEqual(reads, [env.REEF_OPS_POST_PURCHASE_SHOP, macroShop]);
+  failReads = true;
+  assert.equal((await call("accept", request({ offerId: ca.id, variantId: firstVariant, quantity: 1 }))).status, 200);
+  assert.equal(reads.length, 2);
+});
+
 test("two configured stores share checkout credentials while signed tenants keep offers and tickets separate", async () => {
   const configured = { ...historyEnv, REEF_OPS_POST_PURCHASE_ADDITIONAL_SHOP: macroAdminShop };
   const seen: string[] = [];
   const catalogShops: string[] = [];
   const call = (action: "offer" | "accept", req: Request, useEnv = configured) => handlePostPurchase(req, action, {
     env: useEnv, now: () => started + 1000,
+    settings: async () => ({ paused: false }),
     recommendations: async shop => {
       seen.push(shop);
       assert.ok(shop === env.REEF_OPS_POST_PURCHASE_SHOP || shop === macroShop);
@@ -172,6 +244,7 @@ test("Macro insurance and gift certificates cannot seed, be offered, or be signe
   let lookups = 0;
   const call = (action: "offer" | "accept", req: Request) => handlePostPurchase(req, action, {
     env: configured, now: () => started + 1000,
+    settings: async () => ({ paused: false }),
     recommendations: async () => {
       lookups++;
       return new Map([[alreadyPurchased, new Map([...serviceProducts.map(id => [id, 1000] as const), [firstProduct, 3]])]]);
@@ -547,7 +620,7 @@ test("Corals Anonymous never offers or signs for its box fee or shipping protect
 test("catalog errors skip offers and an offer expiring during lookup is not signed", async () => {
   const time = started + 1000;
   const failed = () => Promise.reject(new Error("Catalog unavailable"));
-  const options = { env, now: () => time, catalog: failed };
+  const options = { env, now: () => time, catalog: failed, settings: async () => ({ paused: false }) };
   assert.deepEqual(await (await handlePostPurchase(request({}), "offer", options)).json(), { offers: [] });
 
   const { call } = makeHandler();

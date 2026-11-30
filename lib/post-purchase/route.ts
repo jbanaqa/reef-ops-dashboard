@@ -4,15 +4,16 @@ import { changesetId, readCheckoutSession, readToken, signToken } from "./checko
 import { asObject, isOfferQuantity, isPostPurchaseMerchandise, isShopifyId, postPurchaseCheckoutDomains, readPostPurchaseConfigs, selectAvailableProducts } from "./offers";
 import { loadPostPurchaseRecommendations } from "./recommendation-store";
 import { rankOfferCandidates, type PairCounts } from "./recommendations";
+import { readPostPurchaseSettings, type PostPurchaseSettings } from "./settings";
 
-const RECOMMENDATION_WAIT_MS = 175;
+const OPTIONAL_READ_WAIT_MS = 175;
 
-async function optionalRecommendations(load: () => Promise<PairCounts | undefined>) {
+async function optionalRead<T>(load: () => Promise<T>) {
   const wait = new AbortController();
   try {
     return await Promise.race([
       Promise.resolve().then(load),
-      delay(RECOMMENDATION_WAIT_MS, undefined, { signal: wait.signal }),
+      delay(OPTIONAL_READ_WAIT_MS, undefined, { signal: wait.signal }),
     ]);
   } catch {
     return undefined;
@@ -49,10 +50,12 @@ async function readBody(request: Request) {
 export async function handlePostPurchase(
   request: Request,
   action: "offer" | "accept",
-  { env = process.env, catalog = loadApprovedProducts, recommendations = loadPostPurchaseRecommendations, now = Date.now }: {
+  { env = process.env, catalog = loadApprovedProducts, recommendations = loadPostPurchaseRecommendations,
+    settings = (shop: string) => readPostPurchaseSettings(shop, { env }), now = Date.now }: {
     env?: Record<string, string | undefined>;
     catalog?: typeof loadApprovedProducts;
     recommendations?: (shop: string, now: number) => Promise<PairCounts | undefined>;
+    settings?: (shop: string) => Promise<Pick<PostPurchaseSettings, "paused">>;
     now?: () => number;
   } = {},
 ) {
@@ -79,10 +82,14 @@ export async function handlePostPurchase(
   const offerIssuer = config.selection === "history" ? "reef-ops-recommended-offer" : "reef-ops-pool-offer";
 
   if (action === "offer") {
+    // Pausing affects newly prepared offers. Already-issued tickets still use
+    // the unchanged acceptance path, including its stock and pricing checks.
+    const display = await optionalRead(() => settings(config.shopDomain));
+    if (display?.paused !== false) return json({ offers: [] });
     let candidates: number[];
     if (config.selection === "history") {
       if (![...purchasedProductIds].some(id => isPostPurchaseMerchandise(config.shopDomain, id))) return json({ offers: [] });
-      const pairs = await optionalRecommendations(() => recommendations(config.shopDomain, currentTime));
+      const pairs = await optionalRead(() => recommendations(config.shopDomain, currentTime));
       candidates = rankOfferCandidates(config.shopDomain, purchasedProductIds, pairs);
     } else {
       candidates = config.approvedProductIds.filter(id => !purchasedProductIds.has(id));

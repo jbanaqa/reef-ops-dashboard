@@ -5,8 +5,8 @@ function equal(left: string, right: string) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-export function isDashboardRequestAuthorized(request: Request) {
-  if (process.env.DASHBOARD_AUTH_DISABLED === "true") return true;
+export function isDashboardRequestAuthorized(request: { headers: Pick<Headers, "get"> }, { allowDisabled = true } = {}) {
+  if (allowDisabled && process.env.DASHBOARD_AUTH_DISABLED === "true") return true;
   const expectedUser = process.env.DASHBOARD_USERNAME;
   const expectedPassword = process.env.DASHBOARD_PASSWORD;
   const authorization = request.headers.get("authorization");

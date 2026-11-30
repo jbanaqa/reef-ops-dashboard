@@ -16,6 +16,7 @@ const navigation = [
   { label: "Merchandising", items: [
     { href: "/collection-rotation", label: "Collection rotation", icon: "rotation" },
     { href: "/sale-rotation", label: "Sale rotation", icon: "sale" },
+    { href: "/post-purchase", label: "Post-purchase offers", icon: "shop" },
     { href: "/species-library", label: "Species library", icon: "species" },
     { href: "/broken-links", label: "Broken links", icon: "shop" },
   ] },
@@ -26,7 +27,7 @@ const pageTitles: Record<string, string> = {
   "/": "Overview", "/receive-shipment": "Receive shipment", "/inventory-monitor": "Inventory monitor", "/restock-waitlist": "Restock alerts",
   "/reorder-planner": "Reorder planner", "/reorder-planner/upload": "Upload supplier inventory",
   "/reorder-planner/mappings": "Product mappings", "/collection-rotation": "Collection rotation",
-  "/sale-rotation": "Sale rotation",
+  "/sale-rotation": "Sale rotation", "/post-purchase": "Post-purchase offers",
   "/broken-links": "Broken links",
   "/sku-sync": "SKU sync",
   "/species-library": "Species library", "/feedback": "Customer intelligence", "/feedback/new": "Add customer signal", "/monitoring": "Brand monitoring",
