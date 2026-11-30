@@ -25,7 +25,7 @@ export function readToken(token: string, secret: string): Record<string, unknown
   return null;
 }
 
-export function readCheckoutSession(request: Request, secret: string, shopDomain: string, now: number) {
+export function readCheckoutSession(request: Request, secret: string, shopDomain: string | readonly string[], now: number) {
   const authorization = request.headers.get("authorization");
   const match = authorization?.match(/^Bearer ([\w.-]{1,32768})$/i);
   const claims = match ? readToken(match[1], secret) : null;
@@ -39,7 +39,9 @@ export function readCheckoutSession(request: Request, secret: string, shopDomain
   const shop = asObject(input?.shop);
   const purchase = asObject(input?.initialPurchase);
   const extensionPoint = input?.extensionPoint;
-  if (shop?.domain !== shopDomain || purchase?.referenceId !== claims.sub || !Array.isArray(purchase.lineItems) ||
+  const domains = typeof shopDomain === "string" ? [shopDomain] : shopDomain;
+  if (typeof shop?.domain !== "string" || !domains.includes(shop.domain) ||
+      purchase?.referenceId !== claims.sub || !Array.isArray(purchase.lineItems) ||
       (extensionPoint !== "Checkout::PostPurchase::ShouldRender" && extensionPoint !== "Checkout::PostPurchase::Render")) return null;
 
   const purchasedProductIds = new Set<number>();

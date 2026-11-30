@@ -5,7 +5,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../app/generated/prisma/client";
-import { readRecentOrderBaskets, refreshPostPurchaseRecommendations } from "../lib/post-purchase/recommendation-store";
+import { readRecentOrderBaskets, refreshPostPurchaseRecommendations, refreshPostPurchaseRecommendationsForShops } from "../lib/post-purchase/recommendation-store";
 import { buildRecommendationSnapshot, DAY_MS } from "../lib/post-purchase/recommendations";
 
 const shop = "corals-anonymous.myshopify.com";
@@ -94,6 +94,63 @@ test("compiles 90-day pairs from the latest eligible Shopify orders, counting ea
     assert.equal((await refreshPostPurchaseRecommendations(db, shop, now + DAY_MS)).status, "refreshed");
     assert.deepEqual((await saved()).data, { asOf: now + DAY_MS, orderCount: 2, oldestOrder: +date(10), pairs: [] });
     assert.deepEqual(await refreshPostPurchaseRecommendations(db, shop, now), { status: "not due" });
+  } finally {
+    await prisma?.$disconnect();
+    await socket.stop();
+    await database.close();
+  }
+});
+
+test("refreshes Corals and Macro separately, normalizes proven aliases, and retains Macro counts on source failure", { timeout: 15_000 }, async () => {
+  const database = await PGlite.create();
+  const socket = new PGLiteSocketServer({ db: database, host: "127.0.0.1", port: 0, maxConnections: 1 });
+  let prisma: PrismaClient | undefined;
+  const macro = "macroalgaefarms.myshopify.com";
+  const canonical = "coralsanonymouswholesale.myshopify.com";
+  try {
+    await database.exec(await readFile("prisma/migrations/20260907000000_add_our_klaviyo/migration.sql", "utf8"));
+    await socket.start();
+    prisma = new PrismaClient({
+      adapter: new PrismaPg({ connectionString: `postgresql://postgres:postgres@${socket.getServerConn()}/postgres`, max: 1 }),
+    });
+    const db = prisma;
+    await db.marketingEvent.createMany({ data: [1, 2].map(id => ({
+      key: `ca-order-${id}`, shop, type: "orders/create", occurredAt: date(id),
+      payload: { id, created_at: date(id).toISOString(), line_items: [line(100), line(200)],
+        test: false, cancelled_at: null, financial_status: "paid" },
+    })) });
+    let sourceCalls = 0;
+    const results = await refreshPostPurchaseRecommendationsForShops(db, [shop, canonical, macro], now, {
+      macroBaskets: async (domain, asOf) => {
+        sourceCalls++;
+        assert.equal(domain, macro);
+        assert.equal(asOf, now);
+        return [1, 2].map(days => ({ createdAt: date(days).toISOString(),
+          productIds: ["700", "800", "9349484708099", "9349484740867", "9719403118851"] }));
+      },
+    });
+    assert.equal(results.length, 2, "the canonical Macro alias must not create another tenant or refresh");
+    assert.ok(results.every(result => result.status === "fulfilled" && result.value.result.status === "refreshed"));
+    assert.equal(sourceCalls, 1);
+    const saved = (domain: string) => db.marketingResource.findUniqueOrThrow({
+      where: { shop_kind_key: { shop: domain, kind: "POST_PURCHASE_RECOMMENDATIONS", key: "90-day-history-pairs" } },
+    });
+    assert.deepEqual((await saved(shop)).data, {
+      asOf: now, orderCount: 2, oldestOrder: +date(2), pairs: [[100, [[200, 2]]], [200, [[100, 2]]]],
+    });
+    const originalMacro = await saved(macro);
+    assert.deepEqual(originalMacro.data, {
+      asOf: now, orderCount: 2, oldestOrder: +date(2), pairs: [[700, [[800, 2]]], [800, [[700, 2]]]],
+    });
+    assert.equal(await db.marketingResource.count({ where: { shop: canonical } }), 0);
+    const next = await refreshPostPurchaseRecommendationsForShops(db, [shop, macro], now + DAY_MS, {
+      macroBaskets: async () => { throw new Error("Macro history unavailable"); },
+    });
+    assert.equal(next[0].status, "fulfilled", "Macro failure cannot prevent the Corals refresh");
+    assert.equal(next[1].status, "rejected");
+    assert.equal(+(await saved(shop)).updatedAt, now + DAY_MS);
+    assert.deepEqual((await saved(macro)).data, originalMacro.data);
+    assert.equal(+(await saved(macro)).updatedAt, +originalMacro.updatedAt);
   } finally {
     await prisma?.$disconnect();
     await socket.stop();

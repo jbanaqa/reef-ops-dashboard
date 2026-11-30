@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { loadApprovedProducts, type CatalogProduct } from "../lib/post-purchase/catalog";
 import { readToken, signToken } from "../lib/post-purchase/checkout-token";
 import { handlePostPurchase, preflight } from "../lib/post-purchase/route";
+import { readPostPurchaseConfigs } from "../lib/post-purchase/offers";
 
 const secret = "local-post-purchase-test-secret";
 const referenceId = "test-checkout-41321";
@@ -26,6 +27,9 @@ const historyEnv = {
   REEF_OPS_POST_PURCHASE_RECOMMENDATIONS_ENABLED: "true",
   REEF_OPS_POST_PURCHASE_PRODUCTS: undefined,
 };
+
+const macroShop = "macroalgaefarms.myshopify.com";
+const macroAdminShop = "coralsanonymouswholesale.myshopify.com";
 
 function product(id: number, variants: number[]): CatalogProduct {
   return { productId: id, productTitle: `Product ${id}`, variants: variants.map(variantId => ({ variantId })) };
@@ -89,6 +93,105 @@ function makeHandler(initialStock = stock, recommendations?: RecommendationLoade
     setStock: (products: CatalogProduct[]) => { catalogProducts = products; },
   };
 }
+
+test("two configured stores share checkout credentials while signed tenants keep offers and tickets separate", async () => {
+  const configured = { ...historyEnv, REEF_OPS_POST_PURCHASE_ADDITIONAL_SHOP: macroAdminShop };
+  const seen: string[] = [];
+  const catalogShops: string[] = [];
+  const call = (action: "offer" | "accept", req: Request, useEnv = configured) => handlePostPurchase(req, action, {
+    env: useEnv, now: () => started + 1000,
+    recommendations: async shop => {
+      seen.push(shop);
+      assert.ok(shop === env.REEF_OPS_POST_PURCHASE_SHOP || shop === macroShop);
+      return new Map([[alreadyPurchased, new Map([[shop === macroShop ? secondProduct : firstProduct, 4]])]]);
+    },
+    catalog: async (shop, ids, country) => {
+      catalogShops.push(shop);
+      assert.equal(country, "US");
+      const eligible = shop === macroShop ? secondProduct : firstProduct;
+      return ids.includes(eligible) ? stock.filter(item => item.productId === eligible) : [];
+    },
+  });
+  const caResponse = await call("offer", request({ shop: macroShop, purchasedProductIds: [firstProduct] }));
+  const ca = (await caResponse.json()).offers[0];
+  assert.equal(ca.productId, firstProduct, "untrusted request fields cannot select the Macro tenant");
+  assert.equal(readToken(ca.id, secret)?.shop, env.REEF_OPS_POST_PURCHASE_SHOP);
+  const macroOffers = [];
+  for (const domain of [macroShop, macroAdminShop]) {
+    const response = await call("offer", request({}, shopToken([alreadyPurchased], { domain })));
+    assert.equal(response.status, 200);
+    const offered = (await response.json()).offers[0];
+    assert.equal(offered.productId, secondProduct);
+    assert.equal(readToken(offered.id, secret)?.shop, macroShop);
+    macroOffers.push(offered);
+  }
+  assert.deepEqual(seen, [env.REEF_OPS_POST_PURCHASE_SHOP, macroShop, macroShop]);
+  assert.deepEqual(catalogShops, seen);
+  const acceptMacro = { offerId: macroOffers[0].id, variantId: 4001, quantity: 2 };
+  assert.equal((await call("accept", request(acceptMacro))).status, 409);
+  assert.equal((await call("accept", request({ offerId: ca.id, variantId: firstVariant, quantity: 1 },
+    shopToken([alreadyPurchased], { domain: macroAdminShop })))).status, 409);
+  const accepted = await call("accept", request(acceptMacro, shopToken([alreadyPurchased], { domain: macroAdminShop })));
+  assert.equal(accepted.status, 200, "the two proven aliases identify the same configured Macro tenant");
+  const claims = readToken((await accepted.json()).token, secret);
+  assert.equal(claims?.iss, env.REEF_OPS_POST_PURCHASE_CLIENT_ID);
+  assert.deepEqual(claims?.changes, [{ type: "add_variant", variantId: 4001, quantity: 2 }]);
+  for (const token of [shopToken([alreadyPurchased], { domain: "third.myshopify.com" }),
+    shopToken([alreadyPurchased], { domain: macroShop, key: "unrelated-secret" })]) {
+    assert.equal((await call("offer", request({ shop: macroShop }, token))).status, 401);
+  }
+});
+
+test("adding a history tenant preserves existing Corals tickets and deterministic changeset IDs", async () => {
+  const { call } = makeHandler(stock, async () => new Map([[alreadyPurchased, new Map([[firstProduct, 3]])]]));
+  const original = (await (await call("offer", request({}), historyEnv)).json()).offers[0];
+  const selection = { offerId: original.id, variantId: firstVariant, quantity: 1 };
+  const before = readToken((await (await call("accept", request(selection), historyEnv)).json()).token, secret);
+  const configured = { ...historyEnv, REEF_OPS_POST_PURCHASE_ADDITIONAL_SHOP: macroShop };
+  const after = readToken((await (await call("accept", request(selection), configured)).json()).token, secret);
+  assert.equal(after?.jti, before?.jti);
+  assert.deepEqual(after?.changes, before?.changes);
+  assert.equal((await call("offer", request({}, shopToken([alreadyPurchased], { domain: macroAdminShop })), historyEnv)).status, 401);
+});
+
+test("additional stores are explicit history-only configuration and aliases deduplicate", async () => {
+  assert.equal(readPostPurchaseConfigs({ ...historyEnv, REEF_OPS_POST_PURCHASE_ADDITIONAL_SHOP: "https://third.myshopify.com" }).length, 1);
+  assert.equal(readPostPurchaseConfigs({ ...historyEnv, REEF_OPS_POST_PURCHASE_SHOP: macroShop,
+    REEF_OPS_POST_PURCHASE_ADDITIONAL_SHOP: macroAdminShop }).length, 1);
+  assert.equal(readPostPurchaseConfigs({ ...env, REEF_OPS_POST_PURCHASE_ADDITIONAL_SHOP: macroShop }).length, 1);
+  const { call } = makeHandler();
+  const pool = { ...env, REEF_OPS_POST_PURCHASE_ADDITIONAL_SHOP: macroShop };
+  assert.equal((await call("offer", request({}, shopToken([alreadyPurchased], { domain: macroShop })), pool)).status, 401);
+  assert.deepEqual((await (await call("offer", request({}), pool)).json()).offers.map((item: CatalogProduct) => item.productId),
+    [firstProduct, secondProduct]);
+});
+
+test("Macro insurance and gift certificates cannot seed, be offered, or be signed through either shop alias", async () => {
+  const serviceProducts = [9349484708099, 9349484740867, 9719403118851];
+  const configured = { ...historyEnv, REEF_OPS_POST_PURCHASE_ADDITIONAL_SHOP: macroShop };
+  let lookups = 0;
+  const call = (action: "offer" | "accept", req: Request) => handlePostPurchase(req, action, {
+    env: configured, now: () => started + 1000,
+    recommendations: async () => {
+      lookups++;
+      return new Map([[alreadyPurchased, new Map([...serviceProducts.map(id => [id, 1000] as const), [firstProduct, 3]])]]);
+    },
+    catalog: async (_shop, ids) => [...stock, ...serviceProducts.map(id => product(id, [id + 1]))]
+      .filter(item => ids.includes(item.productId)),
+  });
+  for (const domain of [macroShop, macroAdminShop]) {
+    const token = shopToken([alreadyPurchased], { domain });
+    const offers = (await (await call("offer", request({}, token))).json()).offers;
+    assert.deepEqual(offers.map((offer: CatalogProduct) => offer.productId), [firstProduct]);
+    for (const productId of serviceProducts) {
+      const offerId = signToken({ iss: "reef-ops-recommended-offer", sub: referenceId, shop: macroShop,
+        productId, expiresAt: started + 300000 }, secret);
+      assert.equal((await call("accept", request({ offerId, variantId: productId + 1, quantity: 1 }, token))).status, 409);
+      assert.deepEqual(await (await call("offer", request({}, shopToken([productId], { domain })))).json(), { offers: [] });
+    }
+  }
+  assert.equal(lookups, 2);
+});
 
 test("two approved products are offered in pool order, skipping already-purchased products and all their variants", async () => {
   const { call, catalogCalls, countries } = makeHandler();

@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { prisma } from "../prisma";
-import { asObject, isShopifyId } from "./offers";
+import { asObject, isMacroalgaePostPurchaseShop, isShopifyId, normalizePostPurchaseShopDomain } from "./offers";
 import { buildRecommendationSnapshot, DAY_MS, LOOKBACK_MS, MIN_PAIR_ORDERS, type OrderBasket } from "./recommendations";
+import { readMacroalgaeOrderBaskets } from "./macroalgae-order-history";
 
 const KIND = "POST_PURCHASE_RECOMMENDATIONS";
 const KEY = "90-day-history-pairs";
@@ -40,8 +41,11 @@ export function readRecentOrderBaskets(db: OrderHistoryDb, shop: string, now: nu
 }
 
 type SnapshotWriter = Pick<typeof prisma, "marketingResource" | "$queryRaw" | "$executeRaw">;
+type RefreshOptions = { macroBaskets?: (shop: string, now: number) => Promise<OrderBasket[]> };
 
-export async function refreshPostPurchaseRecommendations(db: SnapshotWriter, shop: string, now: number) {
+export async function refreshPostPurchaseRecommendations(db: SnapshotWriter, requestedShop: string, now: number,
+  { macroBaskets = readMacroalgaeOrderBaskets }: RefreshOptions = {}) {
+  const shop = normalizePostPurchaseShopDomain(requestedShop);
   const key = resourceKey(shop);
   const saved = await db.marketingResource.findUnique({
     where: { shop_kind_key: key }, select: { updatedAt: true },
@@ -49,7 +53,8 @@ export async function refreshPostPurchaseRecommendations(db: SnapshotWriter, sho
   if (saved && now - +saved.updatedAt < DAY_MS)
     return { status: "not due" } as const;
 
-  const orders = await readRecentOrderBaskets(db, shop, now);
+  const orders = isMacroalgaePostPurchaseShop(shop)
+    ? await macroBaskets(shop, now) : await readRecentOrderBaskets(db, shop, now);
   const snapshot = buildRecommendationSnapshot(shop, now, orders);
   const data = JSON.stringify(snapshot);
 
@@ -69,6 +74,15 @@ export async function refreshPostPurchaseRecommendations(db: SnapshotWriter, sho
     oldestOrder: snapshot.oldestOrder === null ? null : new Date(snapshot.oldestOrder).toISOString(),
     matchedProducts: snapshot.pairs.length,
   } as const;
+}
+
+export function refreshPostPurchaseRecommendationsForShops(
+  db: SnapshotWriter, shops: readonly string[], now: number, options: RefreshOptions = {},
+) {
+  const tenants = [...new Set(shops.map(normalizePostPurchaseShopDomain))];
+  return Promise.allSettled(tenants.map(async shop => ({
+    shop, result: await refreshPostPurchaseRecommendations(db, shop, now, options),
+  })));
 }
 
 function readSnapshot(data: unknown) {
@@ -93,7 +107,8 @@ function readSnapshot(data: unknown) {
 type CachedRead = { expiresAt: number; snapshot: Promise<ReturnType<typeof readSnapshot>> };
 const cachedReads = new Map<string, CachedRead>();
 
-export async function loadPostPurchaseRecommendations(shop: string, now: number) {
+export async function loadPostPurchaseRecommendations(requestedShop: string, now: number) {
+  const shop = normalizePostPurchaseShopDomain(requestedShop);
   let entry = cachedReads.get(shop);
   if (!entry || entry.expiresAt <= Date.now()) {
     // Reuse the same in-flight read even when checkout has stopped waiting for it.

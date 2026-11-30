@@ -1,7 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { loadApprovedProducts } from "./catalog";
 import { changesetId, readCheckoutSession, readToken, signToken } from "./checkout-token";
-import { asObject, isOfferQuantity, isPostPurchaseMerchandise, isShopifyId, readPostPurchaseConfig, selectAvailableProducts } from "./offers";
+import { asObject, isOfferQuantity, isPostPurchaseMerchandise, isShopifyId, postPurchaseCheckoutDomains, readPostPurchaseConfigs, selectAvailableProducts } from "./offers";
 import { loadPostPurchaseRecommendations } from "./recommendation-store";
 import { rankOfferCandidates, type PairCounts } from "./recommendations";
 
@@ -56,14 +56,21 @@ export async function handlePostPurchase(
     now?: () => number;
   } = {},
 ) {
-  const config = readPostPurchaseConfig(env);
-  if (!config) return action === "offer" ? json({ offers: [] }) : json({ error: "Offer unavailable" }, 503);
+  const configs = readPostPurchaseConfigs(env);
+  if (!configs.length) return action === "offer" ? json({ offers: [] }) : json({ error: "Offer unavailable" }, 503);
 
   const currentTime = now();
-  const session = readCheckoutSession(request, config.clientSecret, config.shopDomain, currentTime);
-  if (!session || (action === "accept" && session.extensionPoint !== "Checkout::PostPurchase::Render")) {
+  // Each attempt verifies Shopify's HMAC before its signed domain is compared
+  // against this explicitly configured tenant. Request-body domains are ignored.
+  const authenticated = configs.map(config => ({
+    config,
+    session: readCheckoutSession(request, config.clientSecret, postPurchaseCheckoutDomains(config.shopDomain), currentTime),
+  })).find(({ session }) => session);
+  const session = authenticated?.session;
+  if (!authenticated || !session || (action === "accept" && session.extensionPoint !== "Checkout::PostPurchase::Render")) {
     return json({ error: "Invalid checkout session" }, 401);
   }
+  const { config } = authenticated;
   const { reference, purchasedProductIds, country } = session;
 
   const body = await readBody(request);
