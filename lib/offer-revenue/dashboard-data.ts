@@ -1,5 +1,5 @@
 import { readOfferRevenueReport } from "./report-store";
-import { offerRevenueDay, type OfferRevenueRange } from "./ranges";
+import { offerRevenueDay, OFFER_REVENUE_TRACKING_START, type OfferRevenueRange } from "./ranges";
 
 export const offerDashboardStores = [
   {
@@ -24,11 +24,18 @@ const coverageDate = new Intl.DateTimeFormat("en-US", {
 export async function getOfferDashboardRevenue(store: OfferDashboardStore, range: OfferRevenueRange) {
   const trackingDate = new Date(process.env.REEF_OPS_MACRO_CHECKOUT_TRACKING_SINCE ?? "");
   const trackingIsLive = Number.isFinite(trackingDate.getTime());
-  const meta = store.shop === "macroalgaefarms.myshopify.com" ? {
-    checkoutLabel: "Macroalgae Farms Offers",
-    checkoutTrackingAvailable: trackingIsLive && offerRevenueDay(trackingDate) <= range.through,
-    checkoutNote: trackingIsLive ? `Tracking began ${coverageDate.format(trackingDate)}.` : "Checkout tracking has not started.",
-  } : {};
+  const macroalgae = store.shop === "macroalgaefarms.myshopify.com";
+  const checkoutFrom = macroalgae && trackingIsLive ? offerRevenueDay(trackingDate) : OFFER_REVENUE_TRACKING_START[store.shop];
+  const checkoutAvailable = (!macroalgae || trackingIsLive) && checkoutFrom <= range.through;
+  const meta = {
+    ...(macroalgae ? { checkoutLabel: "Macroalgae Farms Offers" } : {}),
+    checkoutTrackingAvailable: checkoutAvailable,
+    checkoutNote: macroalgae || range.key === "all" || !checkoutAvailable
+      ? macroalgae && !trackingIsLive ? "Checkout tracking has not started."
+        : `Tracking began ${coverageDate.format(new Date(`${checkoutFrom}T12:00:00.000Z`))}.`
+      : undefined,
+    postPurchaseNote: range.key === "all" ? "Tracking began Nov 29." : undefined,
+  };
   try {
     const report = await readOfferRevenueReport(store.shop, range);
     if (report) return { name: store.name, status: "ready" as const, ...report, ...meta };

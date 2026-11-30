@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import type { OfferRevenueRange, OfferRevenueRangeLimits } from "@/lib/offer-revenue/ranges";
 import styles from "./offer-revenue-report.module.css";
 
 type Surface = "checkout" | "post-purchase";
@@ -15,10 +16,8 @@ export type OfferRevenueReportStore = {
   checkoutLabel?: string;
   checkoutNote?: string;
   checkoutTrackingAvailable?: boolean;
+  postPurchaseNote?: string;
 };
-
-export type OfferRevenueReportRange = { key: "7" | "30" | "90" | "custom"; from: string; through: string };
-export type OfferRevenueReportLimits = { earliest: string; latest: string };
 
 const reportDateFormat = new Intl.DateTimeFormat("en-US", {
   timeZone: "UTC",
@@ -48,13 +47,14 @@ function formatRevenue({ currency, amount }: Revenue) {
 }
 
 function OfferRevenueDates({ range, limits, rangeError }: {
-  range: OfferRevenueReportRange;
-  limits: OfferRevenueReportLimits;
+  range: OfferRevenueRange;
+  limits: OfferRevenueRangeLimits;
   rangeError?: string;
 }) {
   const [selected, setSelected] = useState<string>(range.key);
-  const [from, setFrom] = useState(range.from);
-  const [through, setThrough] = useState(range.through);
+  const allTime = range.key === "all";
+  const [from, setFrom] = useState(allTime ? limits.earliest : range.from);
+  const [through, setThrough] = useState(allTime ? limits.latest : range.through);
   const displayDates = reportDateFormat.formatRange(new Date(range.from), new Date(range.through));
 
   return (
@@ -66,6 +66,7 @@ function OfferRevenueDates({ range, limits, rangeError }: {
             <option value="7">Last 7 days</option>
             <option value="30">Last 30 days</option>
             <option value="90">Last 90 days</option>
+            <option value="all">All time</option>
             <option value="custom">Custom range</option>
           </select>
         </label>
@@ -93,8 +94,8 @@ function OfferRevenueDates({ range, limits, rangeError }: {
 
 export default function OfferRevenueReport({ stores, range, limits, rangeError }: {
   stores: readonly OfferRevenueReportStore[];
-  range: OfferRevenueReportRange;
-  limits: OfferRevenueReportLimits;
+  range: OfferRevenueRange;
+  limits: OfferRevenueRangeLimits;
   rangeError?: string;
 }) {
   return (
@@ -134,11 +135,12 @@ export default function OfferRevenueReport({ stores, range, limits, rangeError }
               {surfaces.map(surface => {
                 const canReport = surface !== "checkout" || store.checkoutTrackingAvailable !== false;
                 const row = canReport && store.status === "ready" && store.rows?.find(candidate => candidate.surface === surface);
+                const note = surface === "checkout" ? store.checkoutNote : store.postPurchaseNote;
                 return (
                   <tr key={surface}>
                     <th scope="row">
                       {surface === "checkout" ? store.checkoutLabel ?? surfaceLabels[surface] : surfaceLabels[surface]}
-                      {surface === "checkout" && store.checkoutNote && <small className={styles.coverage}>{store.checkoutNote}</small>}
+                      {note && <small className={styles.coverage}>{note}</small>}
                     </th>
                     {row ? (
                       <>

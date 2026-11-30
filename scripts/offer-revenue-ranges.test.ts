@@ -42,3 +42,14 @@ test("malformed, future and reversed ranges fail validation", () => {
   assert.equal(isOfferRevenueDate("2024-02-29"), true);
   assert.equal(isOfferRevenueDate("2025-02-29"), false);
 });
+
+test("all-time starts on the verified launch day instead of the 90-day limit", () => {
+  const later = new Date("2027-05-01T03:00:00.000Z");
+  const all = selectOfferRevenueRange({ range: "all" }, later);
+  assert.deepEqual(all.range, { key: "all", from: "2026-10-04", through: "2027-04-30" });
+  assert.ok(all.limits.earliest > all.range.from);
+  assert.deepEqual(selectOfferRevenueRange({ range: "all" }, later, "2026-11-29").range, {
+    key: "all", from: "2026-11-29", through: "2027-04-30",
+  });
+  assert.equal(selectOfferRevenueRange({ range: "custom", from: all.range.from, through: all.range.through }, later).error !== undefined, true);
+});

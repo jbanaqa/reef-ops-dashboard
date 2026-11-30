@@ -1,7 +1,14 @@
 export const OFFER_REVENUE_HISTORY_DAYS = 90;
+export const OFFER_REVENUE_TRACKING_START = {
+  "corals-anonymous.myshopify.com": "2026-10-04",
+  "macroalgaefarms.myshopify.com": "2026-11-29",
+} as const;
+
+export type OfferRevenueShop = keyof typeof OFFER_REVENUE_TRACKING_START;
+const FIRST_TRACKED_DAY = OFFER_REVENUE_TRACKING_START["corals-anonymous.myshopify.com"];
 
 export type OfferRevenueRange = {
-  key: "7" | "30" | "90" | "custom";
+  key: "7" | "30" | "90" | "all" | "custom";
   from: string;
   through: string;
 };
@@ -31,22 +38,26 @@ export function isOfferRevenueDate(value: unknown): value is string {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
-function daysBefore(date: string, days: number) {
+export function shiftOfferRevenueDay(date: string, days: number) {
   const value = new Date(`${date}T00:00:00.000Z`);
-  value.setUTCDate(value.getUTCDate() - days);
+  value.setUTCDate(value.getUTCDate() + days);
   return value.toISOString().slice(0, 10);
 }
 
-export function selectOfferRevenueRange(query: RangeQuery = {}, now = new Date()): {
+export function selectOfferRevenueRange(query: RangeQuery = {}, now = new Date(), trackingFrom: string = FIRST_TRACKED_DAY): {
   range: OfferRevenueRange;
   limits: OfferRevenueRangeLimits;
   error?: string;
 } {
   const latest = offerRevenueDay(now);
-  const limits = { earliest: daysBefore(latest, OFFER_REVENUE_HISTORY_DAYS - 1), latest };
+  const limits = { earliest: shiftOfferRevenueDay(latest, 1 - OFFER_REVENUE_HISTORY_DAYS), latest };
   const key = query.range ?? "30";
   if (key === "7" || key === "30" || key === "90") {
-    return { range: { key, from: daysBefore(latest, Number(key) - 1), through: latest }, limits };
+    return { range: { key, from: shiftOfferRevenueDay(latest, 1 - Number(key)), through: latest }, limits };
+  }
+
+  if (key === "all") {
+    return { range: { key, from: trackingFrom <= latest ? trackingFrom : latest, through: latest }, limits };
   }
 
   const { from, through } = query;
@@ -56,7 +67,7 @@ export function selectOfferRevenueRange(query: RangeQuery = {}, now = new Date()
   }
 
   return {
-    range: { key: "30", from: daysBefore(latest, 29), through: latest },
+    range: { key: "30", from: shiftOfferRevenueDay(latest, -29), through: latest },
     limits,
     error: key === "custom"
       ? "Choose a start and end date within the last 90 days, with the start on or before the end."

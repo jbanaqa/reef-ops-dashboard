@@ -131,7 +131,7 @@ const SCRIPT = `
     }
     const surfaces = [
       { key: "checkout", label: data.checkoutLabel || "Picks for Your Reef", note: data.checkoutNote },
-      { key: "post-purchase", label: "Post-purchase offers" }
+      { key: "post-purchase", label: "Post-purchase offers", note: data.postPurchaseNote }
     ];
     for (const surface of surfaces) {
       const line = rows.insertRow();
@@ -179,9 +179,10 @@ const SCRIPT = `
 
   function displayDates(range, limits) {
     selection.value = range.key;
-    from.value = range.from;
+    const allTime = range.key === "all";
+    from.value = allTime ? limits.earliest : range.from;
     from.min = limits.earliest;
-    through.value = range.through;
+    through.value = allTime ? limits.latest : range.through;
     through.max = limits.latest;
     updateDateBounds();
     toggleCustomDates();
@@ -284,6 +285,7 @@ export function GET(request: Request) {
             <option value="7">Last 7 days</option>
             <option value="30" selected>Last 30 days</option>
             <option value="90">Last 90 days</option>
+            <option value="all">All time</option>
             <option value="custom">Custom range</option>
           </select>
         </label>
