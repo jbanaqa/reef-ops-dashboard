@@ -1,0 +1,165 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  createPickListShopify,
+  PICK_MORE_ORDER_LINES,
+  PICK_MORE_PHOTOS,
+  PICK_ORDER_ACCESS,
+  PICK_ORDER_DETAILS,
+  PICK_ORDER_HEADERS,
+  PICK_ORDER_SEARCH,
+  PICK_PHOTOS,
+} from "../lib/pick-list/shopify";
+
+const date = "2026-12-01";
+const shopDomain = () => "corals-anonymous.myshopify.com";
+const now = () => Date.parse("2026-11-30T00:00:00Z");
+const orderId = (n: number) => `gid://shopify/Order/${n}`;
+const productId = "gid://shopify/Product/8000";
+const variantId = "gid://shopify/ProductVariant/9000";
+
+const page = (nodes: unknown[], cursor: string | null = null) => ({
+  nodes,
+  pageInfo: { hasNextPage: cursor !== null, endCursor: cursor },
+});
+
+function order(n: number, overrides: Record<string, unknown> = {}) {
+  return {
+    id: orderId(n), name: `#${n}`, createdAt: "2026-11-28T03:00:00Z", cancelledAt: null,
+    tags: ["December 1 2026"], app: { name: "Online Store" }, note: null,
+    customAttributes: [], ...overrides,
+  };
+}
+
+function line(n: number) {
+  return {
+    id: `gid://shopify/LineItem/${n}`, title: "Catalog label when purchased", variantTitle: "1 Fish", sku: "F-1",
+    currentQuantity: 2, isGiftCard: false,
+    product: { id: productId, title: "Fish", productType: "FISH" }, variant: { id: variantId },
+  };
+}
+
+test("date tags, off-date successors, exact ancestry, and nested line pages are all used", async () => {
+  const original = order(41001, { tags: ["December 1 2026", "COMBINED"] });
+  const pickup = order(41002);
+  const fuzzy = order(41003, { tags: ["December 1 2026 reminder"] });
+  const ancestor = order(41004, { tags: ["December 2 2026", "COMBINED"], createdAt: "2026-11-26T04:00:00Z" });
+  const merged = order(41005, {
+    tags: ["December 2 2026", "COMBINED"], createdAt: "2026-11-29T04:00:00Z",
+    app: { name: "TrioM: Order Merger" },
+    note: "#41001: example text to drop\n#41004: text to drop\nOrdinary reference to #41003",
+    customAttributes: [
+      { key: "Delivery Date", value: "Dec  2, 2026" },
+      { key: "Staff note", value: "should never leave the adapter" },
+      { key: "Delivery Method", value: "arbitrary customer text to discard" },
+    ],
+  });
+  const successor = order(41006, {
+    tags: ["December 2 2026", "COMBINED"], createdAt: "2026-11-30T02:00:00Z",
+    app: { name: "TrioM: Order Merger" }, note: "#41005: nested merge",
+  });
+  const unlinked = order(41007, {
+    tags: ["December 1 2026", "COMBINED"], createdAt: "2026-11-29T06:00:00Z",
+    app: { name: "TrioM: Order Merger" }, note: "#41999: unrelated merge",
+  });
+  let dateReads = 0;
+  let combinedReads = 0;
+  let lineReads = 0;
+  const gateway = createPickListShopify({ shopDomain, now, graphql: async (document, variables) => {
+    if (document === PICK_ORDER_SEARCH) {
+      const search = String(variables.query);
+      if (search.startsWith('tag:"COMBINED"')) {
+        combinedReads++;
+        if (search.includes("created_at:<")) return { data: { orders: page([ancestor]) } };
+        return { data: { orders: page([successor, merged, unlinked]) } };
+      }
+      if (search.startsWith('name:')) {
+        assert.equal(search, 'name:"#41004"');
+        return { data: { orders: page([ancestor, fuzzy]) } };
+      }
+      assert.match(search, /tag:"December 1 2026"/);
+      dateReads++;
+      return { data: { orders: variables.after === null ? page([original, fuzzy], "date-next") : page([pickup]) } };
+    }
+    if (document === PICK_ORDER_DETAILS) {
+      return { data: { nodes: (variables.ids as string[]).map((id) => ({
+        id,
+        lineItems: id === original.id ? page([line(1)], "line-next") : page([line(3)]),
+        shippingLines: id === pickup.id ? page([{ title: "Local pickup", code: null }]) : page([{ title: "UPS Next Day Air", code: null }]),
+      })) } };
+    }
+    assert.equal(document, PICK_MORE_ORDER_LINES);
+    assert.equal(variables.id, original.id);
+    assert.equal(variables.after, "line-next");
+    lineReads++;
+    return { data: { order: { id: original.id, lineItems: page([line(2)]) } } };
+  } });
+  const result = await gateway.fetchPickListOrders(date);
+  assert.deepEqual(result.map((o) => o.name).sort(), ["#41001", "#41002", "#41004", "#41005", "#41006"]);
+  assert.deepEqual([dateReads, combinedReads, lineReads], [2, 2, 1]);
+  assert.equal(result.find((o) => o.id === original.id)?.items.length, 2);
+  assert.deepEqual(result.find((o) => o.id === pickup.id)?.deliveryMethods, ["pickup"]);
+  const merger = result.find((o) => o.id === merged.id);
+  assert.equal(merger?.note, "#41001:\n#41004:");
+  assert.deepEqual(merger?.attributes, [{ key: "Delivery Date", value: "Dec 2, 2026" }]);
+  assert.equal(merger?.items[0].title, "Fish");
+});
+
+test("saved order IDs are fetched without relying on their date tags", async () => {
+  const saved = order(41001, { tags: ["December 2 2026"] });
+  const gateway = createPickListShopify({ shopDomain, now, graphql: async (document, variables) => {
+    if (document === PICK_ORDER_SEARCH) return { data: { orders: page([]) } };
+    assert.deepEqual(variables.ids, [saved.id]);
+    if (document === PICK_ORDER_HEADERS) return { data: { nodes: [saved] } };
+    assert.equal(document, PICK_ORDER_DETAILS);
+    return { data: { nodes: [{ id: saved.id, lineItems: page([line(1)]), shippingLines: page([]) }] } };
+  } });
+  assert.deepEqual((await gateway.fetchPickListOrders(date, [saved.id])).map((o) => o.id), [saved.id]);
+});
+
+test("incomplete order pages and inaccessible historical dates do not print partial results", async () => {
+  const incomplete = createPickListShopify({ shopDomain, now, graphql: async (document) => {
+    assert.equal(document, PICK_ORDER_SEARCH);
+    return { data: { orders: page([order(41001)], "same-cursor") } };
+  } });
+  await assert.rejects(incomplete.fetchPickListOrders(date), /incomplete pick-list response/);
+
+  const old = createPickListShopify({ shopDomain, now, graphql: async (document) => {
+    assert.equal(document, PICK_ORDER_ACCESS);
+    return { data: { currentAppInstallation: { accessScopes: [{ handle: "read_orders" }] } } };
+  } });
+  await assert.rejects(old.fetchPickListOrders("2026-08-01"), /last 60 days/);
+});
+
+test("product photos fall back past videos and variant photos require explicit Shopify assignment", async () => {
+  const secondVariant = "gid://shopify/ProductVariant/9001";
+  const unknownVariant = "gid://shopify/ProductVariant/9002";
+  const photo = (id: number, domain = "cdn.shopify.com") => ({
+    __typename: "MediaImage", id: `gid://shopify/MediaImage/${id}`, status: "READY", image: { url: `https://${domain}/s/files/1/photo-${id}.jpg?width=264` },
+  });
+  const gateway = createPickListShopify({ shopDomain, now, graphql: async (document, variables) => {
+    if (document === PICK_PHOTOS) {
+      assert.deepEqual(variables.ids, [productId, variantId, secondVariant, unknownVariant]);
+      const video = { __typename: "Video" };
+      return { data: { nodes: [
+        { id: productId, featuredMedia: video, media: page([video], "next-media") },
+        { id: variantId, media: page([]) },
+        { id: secondVariant, media: page([photo(5, "cdn.shopify.com.example.test"), photo(6)]) },
+        null,
+      ] } };
+    }
+    assert.equal(document, PICK_MORE_PHOTOS);
+    assert.equal(variables.id, productId);
+    return { data: { node: { id: productId, media: page([photo(1)]) } } };
+  } });
+  const result = await gateway.fetchPickListPhotos({ productIds: [productId, productId], variantIds: [variantId, secondVariant, unknownVariant] });
+  assert.equal(result.products[productId]?.id, "gid://shopify/MediaImage/1");
+  assert.equal(result.variants[variantId], null);
+  assert.equal(result.variants[unknownVariant], null);
+  assert.equal(result.variants[secondVariant]?.id, "gid://shopify/MediaImage/6");
+});
+
+test("never calls the alternate Reef Ops store", async () => {
+  const gateway = createPickListShopify({ now, shopDomain: () => "macroalgae-farms.myshopify.com", graphql: async () => assert.fail("wrong store read") });
+  await assert.rejects(gateway.fetchPickListOrders(date), /Corals Anonymous only/);
+});

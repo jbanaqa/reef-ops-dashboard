@@ -1,0 +1,476 @@
+import { getShopifyShopDomain, shopifyGraphql } from "../shopify";
+import { ShopifyRequestNotExecutedError } from "../shopify-request-error";
+import {
+  mergeSourceOrderNumbers,
+  orderHasScheduledDateTag,
+  scheduledDateTags,
+  type PickOrder,
+  type PickPhotos,
+  type PickSourceItem,
+} from "./model";
+
+const SHOP = "corals-anonymous.myshopify.com";
+const ORDER_ID = /^gid:\/\/shopify\/Order\/\d+$/;
+const PRODUCT_ID = /^gid:\/\/shopify\/Product\/\d+$/;
+const VARIANT_ID = /^gid:\/\/shopify\/ProductVariant\/\d+$/;
+const ORDER_NAME = /^#\d{4,12}$/;
+const ORDER_PAGE = 50;
+const MAX_DATE_PAGES = 30;
+const MAX_COMBINED_PAGES = 30;
+const MAX_LINK_PASSES = 24;
+const MAX_ORDERS = 1_500;
+const LINE_BATCH = 8;
+const LINE_PAGE = 25;
+const SHIP_PAGE = 8;
+const MAX_DETAIL_PAGES = 25;
+const PHOTO_BATCH = 20;
+const MEDIA_PAGE = 8;
+const MAX_MEDIA_PAGES = 12;
+
+const ORDER_HEADER = `
+  fragment PickListOrderHeader on Order {
+    id name createdAt cancelledAt tags
+    app { name }
+    note
+    customAttributes { key value }
+  }
+`;
+
+export const PICK_ORDER_SEARCH = `
+  query PickListOrderSearch($query: String!, $first: Int!, $after: String, $sort: OrderSortKeys!) {
+    orders(first: $first, after: $after, query: $query, sortKey: $sort) {
+      pageInfo { hasNextPage endCursor }
+      nodes { ...PickListOrderHeader }
+    }
+  }
+  ${ORDER_HEADER}
+`;
+
+export const PICK_ORDER_HEADERS = `
+  query PickListOrderHeaders($ids: [ID!]!) {
+    nodes(ids: $ids) { ... on Order { ...PickListOrderHeader } }
+  }
+  ${ORDER_HEADER}
+`;
+
+const ORDER_LINES = `
+  fragment PickListOrderLine on LineItem {
+    id title variantTitle sku currentQuantity isGiftCard
+    product { id title productType }
+    variant { id }
+  }
+`;
+
+export const PICK_ORDER_DETAILS = `
+  query PickListOrderDetails($ids: [ID!]!, $lineFirst: Int!, $shippingFirst: Int!) {
+    nodes(ids: $ids) {
+      ... on Order {
+        id
+        lineItems(first: $lineFirst) {
+          pageInfo { hasNextPage endCursor }
+          nodes { ...PickListOrderLine }
+        }
+        shippingLines(first: $shippingFirst) {
+          pageInfo { hasNextPage endCursor }
+          nodes { title code }
+        }
+      }
+    }
+  }
+  ${ORDER_LINES}
+`;
+
+export const PICK_MORE_ORDER_LINES = `
+  query PickListMoreOrderLines($id: ID!, $first: Int!, $after: String!) {
+    order(id: $id) {
+      id
+      lineItems(first: $first, after: $after) {
+        pageInfo { hasNextPage endCursor }
+        nodes { ...PickListOrderLine }
+      }
+    }
+  }
+  ${ORDER_LINES}
+`;
+
+export const PICK_MORE_SHIPPING_LINES = `
+  query PickListMoreShippingLines($id: ID!, $first: Int!, $after: String!) {
+    order(id: $id) {
+      id
+      shippingLines(first: $first, after: $after) {
+        pageInfo { hasNextPage endCursor }
+        nodes { title code }
+      }
+    }
+  }
+`;
+
+const MEDIA_PHOTO = `
+  fragment PickListPhoto on Media {
+    __typename
+    ... on MediaImage {
+      id status
+      image { url(transform: { maxWidth: 264, maxHeight: 264 }) }
+    }
+  }
+`;
+
+export const PICK_PHOTOS = `
+  query PickListPhotos($ids: [ID!]!, $first: Int!) {
+    nodes(ids: $ids) {
+      ... on Product {
+        id
+        featuredMedia { ...PickListPhoto }
+        media(first: $first) {
+          pageInfo { hasNextPage endCursor }
+          nodes { ...PickListPhoto }
+        }
+      }
+      ... on ProductVariant {
+        id
+        media(first: $first) {
+          pageInfo { hasNextPage endCursor }
+          nodes { ...PickListPhoto }
+        }
+      }
+    }
+  }
+  ${MEDIA_PHOTO}
+`;
+
+export const PICK_MORE_PHOTOS = `
+  query PickListMorePhotos($id: ID!, $first: Int!, $after: String!) {
+    node(id: $id) {
+      ... on Product { id media(first: $first, after: $after) {
+        pageInfo { hasNextPage endCursor }
+        nodes { ...PickListPhoto }
+      } }
+      ... on ProductVariant { id media(first: $first, after: $after) {
+        pageInfo { hasNextPage endCursor }
+        nodes { ...PickListPhoto }
+      } }
+    }
+  }
+  ${MEDIA_PHOTO}
+`;
+
+export const PICK_ORDER_ACCESS = `
+  query PickListOrderAccess { currentAppInstallation { accessScopes { handle } } }
+`;
+
+type JsonRecord = Record<string, unknown>;
+type Query = (query: string, variables: Record<string, unknown>) => Promise<unknown>;
+type Dependencies = { graphql?: Query; shopDomain?: () => string; now?: () => number };
+type Photo = NonNullable<PickPhotos["products"][string]>;
+type Budget = { left: number; action: string };
+
+function malformed(): never {
+  throw new Error("Shopify returned an incomplete pick-list response. Try generating it again.");
+}
+
+function asRecord(value: unknown): JsonRecord {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return malformed();
+  return value as JsonRecord;
+}
+
+function asList(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : malformed();
+}
+
+function asString(value: unknown): string {
+  return typeof value === "string" ? value : malformed();
+}
+
+function optionalString(value: unknown): string | null {
+  return value === null ? null : asString(value);
+}
+
+function readPage(value: unknown, cursor: string | null, limit: number) {
+  const connection = asRecord(value);
+  const nodes = asList(connection.nodes).map(asRecord);
+  const info = asRecord(connection.pageInfo);
+  const end = optionalString(info.endCursor);
+  if (typeof info.hasNextPage !== "boolean" || nodes.length > limit) return malformed();
+  if (info.hasNextPage && (!nodes.length || !end || cursor === end)) return malformed();
+  return { nodes, next: info.hasNextPage ? end : null };
+}
+
+function batches<T>(values: T[], size: number): T[][] {
+  return Array.from({ length: Math.ceil(values.length / size) }, (_, index) => values.slice(index * size, (index + 1) * size));
+}
+
+function searchValue(value: string) {
+  return `"${value.replace(/[\\"]/g, "\\$&")}"`;
+}
+
+function isoTimestamp(value: unknown): string {
+  const string = asString(value);
+  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(string)) return malformed();
+  const time = Date.parse(string);
+  return Number.isFinite(time) ? new Date(time).toISOString() : malformed();
+}
+
+function orderHeader(row: JsonRecord): PickOrder {
+  const id = asString(row.id);
+  if (!ORDER_ID.test(id)) return malformed();
+  const order: PickOrder = {
+    id,
+    name: asString(row.name),
+    createdAt: isoTimestamp(row.createdAt),
+    cancelledAt: optionalString(row.cancelledAt),
+    appName: row.app === null ? null : asString(asRecord(row.app).name),
+    tags: asList(row.tags).map(asString),
+    note: optionalString(row.note),
+    attributes: asList(row.customAttributes).flatMap((raw) => {
+      const item = asRecord(raw);
+      const key = asString(item.key);
+      const label = key.trim().toLowerCase().replace(/[\s_-]+/g, "");
+      if (!/^(?:delivery|shipping|ship|pickup|localpickup)(?:date|method)$|^deliveryoption$/.test(label)) return [];
+      const value = optionalString(item.value)?.trim().replace(/\s+/g, " ") ?? null;
+      // Do not retain notes, addresses, or other arbitrary custom-attribute values.
+      if (value === null) return [];
+      if (label.endsWith("date")) {
+        const ymd = /^(\d{4}-\d\d-\d\d)(?:T\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)?)?$/.exec(value);
+        if (ymd) return [{ key, value: ymd[1] }];
+        if (!/^(?:\d{1,2}[/.\-]\d{1,2}[/.\-]\d{2,4}|[A-Za-z]{3,9} \d{1,2}(?:,? \d{4})?)$/.test(value)) return [];
+      } else if (!/^(?:(?:local |in[ -]?store )?pick[ _-]?up|shipping|ship|delivery|local delivery)$/i.test(value)) return [];
+      return [{ key, value }];
+    }),
+    deliveryMethods: [],
+    items: [],
+  };
+  // Preserve only confirmed TrioM source references. Raw notes can contain PII.
+  order.note = mergeSourceOrderNumbers(order).map((name) => `${name}:`).join("\n") || null;
+  return order;
+}
+
+function orderLine(row: JsonRecord): PickSourceItem {
+  const product = row.product === null ? null : asRecord(row.product);
+  const variant = row.variant === null ? null : asRecord(row.variant);
+  const currentQuantity = row.currentQuantity;
+  if (typeof currentQuantity !== "number" || !Number.isSafeInteger(currentQuantity) || currentQuantity < 0 || typeof row.isGiftCard !== "boolean") return malformed();
+  return {
+    id: asString(row.id),
+    title: product ? asString(product.title) : asString(row.title),
+    variantTitle: optionalString(row.variantTitle),
+    sku: optionalString(row.sku),
+    currentQuantity,
+    productId: product ? asString(product.id) : null,
+    variantId: variant ? asString(variant.id) : null,
+    productType: product ? asString(product.productType).trim() || null : null,
+    isGiftCard: row.isGiftCard,
+  };
+}
+
+function shippingMethod(row: JsonRecord): string | null {
+  const label = `${asString(row.title)} ${optionalString(row.code) || ""}`.replace(/[_-]/g, " ");
+  if (/\bpick\s*up\b/i.test(label)) return "pickup";
+  if (/\b(?:ups|fed\s*ex|usps|dhl|shipping|ship|overnight)\b/i.test(label)) return "shipping";
+  return null;
+}
+
+function usablePhoto(row: JsonRecord): Photo | null {
+  if (row.__typename !== "MediaImage" || row.status !== "READY" || !row.image) return null;
+  const { url } = asRecord(row.image);
+  if (typeof url !== "string") return null;
+  try {
+    const parsed = new URL(url);
+    // Only public Shopify image URLs, never a signed original-source URL or merchant redirect.
+    if (parsed.protocol !== "https:" || parsed.hostname !== "cdn.shopify.com" || parsed.port || parsed.username || parsed.password || parsed.hash) return null;
+    return { id: asString(row.id), url: parsed.href };
+  } catch {
+    return null;
+  }
+}
+
+export function createPickListShopify(dependencies: Dependencies = {}) {
+  const graphql = dependencies.graphql ?? shopifyGraphql;
+  const shopDomain = dependencies.shopDomain ?? getShopifyShopDomain;
+  const now = dependencies.now ?? Date.now;
+
+  async function query(document: string, vars: Record<string, unknown>) {
+    if (typeof window !== "undefined") throw new Error("The Shopify pick-list connection is server-only.");
+    if (shopDomain().trim().toLowerCase() !== SHOP) throw new Error("The pick list is configured for Corals Anonymous only.");
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return asRecord(asRecord(await graphql(document, vars)).data);
+      } catch (error) {
+        if (attempt >= 2 || !(error instanceof ShopifyRequestNotExecutedError) || !error.message.includes("(THROTTLED)")) throw error;
+        await new Promise((resolve) => setTimeout(resolve, (attempt + 1) * 650));
+      }
+    }
+  }
+
+  async function byId(document: string, ids: string[], variables: Record<string, unknown> = {}) {
+    const nodes = asList((await query(document, { ids, ...variables })).nodes);
+    if (nodes.length !== ids.length) return malformed();
+    return nodes.map((value, index) => {
+      if (value === null) return null;
+      const node = asRecord(value);
+      if (node.id !== ids[index]) return malformed();
+      return node;
+    });
+  }
+
+  async function searchOrders(search: string, sort: "CREATED_AT" | "NAME", budget: Budget) {
+    const orders: PickOrder[] = [];
+    const visitedCursors = new Set<string>();
+    let after: string | null = null;
+    do {
+      if (budget.left-- < 1) throw new Error(`Shopify returned too many pages while ${budget.action}. No partial pick list was generated.`);
+      const page = readPage((await query(PICK_ORDER_SEARCH, { query: search, first: ORDER_PAGE, after, sort })).orders, after, ORDER_PAGE);
+      orders.push(...page.nodes.map(orderHeader));
+      after = page.next;
+      if (after !== null && visitedCursors.has(after)) return malformed();
+      if (after !== null) visitedCursors.add(after);
+    } while (after !== null);
+    return orders;
+  }
+
+  async function readAllDetails(order: PickOrder, first: JsonRecord) {
+    const read = async (field: "lineItems" | "shippingLines", firstSize: number, nextQuery: string) => {
+      let page = readPage(first[field], null, firstSize);
+      const nodes = [...page.nodes];
+      const visitedCursors = new Set<string>();
+      for (let pages = 1; page.next !== null; pages++) {
+        if (pages >= MAX_DETAIL_PAGES) throw new Error("Shopify returned too many order-item pages. No partial pick list was generated.");
+        const after = page.next;
+        if (visitedCursors.has(after)) return malformed();
+        visitedCursors.add(after);
+        const current = asRecord((await query(nextQuery, { id: order.id, first: firstSize, after })).order);
+        if (current.id !== order.id) return malformed();
+        page = readPage(current[field], after, firstSize);
+        nodes.push(...page.nodes);
+      }
+      return nodes;
+    };
+
+    const lines = await read("lineItems", LINE_PAGE, PICK_MORE_ORDER_LINES);
+    const shipping = await read("shippingLines", SHIP_PAGE, PICK_MORE_SHIPPING_LINES);
+    const items = lines.map(orderLine);
+    if (new Set(items.map((item) => item.id)).size !== items.length) return malformed();
+    return {
+      ...order, items,
+      deliveryMethods: [...new Set(shipping.map(shippingMethod).filter((value): value is string => Boolean(value)))],
+    };
+  }
+
+  async function fetchPickListOrders(date: string, extraOrderIds: string[] = []): Promise<PickOrder[]> {
+    const tags = scheduledDateTags(date);
+    if (!tags.length) throw new Error("Choose a valid delivery date.");
+    if (extraOrderIds.length > MAX_ORDERS || !extraOrderIds.every((id) => ORDER_ID.test(id))) throw new Error("A saved pick-list order reference is invalid.");
+    if (Date.parse(`${date}T23:59:59Z`) < now() - 60 * 86_400_000) {
+      const installation = asRecord((await query(PICK_ORDER_ACCESS, {})).currentAppInstallation);
+      const scopes = asList(installation.accessScopes).map((scope) => asString(asRecord(scope).handle));
+      if (!scopes.includes("read_all_orders")) throw new Error("Shopify limits this connection to orders from the last 60 days. This delivery date needs access to older orders.");
+    }
+    const dateOrders = await searchOrders(tags.map((tag) => `tag:${searchValue(tag)}`).join(" OR "), "CREATED_AT", {
+      left: MAX_DATE_PAGES, action: "reading the selected delivery date",
+    });
+    const relevant = new Map<string, PickOrder>();
+    const names = new Map<string, string>();
+
+    function add(order: PickOrder) {
+      if (relevant.has(order.id)) return false;
+      if (relevant.size >= MAX_ORDERS) throw new Error("Too many related Shopify orders. No partial pick list was generated.");
+      const previous = names.get(order.name);
+      if (previous && previous !== order.id) throw new Error("Shopify returned more than one order with the same order number. No partial pick list was generated.");
+      relevant.set(order.id, order);
+      names.set(order.name, order.id);
+      return true;
+    }
+
+    dateOrders.filter((order) => orderHasScheduledDateTag(order, date)).forEach(add);
+    for (const ids of batches([...new Set(extraOrderIds)].filter((id) => !relevant.has(id)), 30)) {
+      const saved = await byId(PICK_ORDER_HEADERS, ids);
+      if (saved.some((row) => row === null)) throw new Error("A Shopify order in a saved pick-list decision is no longer accessible. Review the decision and try again.");
+      saved.forEach((row) => { if (row) add(orderHeader(row)); });
+    }
+    if (!relevant.size) return [];
+
+    const candidateMerges = new Map<string, PickOrder>();
+    const lookedUpNames = new Set<string>();
+    const combinedBudget = { left: MAX_COMBINED_PAGES, action: "checking for merged orders" };
+    const ancestryBudget = { left: MAX_COMBINED_PAGES, action: "reading source orders for merged shipments" };
+    let scannedFrom: string | null = null;
+    let complete = false;
+
+    for (let pass = 0; pass < MAX_LINK_PASSES; pass++) {
+      let changed = false;
+      const sourceNames = [...new Set([...relevant.values()].flatMap(mergeSourceOrderNumbers))].filter((name) =>
+        ORDER_NAME.test(name) && !names.has(name) && !lookedUpNames.has(name));
+      for (const batch of batches(sourceNames, 20)) {
+        const expected = new Set(batch);
+        batch.forEach((name) => lookedUpNames.add(name));
+        const sources = await searchOrders(batch.map((name) => `name:${searchValue(name)}`).join(" OR "), "NAME", ancestryBudget);
+        // Shopify search can return similar order numbers. Only actual exact names are links.
+        for (const source of sources) if (expected.has(source.name)) changed = add(source) || changed;
+      }
+
+      const earliest = [...relevant.values()].map((order) => order.createdAt).sort()[0];
+      if (scannedFrom === null || earliest < scannedFrom) {
+        const range = `tag:${searchValue("COMBINED")} created_at:>=${searchValue(earliest)}` +
+          (scannedFrom === null ? "" : ` created_at:<${searchValue(scannedFrom)}`);
+        const combined = await searchOrders(range, "CREATED_AT", combinedBudget);
+        for (const order of combined) {
+          if (order.createdAt < earliest || (scannedFrom !== null && order.createdAt >= scannedFrom)) continue;
+          if (order.tags.some((tag) => tag.trim().toLowerCase() === "combined") && mergeSourceOrderNumbers(order).length) candidateMerges.set(order.id, order);
+        }
+        scannedFrom = earliest;
+      }
+
+      for (const merge of candidateMerges.values()) {
+        if (mergeSourceOrderNumbers(merge).some((source) => names.has(source))) changed = add(merge) || changed;
+      }
+      if (!changed) { complete = true; break; }
+    }
+    if (!complete) throw new Error("Shopify returned too many linked merge orders. No partial pick list was generated.");
+
+    const result: PickOrder[] = [];
+    for (const batch of batches([...relevant.values()], LINE_BATCH)) {
+      const details = await byId(PICK_ORDER_DETAILS, batch.map((order) => order.id), { lineFirst: LINE_PAGE, shippingFirst: SHIP_PAGE });
+      for (const [index, order] of batch.entries()) {
+        const detail = details[index];
+        if (!detail) return malformed();
+        result.push(await readAllDetails(order, detail));
+      }
+    }
+    return result;
+  }
+
+  async function fetchPickListPhotos({ productIds, variantIds }: { productIds: string[]; variantIds: string[] }): Promise<PickPhotos> {
+    const products = [...new Set(productIds)];
+    const variants = [...new Set(variantIds)];
+    if (!products.every((id) => PRODUCT_ID.test(id)) || !variants.every((id) => VARIANT_ID.test(id))) throw new Error("An invalid Shopify product or variant was returned for the pick list.");
+    const photos: PickPhotos = { products: {}, variants: {} };
+    for (const batch of batches([...products, ...variants], PHOTO_BATCH)) {
+      const nodes = await byId(PICK_PHOTOS, batch, { first: MEDIA_PAGE });
+      for (const [index, id] of batch.entries()) {
+        const configured = PRODUCT_ID.test(id) ? photos.products : photos.variants;
+        const row = nodes[index];
+        const featured = row?.featuredMedia ? usablePhoto(asRecord(row.featuredMedia)) : null;
+        configured[id] = featured;
+        if (!row || featured) continue;
+        let page = readPage(row.media, null, MEDIA_PAGE);
+        const visitedCursors = new Set<string>();
+        for (let count = 1; ; count++) {
+          const firstPhoto = page.nodes.map(usablePhoto).find((photo) => photo !== null);
+          if (firstPhoto) { configured[id] = firstPhoto; break; }
+          if (page.next === null) break;
+          if (count >= MAX_MEDIA_PAGES) throw new Error("Shopify returned too many product-media pages to verify the pick-list photos.");
+          const after = page.next;
+          if (visitedCursors.has(after)) return malformed();
+          visitedCursors.add(after);
+          const next = asRecord((await query(PICK_MORE_PHOTOS, { id, first: MEDIA_PAGE, after })).node);
+          if (next.id !== id) return malformed();
+          page = readPage(next.media, after, MEDIA_PAGE);
+        }
+      }
+    }
+    return photos;
+  }
+
+  return { fetchPickListOrders, fetchPickListPhotos };
+}
+
+export const { fetchPickListOrders, fetchPickListPhotos } = createPickListShopify();

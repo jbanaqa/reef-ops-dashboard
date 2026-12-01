@@ -6,6 +6,7 @@ import { ReefIcon } from "./ReefIcon";
 export const dynamic = "force-dynamic";
 const tools = [
   { title: "Receive shipment", description: "Import an RVS invoice, match products, and add confirmed stock to Shopify.", href: "/receive-shipment", icon: "shipment" },
+  { title: "Pick list", description: "Group delivery and pickup orders by product and print the list for your team.", href: "/pick-list", icon: "shipment" },
   { title: "Inventory monitor", description: "Review unexplained stock changes and resolve inventory exceptions.", href: "/inventory-monitor", icon: "inventory" },
   { title: "Restock alerts", description: "See who’s waiting and manage customer restock notifications.", href: "/restock-waitlist", icon: "restock" },
   { title: "Reorder planner", description: "Match supplier inventory to Shopify and prepare your next order.", href: "/reorder-planner", icon: "reorder" },

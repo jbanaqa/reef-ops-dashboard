@@ -1,0 +1,490 @@
+import { createHash } from "node:crypto";
+
+import { PICK_LIST_CORAL_SUBGROUPS, PICK_LIST_SECTIONS, resolvePickListProductType, type PickListSectionId } from "./product-types";
+
+export type PickSourceItem = {
+  id: string;
+  title: string;
+  variantTitle: string | null;
+  sku: string | null;
+  currentQuantity: number;
+  productId: string | null;
+  variantId: string | null;
+  productType: string | null;
+  isGiftCard: boolean;
+};
+
+export type PickOrder = {
+  id: string;
+  name: string;
+  createdAt: string;
+  cancelledAt: string | null;
+  appName: string | null;
+  tags: string[];
+  note: string | null;
+  attributes: { key: string; value: string | null }[];
+  deliveryMethods: string[];
+  items: PickSourceItem[];
+};
+
+export type PickPhoto = { id: string | null; url: string };
+export type PickPhotos = {
+  products: Record<string, PickPhoto | null>;
+  variants: Record<string, PickPhoto | null>;
+};
+export type PickDateChoice = { orderId: string; date: string; fingerprint: string };
+export type PickListVariant = {
+  id: string;
+  title: string;
+  sku: string | null;
+  quantity: number;
+  orderNumbers: string[];
+  photoUrl: string | null;
+};
+export type PickListProduct = {
+  id: string;
+  title: string;
+  subgroup: string | null;
+  photoUrl: string | null;
+  variants: PickListVariant[];
+};
+export type PickListSection = { id: PickListSectionId; label: string; products: PickListProduct[] };
+export type PickListConflict = {
+  orderId: string;
+  orderNumber: string;
+  dates: string[];
+  fingerprint: string;
+  selectedDate: string | null;
+  orderNumbers: string[];
+  unitCount: number;
+  reason: string | null;
+};
+export type PickListResult = {
+  date: string;
+  orderCount: number;
+  unitCount: number;
+  sections: PickListSection[];
+  conflicts: PickListConflict[];
+  warnings: string[];
+};
+
+const MONTHS = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+] as const;
+const monthNumbers = new Map<string, number>(MONTHS.flatMap((month, i) => [
+  [month.toLowerCase(), i + 1], [month.slice(0, 3).toLowerCase(), i + 1],
+]));
+monthNumbers.set("sept", 9);
+const pacificDate = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/Los_Angeles", year: "numeric", month: "numeric", day: "numeric",
+});
+const pickCollator = new Intl.Collator("en-US", { sensitivity: "base", numeric: true });
+
+export function isPickDate(value: unknown): value is string {
+  if (typeof value !== "string" || !/^[1-9]\d{3}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T12:00:00.000Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+function datesForMonthDay(year: number, month: number, day: number) {
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+/** Plausible exact Shopify tag values; order tagging is checked again after fetching. */
+export function scheduledDateTags(date: string): string[] {
+  if (!isPickDate(date)) return [];
+  const [year, month, day] = date.split("-").map(Number);
+  const names = [MONTHS[month - 1], MONTHS[month - 1].slice(0, 3)];
+  const days = [...new Set([String(day), String(day).padStart(2, "0")])];
+  const standard = names.flatMap((name) => days.flatMap((d) => [
+    `${name} ${d} ${year}`, `${name} ${d}, ${year}`, `${name} ${d}`,
+  ]));
+  const observed = `${names[0]} ${day} ${year}`;
+  return [...new Set([
+    date, ...standard,
+    ...["Shipping", "Shiping", "Ship", "Delivery", "Pickup", "Pick-up", "Local Pickup"].flatMap((prefix) => [
+      `${prefix} ${observed}`, `${prefix}: ${observed}`, `${prefix} ${date}`,
+    ]),
+  ])];
+}
+
+function toPickDate(raw: string, createdAt: string) {
+  const value = raw.trim().replace(/^(?:shipping|shiping|ship|delivery|(?:local\s+)?pick[ -]?up)(?:\s+date)?[\s:_-]+/i, "");
+  if (isPickDate(value)) return value;
+  const parts = /^([A-Za-z]+)\s+(\d{1,2})(?:,?\s+(\d{4}))?$/.exec(value);
+  if (!parts) return null;
+  const month = monthNumbers.get(parts[1].toLowerCase());
+  if (!month) return null;
+  const day = Number(parts[2]);
+  if (parts[3]) {
+    const date = datesForMonthDay(Number(parts[3]), month, day);
+    return isPickDate(date) ? date : null;
+  }
+  // Legacy tags without a year are interpreted against the order's creation
+  // date in the store timezone rather than the day a report is reprinted.
+  const created = new Date(createdAt);
+  if (!Number.isFinite(created.getTime())) return null;
+  const anchor = new Map(pacificDate.formatToParts(created).map((p) => [p.type, Number(p.value)]));
+  const year = anchor.get("year")!;
+  const anchorDay = Date.parse(datesForMonthDay(year, anchor.get("month")!, anchor.get("day")!));
+  return [year, year + 1, year - 1]
+    .map((y) => datesForMonthDay(y, month, day))
+    .filter(isPickDate)
+    .sort((a, b) => Math.abs(Date.parse(a) - anchorDay) - Math.abs(Date.parse(b) - anchorDay))[0] ?? null;
+}
+
+function orderTagDates(order: PickOrder): string[] {
+  return [...new Set(order.tags.map((tag) => toPickDate(tag, order.createdAt)).filter((date): date is string => date !== null))].sort();
+}
+
+export function orderHasScheduledDateTag(order: PickOrder, date: string) {
+  return orderTagDates(order).includes(date);
+}
+
+export function orderDateCandidates(order: PickOrder): string[] {
+  const fromFields = order.attributes.flatMap((attr) => {
+    const key = attr.key.trim().toLowerCase().replace(/[\s_-]+/g, "");
+    if (!attr.value || !/^(?:delivery(?:arrival)?|(?:local)?pickup)date$/.test(key)) return [];
+    const date = toPickDate(attr.value, order.createdAt);
+    return date ? [date] : [];
+  });
+  return [...new Set([...orderTagDates(order), ...fromFields])].sort();
+}
+
+const MERGE_APPS = new Set(["triom: order merger", "triom: combine, merge orders", "triom: merge & edit orders", "triom"]);
+const isMergeOrder = (order: PickOrder) => MERGE_APPS.has((order.appName ?? "").trim().toLowerCase());
+
+/** TrioM copies note headers from earlier merges. Body mentions aren't links. */
+export function mergeSourceOrderNumbers(order: PickOrder): string[] {
+  if (!isMergeOrder(order)) return [];
+  return [...new Set([...(order.note ?? "").matchAll(/^[ \t]*#(\d{4,12})[ \t]*:/gm)].map((match) => `#${match[1]}`))];
+}
+
+const feeProducts = new Set([
+  "gid://shopify/Product/8132094165218", "gid://shopify/Product/8216362287330", "gid://shopify/Product/9275587821794",
+]);
+
+function pickableUnits(item: PickSourceItem): number {
+  if (item.isGiftCard || (item.productId && feeProducts.has(item.productId)) ||
+    /^(?:warranty|gift\s*card)$/i.test(item.productType?.trim() ?? "") ||
+    /^(?:Shipping Box Charge|Shipping Protection\s*-)\s*\(/i.test(item.title.trim())) return 0;
+  return Number.isSafeInteger(item.currentQuantity) && item.currentQuantity > 0 ? item.currentQuantity : 0;
+}
+
+/** A customer instruction was accidentally embedded in some SKU strings. */
+function printedSku(sku: string | null) {
+  return (sku ?? "").replace(/(?:\s*\|\||\s+II)\s*To Customer: Please Acclimate \u{1F4A7}/gu, "").trim() || null;
+}
+
+const blankTypeExceptions = new Map([
+  ["gid://shopify/Product/8877521797346", "SHRIMP"],
+  ["gid://shopify/Product/8879717777634", "STARFISH"],
+]);
+
+function markedCombined(order: PickOrder) {
+  return order.tags.some((tag) => tag.trim().toLowerCase() === "combined");
+}
+
+function snapshotSignature(order: PickOrder) {
+  return {
+    id: order.id, name: order.name, createdAt: order.createdAt, cancelledAt: order.cancelledAt,
+    appName: order.appName, tags: [...order.tags].sort(), dateCandidates: orderDateCandidates(order),
+    sources: mergeSourceOrderNumbers(order).sort(), deliveryMethods: [...order.deliveryMethods].sort(),
+    items: [...order.items].sort((a, b) => a.id.localeCompare(b.id)).map((item) => [
+      item.id, item.productId, item.variantId, item.title, item.variantTitle, item.sku,
+      item.productType, item.currentQuantity, item.isGiftCard,
+    ]),
+  };
+}
+
+/** Label/fulfillment tags and display metadata do not alter a date confirmation. */
+function dateChoiceFingerprint(order: PickOrder) {
+  const quantities = new Map<string, number>();
+  const seen = new Set<string>();
+  for (const item of order.items) {
+    const count = pickableUnits(item);
+    if (!count || seen.has(item.id)) continue;
+    seen.add(item.id);
+    const id = item.variantId ?? `line:${item.id}`;
+    quantities.set(id, (quantities.get(id) ?? 0) + count);
+  }
+  return {
+    id: order.id, name: order.name, createdAt: order.createdAt, cancelled: !!order.cancelledAt,
+    merge: isMergeOrder(order), combined: markedCombined(order), sources: mergeSourceOrderNumbers(order).sort(),
+    tagDates: orderTagDates(order), dates: orderDateCandidates(order),
+    quantities: [...quantities].sort(([a], [b]) => a.localeCompare(b)),
+  };
+}
+
+type MergeNode = {
+  order: PickOrder;
+  snapshots: Map<string, PickOrder>;
+  children: Set<MergeNode>;
+  parents: Set<MergeNode>;
+  reasons: Set<string>;
+};
+
+function makeMergeNodes(orders: readonly PickOrder[]) {
+  const byId = new Map<string, MergeNode>();
+  const byName = new Map<string, Set<MergeNode>>();
+  for (const order of orders) {
+    const signature = JSON.stringify(snapshotSignature(order));
+    const existing = byId.get(order.id);
+    if (existing) {
+      if (!existing.snapshots.has(signature)) {
+        existing.snapshots.set(signature, order);
+        existing.reasons.add("Shopify returned differing copies of this order.");
+      }
+    } else {
+      byId.set(order.id, {
+        order, snapshots: new Map([[signature, order]]), children: new Set(), parents: new Set(), reasons: new Set(),
+      });
+    }
+    const name = order.name.trim();
+    const sameName = byName.get(name) ?? new Set();
+    sameName.add(byId.get(order.id)!);
+    byName.set(name, sameName);
+  }
+
+  for (const node of byId.values()) {
+    for (const snapshot of node.snapshots.values()) {
+      if (!isMergeOrder(snapshot)) continue;
+      const names = mergeSourceOrderNumbers(snapshot);
+      if (names.length < 2) node.reasons.add("The merged order does not name enough source orders to verify it.");
+      for (const name of names) {
+        const matches = byName.get(name);
+        if (matches?.size !== 1) node.reasons.add("One or more original order numbers could not be verified.");
+        // Attach every plausible source, even if it only appeared on another copy.
+        // It can't be safely counted on its own while the merge is unresolved.
+        for (const child of matches ?? []) {
+          node.children.add(child);
+          child.parents.add(node);
+          if (Date.parse(child.order.createdAt) > Date.parse(snapshot.createdAt)) {
+            node.reasons.add("A referenced source order is newer than the merge.");
+          }
+        }
+      }
+    }
+  }
+  for (const node of byId.values()) {
+    if (markedCombined(node.order) && !isMergeOrder(node.order) && node.parents.size === 0) {
+      node.reasons.add("This order is marked COMBINED, but its final merged order was not verified.");
+    }
+  }
+  return byId.values();
+}
+
+function orderComponent(first: MergeNode, visited: Set<MergeNode>) {
+  const stack = [first];
+  const component: MergeNode[] = [];
+  while (stack.length) {
+    const next = stack.pop()!;
+    if (visited.has(next)) continue;
+    visited.add(next);
+    component.push(next);
+    stack.push(...next.children, ...next.parents);
+  }
+  return component;
+}
+
+function coversOriginals(candidate: MergeNode, other: MergeNode) {
+  function leaves(root: MergeNode) {
+    const found = new Set<string>();
+    const pending = [root];
+    const visited = new Set<MergeNode>();
+    while (pending.length) {
+      const next = pending.pop()!;
+      if (visited.has(next)) continue;
+      visited.add(next);
+      if (next.children.size === 0) found.add(next.order.id);
+      else pending.push(...next.children);
+    }
+    return found;
+  }
+  const covered = leaves(candidate);
+  return [...leaves(other)].every((id) => covered.has(id));
+}
+
+function coversPickableItems(candidate: PickOrder, other: PickOrder) {
+  const totals = new Map<string, number>();
+  for (const item of candidate.items) {
+    if (item.variantId) totals.set(item.variantId, (totals.get(item.variantId) ?? 0) + pickableUnits(item));
+  }
+  for (const item of other.items) {
+    const count = pickableUnits(item);
+    if (!count) continue;
+    if (!item.variantId || (totals.get(item.variantId) ?? 0) < count) return false;
+    totals.set(item.variantId, totals.get(item.variantId)! - count);
+  }
+  return true;
+}
+
+function finalOrder(component: MergeNode[]): { node: MergeNode; reason: string | null } {
+  const byNewest = (a: MergeNode, b: MergeNode) =>
+    Date.parse(b.order.createdAt) - Date.parse(a.order.createdAt) || pickCollator.compare(b.order.name, a.order.name);
+  const roots = component.filter((node) => node.parents.size === 0).sort(byNewest);
+  const node = roots[0] ?? [...component].sort(byNewest)[0];
+  const errors = [...new Set(component.flatMap((member) => [...member.reasons]))].sort();
+  if (errors.length) return { node, reason: errors.join(" ") };
+  // Topological removal detects cycles, even if the component also has a root.
+  const degrees = new Map(component.map((member) => [member, member.parents.size]));
+  const pending = [...roots];
+  let removed = 0;
+  while (pending.length) {
+    const current = pending.pop()!;
+    removed++;
+    for (const child of current.children) {
+      const remaining = degrees.get(child)! - 1;
+      degrees.set(child, remaining);
+      if (!remaining) pending.push(child);
+    }
+  }
+  if (removed !== component.length) return { node, reason: "The order merge references form a loop." };
+  if (roots.length > 1 && !roots.slice(1).every((other) =>
+    Date.parse(node.order.createdAt) > Date.parse(other.order.createdAt) &&
+    coversOriginals(node, other) && coversPickableItems(node.order, other.order))) {
+    return { node, reason: "More than one merged order claims these items. The final order could not be verified." };
+  }
+  return { node, reason: null };
+}
+
+function photoPath(photo: PickPhoto | null | undefined) {
+  try {
+    const url = photo ? new URL(photo.url) : null;
+    return url?.protocol === "https:" ? `${url.hostname}${url.pathname}` : null;
+  } catch {
+    return null;
+  }
+}
+
+function usablePhoto(photo: PickPhoto | null | undefined) {
+  return photo && photoPath(photo) ? photo : null;
+}
+
+function samePhoto(a: PickPhoto, b: PickPhoto) {
+  return (!!a.id && a.id === b.id) || photoPath(a) === photoPath(b);
+}
+
+function putPhotos(product: PickListProduct, photos: PickPhotos | undefined) {
+  const base = usablePhoto(photos?.products[product.id]);
+  if (product.variants.length === 1) {
+    const specific = usablePhoto(photos?.variants[product.variants[0].id]);
+    product.photoUrl = (specific ?? base)?.url ?? null;
+    return;
+  }
+  product.photoUrl = base?.url ?? null;
+  for (const variant of product.variants) {
+    const specific = usablePhoto(photos?.variants[variant.id]);
+    if (specific && (!base || !samePhoto(base, specific))) variant.photoUrl = specific.url;
+  }
+}
+
+export function buildPickList({
+  date, orders, choices = [], photos,
+}: {
+  date: string;
+  orders: readonly PickOrder[];
+  choices?: readonly PickDateChoice[];
+  photos?: PickPhotos;
+}): PickListResult {
+  if (!isPickDate(date)) throw new Error("Choose a valid pick-list date.");
+  const result: PickListResult = { date, orderCount: 0, unitCount: 0, sections: [], conflicts: [], warnings: [] };
+  const visited = new Set<MergeNode>();
+  const selected: PickOrder[] = [];
+  for (const member of makeMergeNodes(orders)) {
+    if (visited.has(member)) continue;
+    const component = orderComponent(member, visited);
+    const snapshots = component.flatMap((node) => [...node.snapshots.values()]);
+    const tagDates = new Set(snapshots.flatMap(orderTagDates));
+    const dates = [...new Set(snapshots.flatMap(orderDateCandidates))].sort();
+    const saved = choices.filter((choice) => component.some(({ order }) => order.id === choice.orderId));
+    const choiceForReport = saved.some((choice) => choice.date === date);
+    if (!(tagDates.size && dates.includes(date)) && !choiceForReport) continue;
+    const { node, reason } = finalOrder(component);
+    const picked = node.order;
+    if (picked.cancelledAt && !reason) continue;
+    if (reason || dates.length > 1 || (!tagDates.has(date) && choiceForReport)) {
+      const fingerprint = createHash("sha256").update(JSON.stringify({
+        final: picked.id,
+        orders: snapshots.map((order) => JSON.stringify(dateChoiceFingerprint(order))).sort(),
+        reason,
+      })).digest("hex");
+      const validChoices = new Set(saved.filter((choice) =>
+        choice.orderId === picked.id && choice.fingerprint === fingerprint && dates.includes(choice.date),
+      ).map((choice) => choice.date));
+      const selectedDate = !reason && validChoices.size === 1 ? [...validChoices][0] : null;
+      result.conflicts.push({
+        orderId: picked.id, orderNumber: picked.name, dates, fingerprint, selectedDate,
+        orderNumbers: [...new Set(snapshots.map((order) => order.name))].sort(pickCollator.compare),
+        unitCount: picked.items.reduce((total, item) => total + pickableUnits(item), 0),
+        reason,
+      });
+      if (selectedDate === date) selected.push(picked);
+    } else if (tagDates.has(date)) {
+      selected.push(picked);
+    }
+  }
+
+  const sections = new Map<PickListSectionId, Map<string, PickListProduct>>();
+  const variants = new Map<PickListProduct, Map<string, PickListVariant>>();
+  const productSections = new Map<string, PickListSectionId>();
+  for (const order of selected.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || pickCollator.compare(a.name, b.name))) {
+    let counted = false;
+    const countedLines = new Set<string>();
+    for (const item of order.items) {
+      const quantity = pickableUnits(item);
+      if (!quantity) continue;
+      if (countedLines.has(item.id)) {
+        result.warnings.push(`Duplicate line found on ${order.name}; it was counted only once.`);
+        continue;
+      }
+      countedLines.add(item.id);
+      counted = true;
+      result.unitCount += quantity;
+      const lineKey = `${order.id}:${item.id}`;
+      const productId = item.productId || (item.variantId ? `variant-product:${item.variantId}` : `line-product:${lineKey}`);
+      const variantId = item.variantId || `line-variant:${lineKey}`;
+      const type = item.productType?.trim() || (item.productId ? blankTypeExceptions.get(item.productId) : null);
+      const mapping = resolvePickListProductType(type, item.productId);
+      const sectionId = productSections.get(productId) ?? mapping.sectionId;
+      productSections.set(productId, sectionId);
+      let products = sections.get(sectionId);
+      if (!products) { products = new Map(); sections.set(sectionId, products); }
+      let product = products.get(productId);
+      if (!product) {
+        product = { id: productId, title: item.title, subgroup: mapping.subgroup, photoUrl: null, variants: [] };
+        products.set(productId, product);
+        variants.set(product, new Map());
+      }
+      const byVariant = variants.get(product)!;
+      let variant = byVariant.get(variantId);
+      if (!variant) {
+        variant = { id: variantId, title: item.variantTitle?.trim() || "Default", sku: printedSku(item.sku), quantity: 0, orderNumbers: [], photoUrl: null };
+        byVariant.set(variantId, variant);
+        product.variants.push(variant);
+      }
+      variant.quantity += quantity;
+      if (!variant.orderNumbers.includes(order.name)) variant.orderNumbers.push(order.name);
+    }
+    if (counted) result.orderCount++;
+  }
+
+  const subgroupOrder = new Map<string, number>(PICK_LIST_CORAL_SUBGROUPS.map((name, index) => [name, index]));
+  for (const section of PICK_LIST_SECTIONS) {
+    const products = sections.get(section.id);
+    if (!products?.size) continue;
+    const group = [...products.values()].sort((a, b) =>
+      (subgroupOrder.get(a.subgroup ?? "") ?? Infinity) - (subgroupOrder.get(b.subgroup ?? "") ?? Infinity) ||
+      pickCollator.compare(a.title, b.title) || a.id.localeCompare(b.id));
+    for (const product of group) {
+      product.variants.sort((a, b) => pickCollator.compare(a.title, b.title) || a.id.localeCompare(b.id));
+      for (const variant of product.variants) variant.orderNumbers.sort(pickCollator.compare);
+      putPhotos(product, photos);
+    }
+    result.sections.push({ id: section.id, label: section.label, products: group });
+  }
+  result.conflicts.sort((a, b) => pickCollator.compare(a.orderNumber, b.orderNumber));
+  result.warnings = [...new Set(result.warnings)];
+  return result;
+}

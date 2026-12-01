@@ -27,6 +27,7 @@
     "product-image-alt:test": "tsx --test scripts/product-image-alt.test.ts scripts/product-image-alt-shopify.test.ts scripts/product-image-alt-db.test.ts",
     "broken-links:preview": "tsx scripts/run-broken-link-report.ts --dry-run",
     "broken-links:test": "tsx --test scripts/broken-links.test.ts scripts/broken-links-db.test.ts",
+    "pick-list:test": "prisma generate && tsx --test scripts/pick-list-product-types.test.ts scripts/pick-list-model.test.ts scripts/pick-list-service.test.ts scripts/pick-list-shopify.test.ts",
     "marketing:test": "node scripts/verify-marketing.cjs test",
     "build:check": "node scripts/verify-marketing.cjs build",
     "marketing:browser:test": "node scripts/marketing.browser.test.cjs",

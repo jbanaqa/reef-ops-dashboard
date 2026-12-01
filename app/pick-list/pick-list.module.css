@@ -1,0 +1,486 @@
+.workspace {
+  max-width: 1180px;
+  margin: 0 auto;
+  color: var(--text-main);
+}
+
+.heading {
+  margin-bottom: 22px;
+}
+
+.heading h1 {
+  margin: 0 0 8px;
+  font-size: clamp(1.85rem, 3vw, 2.55rem);
+  line-height: 1.08;
+  letter-spacing: -.045em;
+}
+
+.heading p {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px 24px;
+  padding: 18px 20px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.toolbar label,
+.resolveForm label {
+  display: block;
+  margin-bottom: 5px;
+  font-size: .79rem;
+  font-weight: 600;
+}
+
+.generateFields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.workspace input,
+.workspace select {
+  max-width: 100%;
+  min-height: 41px;
+  padding: 8px 11px;
+  color: var(--text-main);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  font: inherit;
+  font-size: .85rem;
+}
+
+.workspace input:focus-visible,
+.workspace select:focus-visible,
+.workspace button:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.printControls p {
+  max-width: 32ch;
+  margin: 6px 0 0;
+  color: var(--text-muted);
+  font-size: .76rem;
+}
+
+.counts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 17px 0;
+}
+
+.counts div {
+  padding: 12px 15px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.counts dt {
+  color: var(--text-muted);
+  font-size: .77rem;
+}
+
+.counts dd {
+  margin: 3px 0 0;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  font-size: 1.35rem;
+}
+
+.error,
+.notice,
+.empty,
+.warnings,
+.review {
+  margin: 15px 0;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: .85rem;
+  line-height: 1.45;
+}
+
+.error {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.notice,
+.empty,
+.warnings,
+.review {
+  background: var(--surface);
+}
+
+.review,
+.warnings {
+  border-left: 3px solid var(--warning);
+}
+
+.review h2,
+.warnings h2 {
+  margin: 0 0 5px;
+  font-size: 1rem;
+}
+
+.review p {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.warnings ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.conflict {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  padding-top: 12px;
+  margin-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.conflictDetails {
+  flex: 1 1 260px;
+}
+
+.conflict h3 {
+  margin: 0 0 3px;
+  font-size: .88rem;
+}
+
+.conflict p + p {
+  margin-top: 4px;
+}
+
+.conflict .confirmed {
+  color: var(--success);
+}
+
+.conflict .unavailable {
+  color: var(--warning);
+}
+
+.resolveForm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.resolveForm label {
+  margin: 0;
+}
+
+.resolveForm select {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+}
+
+.report {
+  margin-top: 19px;
+}
+
+.sheet {
+  overflow: auto;
+  padding: 18px 22px;
+  margin-bottom: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+
+.table {
+  width: 100%;
+  min-width: 625px;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: .85rem;
+  line-height: 1.3;
+}
+
+.sheet .table :is(th, td) {
+  color: inherit;
+  line-height: inherit;
+  letter-spacing: normal;
+}
+
+.sheet .table td {
+  font-size: inherit;
+}
+
+.sheet .table th {
+  font-weight: 700;
+  text-transform: none;
+}
+
+.photoColumn { width: 82px; }
+.variantColumn { width: 29%; }
+.skuColumn { width: 20%; }
+.quantityColumn { width: 10%; }
+
+.sheetTitle {
+  padding: 0 0 7px;
+  vertical-align: top;
+}
+
+.sheetTitle::before {
+  display: block;
+  width: 28px;
+  height: 3px;
+  margin-bottom: 6px;
+  background: var(--brand);
+  border-radius: 2px;
+  content: "";
+}
+
+.sheetTitle h2 {
+  margin: 0 0 3px;
+  font-size: 1.9rem;
+  letter-spacing: -.035em;
+  line-height: 1.1;
+}
+
+.sheetTitle p {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.columnHeaders {
+  background: var(--surface-muted);
+}
+
+.table .columnHeaders th {
+  padding: 6px 7px;
+  background: transparent;
+  text-align: left;
+  font-size: .79rem;
+}
+
+.columnHeaders .quantity,
+.variant .quantity {
+  text-align: center;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.table .subgroup th {
+  padding: 6px 7px;
+  border-bottom: 1px solid var(--border);
+  background: var(--brand-soft);
+  text-align: left;
+  font-size: .79rem;
+}
+
+.table .productTitle th {
+  padding: 7px 7px 4px;
+  border-bottom: 1px solid var(--border-strong);
+  background: transparent;
+  text-align: left;
+  overflow-wrap: anywhere;
+  font-size: .94rem;
+}
+
+.photoCell {
+  padding: 5px 7px 4px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.photo,
+.photoMissing {
+  display: block;
+  width: 63.47px;
+  height: 63.47px;
+}
+
+.photo {
+  object-fit: contain;
+  object-position: center top;
+}
+
+.photoMissing {
+  color: var(--text-muted);
+  background: var(--surface-muted);
+  text-align: center;
+  line-height: 63.47px;
+}
+
+.variant td {
+  padding: 5px 7px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 600px) {
+  .toolbar {
+    padding: 13px;
+  }
+
+  .counts div {
+    padding-left: 10px;
+  }
+
+  .sheet {
+    padding: 14px;
+  }
+}
+
+@page reef-pick-list {
+  size: letter portrait;
+  margin: .48in .58in .49in;
+
+  @top-left { content: ""; }
+  @top-center { content: ""; }
+  @top-right { content: ""; }
+  @bottom-left { content: ""; }
+  @bottom-center { content: ""; }
+
+  @bottom-right {
+    content: counter(page) " of " counter(pages);
+    color: #374b54;
+    font: 8.5pt Arial, Helvetica, sans-serif;
+    vertical-align: middle;
+  }
+}
+
+@media print {
+  :global(html):has(.workspace),
+  :global(body):has(.workspace),
+  :global(body):has(.workspace) :global(.reef-shell),
+  :global(body):has(.workspace) :global(.reef-main),
+  :global(body):has(.workspace) :global(.reef-content) {
+    display: block !important;
+    width: auto !important;
+    max-width: none !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+  }
+
+  :global(body):has(.workspace) :global(.reef-sidebar),
+  :global(body):has(.workspace) :global(.reef-topbar),
+  :global(body):has(.workspace) :global(.reef-page-footer),
+  :global(body):has(.workspace) :global(.reef-backdrop),
+  :global(body):has(.workspace) :global(.reef-skip),
+  :global(body):has(.workspace) :global(nextjs-portal),
+  .controls,
+  .workspace[data-print-ready="false"] .report {
+    display: none !important;
+  }
+
+  .workspace {
+    max-width: none;
+    color: #14262d;
+    background: #fff;
+    font-family: Arial, Helvetica, sans-serif;
+    page: reef-pick-list;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  .report {
+    margin: 0;
+    background: #fff;
+  }
+
+  .sheet {
+    overflow: visible;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    background: #fff;
+  }
+
+  .sheet + .sheet {
+    break-before: page;
+  }
+
+  .table {
+    min-width: 0;
+    font-size: 9.5pt;
+    line-height: 1.25;
+  }
+
+  .table thead {
+    display: table-header-group;
+  }
+
+  .table tr,
+  .product {
+    break-inside: avoid;
+  }
+
+  .productTitle,
+  .subgroup {
+    break-after: avoid;
+  }
+
+  .photoColumn { width: 77px; }
+  .variantColumn { width: 29%; }
+  .skuColumn { width: 20%; }
+  .quantityColumn { width: 11%; }
+
+  .sheetTitle::before {
+    background: #246764;
+  }
+
+  .sheetTitle h2 {
+    font-size: 24pt;
+  }
+
+  .sheetTitle p {
+    font-size: 10.5pt;
+    color: #374b54;
+  }
+
+  .columnHeaders {
+    background: #eef2f2;
+  }
+
+  .table .columnHeaders th,
+  .table .subgroup th {
+    font-size: 8.5pt;
+  }
+
+  .table .subgroup th {
+    background: #e6eeee;
+    border-color: #c5d2d5;
+  }
+
+  .table .productTitle th {
+    padding-top: 5px;
+    font-size: 10.5pt;
+    border-color: #b6c8cd;
+  }
+
+  .photoCell,
+  .variant td {
+    border-color: #d4dfe1;
+  }
+
+  .photoMissing {
+    color: #57686f;
+    background: #f4f6f6;
+  }
+}

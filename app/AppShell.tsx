@@ -8,6 +8,7 @@ const navigation = [
   { label: "Workspace", items: [{ href: "/", label: "Overview", icon: "dashboard" }] },
   { label: "Inventory & demand", items: [
     { href: "/receive-shipment", label: "Receive shipment", icon: "shipment" },
+    { href: "/pick-list", label: "Pick list", icon: "shipment" },
     { href: "/inventory-monitor", label: "Inventory monitor", icon: "inventory" },
     { href: "/sku-sync", label: "SKU sync", icon: "inventory" },
     { href: "/restock-waitlist", label: "Restock alerts", icon: "restock" },
@@ -27,7 +28,7 @@ const pageTitles: Record<string, string> = {
   "/": "Overview", "/receive-shipment": "Receive shipment", "/inventory-monitor": "Inventory monitor", "/restock-waitlist": "Restock alerts",
   "/reorder-planner": "Reorder planner", "/reorder-planner/upload": "Upload supplier inventory",
   "/reorder-planner/mappings": "Product mappings", "/collection-rotation": "Collection rotation",
-  "/sale-rotation": "Sale rotation", "/post-purchase": "Post-purchase offers",
+  "/sale-rotation": "Sale rotation", "/post-purchase": "Post-purchase offers", "/pick-list": "Pick list",
   "/broken-links": "Broken links",
   "/sku-sync": "SKU sync",
   "/species-library": "Species library", "/feedback": "Customer intelligence", "/feedback/new": "Add customer signal", "/monitoring": "Brand monitoring",

@@ -1004,6 +1004,18 @@ model SpeciesReviewItem {
   @@index([createdAt])
 }
 
+model PickListDeliveryDate {
+  shop        String
+  orderId     String
+  date        String   @db.VarChar(10)
+  fingerprint String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@id([shop, orderId])
+  @@index([shop, date])
+}
+
 model SpeciesSyncCheckpoint {
   id                   String    @id @default(cuid())
   shop                 String    @unique
