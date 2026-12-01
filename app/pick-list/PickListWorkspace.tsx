@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import type { PickListConflict, PickListResult } from "@/lib/pick-list/model";
 import { PickListSheet } from "./PickListReport";
-import { pickDateLabel } from "./format";
+import { pickDateLabel, pickShortDate } from "./format";
 import styles from "./pick-list.module.css";
 
 const endpoint = "/api/pick-list";
@@ -126,6 +126,33 @@ function MergeForm({ conflict, disabled, saving, onSubmit }: {
   );
 }
 
+function DateSources({ evidence }: { evidence: PickListConflict["dateEvidence"] }) {
+  if (!evidence.length) return null;
+  const dates = [...new Set(evidence.map(item => item.date))].sort();
+
+  return (
+    <details className={styles.dateSources}>
+      <summary>Show date sources</summary>
+      <dl>
+        {dates.map(date => {
+          const rows = evidence.filter(item => item.date === date);
+          const recordedOn = (source: "checkout" | "tag") =>
+            [...new Set(rows.filter(item => item.source === source).map(item => item.orderNumber))].join(", ");
+          const fields = recordedOn("checkout");
+          const tags = recordedOn("tag");
+          return (
+            <div key={date}>
+              <dt><time dateTime={date}>{pickDateLabel(date)}</time></dt>
+              {fields && <dd>Delivery/pickup field: {fields}</dd>}
+              {tags && <dd>Shopify tags: {tags}</dd>}
+            </div>
+          );
+        })}
+      </dl>
+    </details>
+  );
+}
+
 function ConflictCard({ conflict, reportDate, disabled, saving, onSave }: {
   conflict: PickListConflict;
   reportDate: string;
@@ -135,31 +162,52 @@ function ConflictCard({ conflict, reportDate, disabled, saving, onSave }: {
 }) {
   const dates = [...new Set(conflict.dates)].sort();
   const evidence = conflict.dateEvidence ?? [];
+  const savedDates = dates.filter(date => evidence.some(item =>
+    item.date === date && item.orderNumber === conflict.orderNumber && item.source === "checkout"));
+  const otherDates = dates.filter(date => !savedDates.includes(date));
+  const relatedOrders = [...new Set(conflict.orderNumbers)].filter(number => number !== conflict.orderNumber);
+  const label = pickShortDate(reportDate, reportDate);
   const included = !conflict.excludedForDate && !conflict.reason && conflict.selectedDate === reportDate;
   const canInclude = !conflict.reason && !included && dates.includes(reportDate);
   const canExclude = !conflict.excludedForDate;
 
+  function renderDates(values: string[]) {
+    return values.map((date, index) => (
+      <span key={date}>
+        {index > 0 && ", "}
+        <time dateTime={date}>{pickShortDate(date, reportDate)}</time>
+      </span>
+    ));
+  }
+
   return (
     <article className={styles.conflict}>
-      <div>
-        <h3>Order {conflict.orderNumber}</h3>
-        <p>{prettyCount.format(conflict.unitCount)} {conflict.unitCount === 1 ? "item" : "items"} to pick
-          {conflict.orderNumbers.length ? ` · Related orders: ${conflict.orderNumbers.join(", ")}` : ""}</p>
-        {conflict.excludedForDate && <p className={styles.confirmed}>Left off this date.</p>}
-        {included && <p className={styles.confirmed}>Included on this date.</p>}
+      <div className={styles.conflictBody}>
+        <div className={styles.conflictHeader}>
+          <h3>{!conflict.reason && relatedOrders.length > 0 ? "Merged order" : "Order"} {conflict.orderNumber}</h3>
+          <p>{prettyCount.format(conflict.unitCount)} {conflict.unitCount === 1 ? "item" : "items"}</p>
+        </div>
+        {conflict.excludedForDate && <p className={styles.confirmed}>Left off {label}.</p>}
+        {included && <p className={styles.confirmed}>Included on {label}.</p>}
         {!conflict.excludedForDate && !conflict.reason && conflict.selectedDate && !included && (
-          <p className={styles.confirmed}>Not included on this date. Previously confirmed for {pickDateLabel(conflict.selectedDate)}.</p>
+          <p className={styles.confirmed}>Confirmed for {pickShortDate(conflict.selectedDate, reportDate)}, not {label}.</p>
         )}
         {conflict.reason && <p className={styles.unavailable}>{conflict.reason}</p>}
-        {evidence.length > 0 ? (
-          <ul className={styles.evidence} aria-label="Dates found in Shopify">
-            {evidence.map(({ date, orderNumber: sourceOrder, source }) => (
-              <li key={JSON.stringify([date, sourceOrder, source])}>
-                <strong>{pickDateLabel(date)}</strong> · {source === "tag" ? "Order tag" : "Checkout date"} · {sourceOrder}
-              </li>
-            ))}
-          </ul>
-        ) : dates.length > 0 && <p>Dates found: {dates.map(pickDateLabel).join(" · ")}</p>}
+        {conflict.reason && relatedOrders.length > 0 && <p>Related orders: {relatedOrders.join(", ")}</p>}
+        {dates.length > 0 && (
+          <dl className={styles.dateSummary}>
+            {savedDates.length > 0 && (
+              <div><dt>Date{savedDates.length > 1 ? "s" : ""} saved on this order</dt><dd>{renderDates(savedDates)}</dd></div>
+            )}
+            {otherDates.length > 0 && (
+              <div>
+                <dt>{savedDates.length ? (otherDates.length === 1 ? "Other date found" : "Other dates found") : "Dates found"}</dt>
+                <dd>{renderDates(otherDates)}</dd>
+              </div>
+            )}
+          </dl>
+        )}
+        <DateSources evidence={evidence} />
       </div>
       {conflict.reason && (
         <MergeForm conflict={conflict} disabled={disabled} saving={saving === "merge"}
@@ -169,11 +217,11 @@ function ConflictCard({ conflict, reportDate, disabled, saving, onSave }: {
         <div className={styles.reviewActions}>
           {canInclude && <button type="button" className="button button-primary" disabled={disabled}
             onClick={() => onSave(conflict, { action: "include" })}>
-            {saving === "include" ? "Saving…" : "Include on this date"}
+            {saving === "include" ? "Saving…" : `Include on ${label}`}
           </button>}
           {canExclude && <button type="button" className="button button-secondary" disabled={disabled}
             onClick={() => onSave(conflict, { action: "exclude" })}>
-            {saving === "exclude" ? "Saving…" : "Leave off this date"}
+            {saving === "exclude" ? "Saving…" : `Leave off ${label}`}
           </button>}
         </div>
       )}
@@ -236,7 +284,7 @@ export function PickListWorkspace() {
       setResult(await readReport(response, report.date));
       setNotice(decision.action === "merge"
         ? `Linked the original orders to ${decision.finalOrderNumber}. Check below for any remaining date conflicts.`
-        : `Order ${conflict.orderNumber} ${decision.action === "include" ? "included on" : "left off"} this date.`);
+        : `Order ${conflict.orderNumber} ${decision.action === "include" ? "included on" : "left off"} ${pickShortDate(report.date, report.date)}.`);
     } catch (error) {
       setError(error instanceof Error ? error.message : "Could not save the review. Generate the latest pick list and try again.");
     } finally {
@@ -319,7 +367,7 @@ export function PickListWorkspace() {
             {renderReview("pick-list-merge-checks", "Merge checks",
               "Check which Shopify order contains the combined items. Link the original orders to that final order to avoid counting them twice.", merges)}
             {renderReview("pick-list-date-conflicts", "Date conflicts",
-              "Shopify shows more than one date for these orders. Decide whether each order belongs on this pick list.", dateConflicts)}
+              `Shopify shows conflicting dates. Decide which orders belong on the ${pickShortDate(report.date, report.date)} pick list.`, dateConflicts)}
             {renderReview("pick-list-reviewed", "Reviewed orders",
               "Date decisions only affect the pick list. They do not change Shopify orders or move an order to another date.", reviewed)}
             {report.warnings.length > 0 && (
