@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import type { PickListConflict, PickListResult } from "@/lib/pick-list/model";
+import { pickListCsv } from "./csv";
 import { PickListSheet } from "./PickListReport";
 import { pickDateLabel, pickShortDate } from "./format";
 import styles from "./pick-list.module.css";
@@ -238,13 +239,15 @@ export function PickListWorkspace() {
   const activeTask = useRef(false);
   const reportElement = useRef<HTMLDivElement>(null);
 
-  // Changing the date must not leave a previously generated list eligible to print.
+  // Changing the date must not leave a previous list eligible to print or download.
   const report = result?.date === date ? result : null;
   const unresolved = report?.conflicts.filter(conflict => !isReviewed(conflict)) ?? [];
   const merges = unresolved.filter(conflict => Boolean(conflict.reason));
   const dateConflicts = unresolved.filter(conflict => !conflict.reason);
   const reviewed = report?.conflicts.filter(isReviewed) ?? [];
-  const printable = Boolean(report?.unitCount && unresolved.length === 0 && !error && (busy === null || busy === "print"));
+  const reviewedReport = Boolean(report?.unitCount && unresolved.length === 0 && !error);
+  const exportReady = reviewedReport && busy === null;
+  const printable = reviewedReport && (busy === null || busy === "print");
 
   function start(task: Busy) {
     if (activeTask.current) return false;
@@ -304,6 +307,29 @@ export function PickListWorkspace() {
     }
   }
 
+  function downloadCsv() {
+    if (!report || !exportReady || activeTask.current) return;
+    const link = document.createElement("a");
+    let url: string | undefined;
+    try {
+      url = URL.createObjectURL(new Blob([pickListCsv(report.sections)], { type: "text/csv;charset=utf-8" }));
+      link.href = url;
+      link.download = `pick-list-${report.date}.csv`;
+      link.hidden = true;
+      document.body.append(link);
+      link.click();
+      setNotice("");
+    } catch {
+      setNotice("The CSV could not be downloaded. Try again.");
+    } finally {
+      link.remove();
+      if (url) {
+        const downloadUrl = url;
+        window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 30_000);
+      }
+    }
+  }
+
   function renderReview(id: string, title: string, summary: string, conflicts: PickListConflict[]) {
     if (!report || !conflicts.length) return null;
     return (
@@ -330,7 +356,7 @@ export function PickListWorkspace() {
         <div className={styles.toolbar}>
           <form onSubmit={generate}>
             <label htmlFor="pick-list-date">Delivery or pickup date</label>
-            <div className={styles.generateFields}>
+            <div className={styles.toolbarButtons}>
               <input type="date" id="pick-list-date" value={date} disabled={busy !== null} required
                 onChange={event => {
                   setDate(event.currentTarget.value);
@@ -344,12 +370,16 @@ export function PickListWorkspace() {
             </div>
           </form>
           {report && (
-            <div className={styles.printControls}>
-              <button type="button" onClick={print} className="button button-secondary"
-                disabled={!printable || busy !== null}>
-                {busy === "print" ? "Preparing photos…" : "Print pick list"}
-              </button>
-              {unresolved.length > 0 && <p>Finish the merge and date checks below before printing.</p>}
+            <div className={styles.exportControls}>
+              <div className={styles.toolbarButtons}>
+                <button type="button" onClick={print} className="button button-secondary" disabled={!exportReady}>
+                  {busy === "print" ? "Preparing photos…" : "Print pick list"}
+                </button>
+                <button type="button" onClick={downloadCsv} className="button button-secondary" disabled={!exportReady}>
+                  Download CSV
+                </button>
+              </div>
+              {unresolved.length > 0 && <p>Finish the merge and date checks below to print or download.</p>}
             </div>
           )}
         </div>

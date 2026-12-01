@@ -1,6 +1,6 @@
 import { Fragment, useState } from "react";
 import type { PickListProduct, PickListSection } from "@/lib/pick-list/model";
-import { pickDateLabel } from "./format";
+import { pickDateLabel, pickProductGroups, pickVariantLabel } from "./format";
 import styles from "./pick-list.module.css";
 
 function photoUrl(value: string | null) {
@@ -52,7 +52,7 @@ function ProductRows({ product }: { product: PickListProduct }) {
                   <PickListPhoto src={photos[index]} title={`${product.title} — ${variant.title}`} />}
             </td>
           )}
-          <td>{variantLabel(variant.title)}</td>
+          <td>{pickVariantLabel(variant.title) || "—"}</td>
           <td>{variant.sku?.trim() || "—"}</td>
           <td className={styles.quantity}>{variant.quantity.toLocaleString("en-US")}</td>
           <td>{variant.orderNumbers.join(", ") || "—"}</td>
@@ -62,25 +62,8 @@ function ProductRows({ product }: { product: PickListProduct }) {
   );
 }
 
-function productGroups(products: PickListProduct[]) {
-  const grouped = new Map<string | null, PickListProduct[]>();
-  for (const product of products) {
-    if (!product.variants.length) continue;
-    const key = product.subgroup?.trim() || null;
-    const group = grouped.get(key);
-    if (group) group.push(product);
-    else grouped.set(key, [product]);
-  }
-  return [...grouped];
-}
-
-function variantLabel(value: string | null) {
-  const label = value?.trim();
-  return label && !/^default(?: title)?$/i.test(label) ? label : "—";
-}
-
 export function PickListSheet({ section, date }: { section: PickListSection; date: string }) {
-  const groups = productGroups(section.products);
+  const groups = pickProductGroups(section.products);
   const titleId = `pick-sheet-${section.id}`;
   if (!groups.length) return null;
   return (

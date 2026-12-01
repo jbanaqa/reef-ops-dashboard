@@ -1,12 +1,14 @@
 # Pick list
 
-In Reef Ops, open **Inventory & demand → Pick list** and choose the scheduled arrival or pickup date, not the ship date. Generate the list and finish any outstanding **Merge checks** and **Date conflicts** before printing. Decisions are saved in Reef Ops for later views; they do not change Shopify tags or fulfillment. Regenerate if Shopify orders were edited after the report was loaded.
+In Reef Ops, open **Inventory & demand → Pick list** and choose the scheduled arrival or pickup date, not the ship date. Generate the list and finish any outstanding **Merge checks** and **Date conflicts** before printing or downloading. Decisions are saved in Reef Ops for later views; they do not change Shopify tags or fulfillment. Regenerate if Shopify orders were edited after the report was loaded.
 
 The report reads Shopify orders and catalog photos from the Corals Anonymous connection. A delivery/pickup tag brings an order into scope regardless of fulfillment status. Canceled orders, removed line quantities, shipping protection, box charges, and gift cards are not picked. The sheet prints quantity as sold: three packs means three packs, not three individual animals. Missing photos do not change the counts.
 
 Verified TrioM sources and superseded merged orders are never counted alongside their current merged order. When Shopify is missing a link, check the suggested order numbers in Shopify, then confirm the final merged order and the original orders it replaces. Suggestions alone don't change what gets picked. If dates conflict, review the saved date and other dates found. **Show date sources** lists which order fields and tags they came from. Use **Include on** or **Leave off** for the date shown on the button. Leaving a shipment off one date does not schedule it for another. If evidence changes, Reef Ops may ask you to review the order again.
 
 The printout uses Letter paper, keeps categories on separate pages, retains the larger product photos, and repeats each category and its column headers on continuation pages. The Coralline Purple Encrusting Algae listing prints under Macroalgae; Flying Scallop, Marine Glass Shrimp, and Yellow Banded Coral Shrimp print under Inverts even when their Shopify product types are blank.
+
+**Download CSV** exports the same quantities as the printout, with one row per product variant and columns for category, subcategory, product, variant, SKU, quantity, and order numbers. The filename includes the selected delivery or pickup date.
 
 The app uses the existing dashboard-access policy and never returns Shopify order notes or customer details to the browser. It requires the primary Shopify app to have `read_orders` and `read_products`. Shopify may require `read_all_orders` for older order history. Apply the checked-in Prisma migration before first use (the standard production start command applies migrations).
 

@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 const assert = require("node:assert/strict");
+const { readFile } = require("node:fs/promises");
 const { test } = require("node:test");
 const { chromium } = require("playwright");
 const sharp = require("sharp");
@@ -46,7 +47,7 @@ const product = (n, category) => ({
   variants: [{ id: `single-${n}`, title: "Single", sku: "TEST-2", quantity: 1, orderNumbers: ["#3900"], photoUrl: null }],
 });
 
-test("merge checks, date decisions, compact print, and stale-date guard", { timeout: 60_000 }, async () => {
+test("merge checks, date decisions, CSV download, compact print, and stale-date guard", { timeout: 60_000 }, async () => {
   const photo = await sharp({ create: { width: 96, height: 96, channels: 3, background: "#247c96" } }).png().toBuffer();
   const browser = await chromium.launch({ executablePath: process.env.PICK_LIST_BROWSER_EXECUTABLE || undefined });
   const page = await browser.newPage();
@@ -57,7 +58,7 @@ test("merge checks, date decisions, compact print, and stale-date guard", { time
   const posts = [];
   const fish = product(101, "Fish");
   const variantPhoto = `${photoUrl}?variant=pack`;
-  fish.variants.push({ id: "fish-pack", title: "Family Pack (pack of 5)", sku: "PACK-1", quantity: 1, orderNumbers: ["#3900"], photoUrl: variantPhoto });
+  fish.variants.push({ id: "fish-pack", title: 'Family Pack, "5 frags" - Zoë', sku: "PACK-1", quantity: 1, orderNumbers: ["#3900"], photoUrl: variantPhoto });
   const coral = { id: "corals", label: "Corals", products: Array.from({ length: 21 }, (_, i) => product(i + 1, "Coral")) };
 
   const build = (reportDate) => ({
@@ -150,7 +151,9 @@ test("merge checks, date decisions, compact print, and stale-date guard", { time
     assert.equal(await fieldSource.isVisible(), false);
     assert.equal(await dates.getByLabel("Final merged order").count(), 0);
     const print = page.getByRole("button", { name: "Print pick list" });
+    const downloadCsv = page.getByRole("button", { name: "Download CSV", exact: true });
     assert.equal(await print.isDisabled(), true);
+    assert.equal(await downloadCsv.isDisabled(), true);
     await page.emulateMedia({ media: "print" });
     assert.equal(await page.getByText("Coral picker fixture 1", { exact: true }).isVisible(), false);
     await page.emulateMedia({ media: "screen" });
@@ -166,10 +169,12 @@ test("merge checks, date decisions, compact print, and stale-date guard", { time
     assert.equal(await reviewed.getByText("Left off Dec 1.", { exact: true }).isVisible(), true);
     assert.equal(await reviewed.getByRole("button", { name: includeLabel, exact: true }).count(), 0);
     assert.equal(await print.isDisabled(), true);
+    assert.equal(await downloadCsv.isDisabled(), true, "A date conflict is still unresolved");
     await dates.getByRole("button", { name: excludeLabel, exact: true }).click();
     await reviewed.getByRole("heading", { name: "Merged order #3901", exact: true }).waitFor();
     assert.equal(await dates.isVisible(), false);
     assert.equal(await print.isEnabled(), true, "Explicit exclusions should not block printing");
+    assert.equal(await downloadCsv.isEnabled(), true, "Explicit exclusions should not block CSV export");
     const excludedMerge = reviewed.locator("article").filter({ has: page.getByRole("heading", { name: "Order #3902" }) });
     await excludedMerge.getByLabel("Final merged order").fill("3902");
     await excludedMerge.getByLabel("Known original order numbers").fill("3888");
@@ -180,6 +185,19 @@ test("merge checks, date decisions, compact print, and stale-date guard", { time
     await reviewed.getByText("Included on Dec 1.", { exact: true }).waitFor();
     assert.equal(await page.getByText("#3900, #3901", { exact: true }).isVisible(), true);
     assert.equal(posts.length, 4);
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      downloadCsv.click(),
+    ]);
+    assert.equal(download.suggestedFilename(), "pick-list-2026-12-01.csv");
+    const csv = (await readFile(await download.path(), "utf8")).replace(/^\uFEFF/, "").replace(/\r?\n$/, "");
+    assert.deepEqual(csv.split(/\r?\n/), [
+      "Category,Subcategory,Product,Variant,SKU,Quantity,Order #s",
+      ...Array.from({ length: 21 }, (_, i) =>
+        `Corals,${i + 1 < 15 ? "Hammer" : "Mushroom"},Coral picker fixture ${i + 1},Single,TEST-2,1,#3900`),
+      'Fish,,Fish picker fixture 101,Single,TEST-2,2,"#3900, #3901"',
+      'Fish,,Fish picker fixture 101,"Family Pack, ""5 frags"" - Zoë",PACK-1,1,#3900',
+    ]);
     await print.click();
     await page.waitForFunction(() => window.__pickListPrintCalls === 1);
     await page.emulateMedia({ media: "print" });
@@ -197,10 +215,13 @@ test("merge checks, date decisions, compact print, and stale-date guard", { time
     await reviewed.getByRole("button", { name: excludeLabel, exact: true }).click();
     await page.getByRole("alert").getByText("This review changed. Generate the latest list.").waitFor();
     assert.equal(await print.isDisabled(), true);
+    assert.equal(await downloadCsv.isDisabled(), true);
     await dateInput.fill(otherDate);
     assert.equal(await print.isVisible(), false);
+    assert.equal(await downloadCsv.isVisible(), false);
     await dateInput.fill(date);
     assert.equal(await print.isVisible(), false);
+    assert.equal(await downloadCsv.isVisible(), false);
   } finally {
     await browser.close();
   }
