@@ -67,6 +67,8 @@ test("date tags, off-date successors, exact ancestry, and nested line pages are 
   let lineReads = 0;
   const gateway = createPickListShopify({ shopDomain, now, graphql: async (document, variables) => {
     if (document === PICK_ORDER_SEARCH) {
+      assert.match(document, /sortKey:\s*CREATED_AT\b/);
+      assert.equal("sort" in variables, false);
       const search = String(variables.query);
       if (search.startsWith('tag:"COMBINED"')) {
         combinedReads++;

@@ -37,8 +37,8 @@ const ORDER_HEADER = `
 `;
 
 export const PICK_ORDER_SEARCH = `
-  query PickListOrderSearch($query: String!, $first: Int!, $after: String, $sort: OrderSortKeys!) {
-    orders(first: $first, after: $after, query: $query, sortKey: $sort) {
+  query PickListOrderSearch($query: String!, $first: Int!, $after: String) {
+    orders(first: $first, after: $after, query: $query, sortKey: CREATED_AT) {
       pageInfo { hasNextPage endCursor }
       nodes { ...PickListOrderHeader }
     }
@@ -312,13 +312,13 @@ export function createPickListShopify(dependencies: Dependencies = {}) {
     });
   }
 
-  async function searchOrders(search: string, sort: "CREATED_AT" | "NAME", budget: Budget) {
+  async function searchOrders(search: string, budget: Budget) {
     const orders: PickOrder[] = [];
     const visitedCursors = new Set<string>();
     let after: string | null = null;
     do {
       if (budget.left-- < 1) throw new Error(`Shopify returned too many pages while ${budget.action}. No partial pick list was generated.`);
-      const page = readPage((await query(PICK_ORDER_SEARCH, { query: search, first: ORDER_PAGE, after, sort })).orders, after, ORDER_PAGE);
+      const page = readPage((await query(PICK_ORDER_SEARCH, { query: search, first: ORDER_PAGE, after })).orders, after, ORDER_PAGE);
       orders.push(...page.nodes.map(orderHeader));
       after = page.next;
       if (after !== null && visitedCursors.has(after)) return malformed();
@@ -364,7 +364,7 @@ export function createPickListShopify(dependencies: Dependencies = {}) {
       const scopes = asList(installation.accessScopes).map((scope) => asString(asRecord(scope).handle));
       if (!scopes.includes("read_all_orders")) throw new Error("Shopify limits this connection to orders from the last 60 days. This delivery date needs access to older orders.");
     }
-    const dateOrders = await searchOrders(tags.map((tag) => `tag:${searchValue(tag)}`).join(" OR "), "CREATED_AT", {
+    const dateOrders = await searchOrders(tags.map((tag) => `tag:${searchValue(tag)}`).join(" OR "), {
       left: MAX_DATE_PAGES, action: "reading the selected delivery date",
     });
     const relevant = new Map<string, PickOrder>();
@@ -402,7 +402,7 @@ export function createPickListShopify(dependencies: Dependencies = {}) {
       for (const batch of batches(sourceNames, 20)) {
         const expected = new Set(batch);
         batch.forEach((name) => lookedUpNames.add(name));
-        const sources = await searchOrders(batch.map((name) => `name:${searchValue(name)}`).join(" OR "), "NAME", ancestryBudget);
+        const sources = await searchOrders(batch.map((name) => `name:${searchValue(name)}`).join(" OR "), ancestryBudget);
         // Shopify search can return similar order numbers. Only actual exact names are links.
         for (const source of sources) if (expected.has(source.name)) changed = add(source) || changed;
       }
@@ -411,7 +411,7 @@ export function createPickListShopify(dependencies: Dependencies = {}) {
       if (scannedFrom === null || earliest < scannedFrom) {
         const range = `tag:${searchValue("COMBINED")} created_at:>=${searchValue(earliest)}` +
           (scannedFrom === null ? "" : ` created_at:<${searchValue(scannedFrom)}`);
-        const combined = await searchOrders(range, "CREATED_AT", combinedBudget);
+        const combined = await searchOrders(range, combinedBudget);
         for (const order of combined) {
           if (order.createdAt < earliest || (scannedFrom !== null && order.createdAt >= scannedFrom)) continue;
           if (order.tags.some((tag) => tag.trim().toLowerCase() === "combined") && mergeSourceOrderNumbers(order).length) candidateMerges.set(order.id, order);
