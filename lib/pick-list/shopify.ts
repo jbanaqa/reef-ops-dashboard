@@ -19,6 +19,9 @@ const MAX_DATE_PAGES = 30;
 const MAX_COMBINED_PAGES = 30;
 const MAX_LINK_PASSES = 24;
 const MAX_ORDERS = 1_500;
+const MERGE_SUGGESTION_WINDOW = 5 * 60 * 1_000;
+const MAX_SUGGESTIONS_PER_MERGE = 12;
+const MAX_SUGGESTION_ORDERS = 80;
 const LINE_BATCH = 8;
 const LINE_PAGE = 25;
 const SHIP_PAGE = 8;
@@ -327,6 +330,24 @@ export function createPickListShopify(dependencies: Dependencies = {}) {
     return orders;
   }
 
+  async function lookupPickListOrderIds(orderNames: string[]): Promise<{ id: string; name: string }[]> {
+    if (!orderNames.length || orderNames.length > 21 || !orderNames.every((name) => ORDER_NAME.test(name))) {
+      throw new Error("Enter valid Shopify order numbers.");
+    }
+    const matches = new Map<string, string>();
+    const expected = new Set(orderNames);
+    const orders = await searchOrders([...expected].map((name) => `name:${searchValue(name)}`).join(" OR "), {
+      left: 5, action: "looking up order numbers for review",
+    });
+    for (const order of orders) {
+      if (!expected.has(order.name)) continue;
+      const earlier = matches.get(order.name);
+      if (earlier && earlier !== order.id) throw new Error("Shopify returned more than one order with the same order number.");
+      matches.set(order.name, order.id);
+    }
+    return [...matches].map(([name, id]) => ({ id, name }));
+  }
+
   async function readAllDetails(order: PickOrder, first: JsonRecord) {
     const read = async (field: "lineItems" | "shippingLines", firstSize: number, nextQuery: string) => {
       let page = readPage(first[field], null, firstSize);
@@ -389,6 +410,7 @@ export function createPickListShopify(dependencies: Dependencies = {}) {
     if (!relevant.size) return [];
 
     const candidateMerges = new Map<string, PickOrder>();
+    const candidateOriginals = new Map<string, PickOrder>();
     const lookedUpNames = new Set<string>();
     const combinedBudget = { left: MAX_COMBINED_PAGES, action: "checking for merged orders" };
     const ancestryBudget = { left: MAX_COMBINED_PAGES, action: "reading source orders for merged shipments" };
@@ -407,14 +429,17 @@ export function createPickListShopify(dependencies: Dependencies = {}) {
         for (const source of sources) if (expected.has(source.name)) changed = add(source) || changed;
       }
 
-      const earliest = [...relevant.values()].map((order) => order.createdAt).sort()[0];
+      const earliestOrder = [...relevant.values()].map((order) => order.createdAt).sort()[0];
+      const earliest = new Date(Date.parse(earliestOrder) - MERGE_SUGGESTION_WINDOW).toISOString();
       if (scannedFrom === null || earliest < scannedFrom) {
         const range = `tag:${searchValue("COMBINED")} created_at:>=${searchValue(earliest)}` +
           (scannedFrom === null ? "" : ` created_at:<${searchValue(scannedFrom)}`);
         const combined = await searchOrders(range, combinedBudget);
         for (const order of combined) {
           if (order.createdAt < earliest || (scannedFrom !== null && order.createdAt >= scannedFrom)) continue;
-          if (order.tags.some((tag) => tag.trim().toLowerCase() === "combined") && mergeSourceOrderNumbers(order).length) candidateMerges.set(order.id, order);
+          if (!order.tags.some((tag) => tag.trim().toLowerCase() === "combined")) continue;
+          if (mergeSourceOrderNumbers(order).length) candidateMerges.set(order.id, order);
+          else if (!order.cancelledAt && !order.appName?.trim().toLowerCase().startsWith("triom")) candidateOriginals.set(order.id, order);
         }
         scannedFrom = earliest;
       }
@@ -426,8 +451,24 @@ export function createPickListShopify(dependencies: Dependencies = {}) {
     }
     if (!complete) throw new Error("Shopify returned too many linked merge orders. No partial pick list was generated.");
 
+    // Near a known merge, an untagged COMBINED original may fill in a missing Shopify note.
+    // These rows do not establish a merge link and do not bypass the model's date filter.
+    const suggestions = new Map<string, PickOrder>();
+    const optionalOriginals = [...candidateOriginals.values()].filter((order) => !relevant.has(order.id));
+    for (const merge of relevant.values()) {
+      if (!merge.appName?.trim().toLowerCase().startsWith("triom") || merge.cancelledAt) continue;
+      const prior = optionalOriginals.filter((original) => {
+        const elapsed = Date.parse(merge.createdAt) - Date.parse(original.createdAt);
+        return elapsed >= 0 && elapsed <= MERGE_SUGGESTION_WINDOW;
+      }).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, MAX_SUGGESTIONS_PER_MERGE);
+      for (const candidate of prior) {
+        if (suggestions.size >= MAX_SUGGESTION_ORDERS || relevant.size + suggestions.size >= MAX_ORDERS) break;
+        suggestions.set(candidate.id, candidate);
+      }
+    }
+
     const result: PickOrder[] = [];
-    for (const batch of batches([...relevant.values()], LINE_BATCH)) {
+    for (const batch of batches([...relevant.values(), ...suggestions.values()], LINE_BATCH)) {
       const details = await byId(PICK_ORDER_DETAILS, batch.map((order) => order.id), { lineFirst: LINE_PAGE, shippingFirst: SHIP_PAGE });
       for (const [index, order] of batch.entries()) {
         const detail = details[index];
@@ -470,7 +511,7 @@ export function createPickListShopify(dependencies: Dependencies = {}) {
     return photos;
   }
 
-  return { fetchPickListOrders, fetchPickListPhotos };
+  return { fetchPickListOrders, fetchPickListPhotos, lookupPickListOrderIds };
 }
 
-export const { fetchPickListOrders, fetchPickListPhotos } = createPickListShopify();
+export const { fetchPickListOrders, fetchPickListPhotos, lookupPickListOrderIds } = createPickListShopify();

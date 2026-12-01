@@ -27,20 +27,18 @@ function PickListPhoto({ src, title }: { src: string | null; title: string }) {
 }
 
 function ProductRows({ product }: { product: PickListProduct }) {
-  const sharedPhoto = photoUrl(product.photoUrl);
-  const photos = product.variants.map(variant => {
-    const specific = photoUrl(variant.photoUrl);
-    return specific === sharedPhoto ? null : specific;
-  });
-  // A shared image appears once. A different image stays aligned to its variant.
-  const firstSpecific = photos.findIndex(Boolean);
+  const productPhoto = photoUrl(product.photoUrl);
+  const photos = product.variants.map(variant => photoUrl(variant.photoUrl) ?? productPhoto);
+  const sharedPhoto = photos[0] && photos.every(photo => photo === photos[0]) ? photos[0] : productPhoto;
+  const firstSpecific = photos.findIndex(photo => photo !== sharedPhoto);
   const leadingRows = firstSpecific >= 0 ? firstSpecific : product.variants.length;
+  const firstShared = photos.indexOf(sharedPhoto);
 
   return (
     <tbody className={styles.product}>
       <tr className={styles.productTitle}>
         <td className={styles.photoCell} rowSpan={leadingRows + 1}>
-          {(sharedPhoto || firstSpecific < 0) && <PickListPhoto src={sharedPhoto} title={product.title} />}
+          {leadingRows > 0 && <PickListPhoto src={sharedPhoto} title={product.title} />}
         </td>
         <th colSpan={4} scope="rowgroup">{product.title}</th>
       </tr>
@@ -48,7 +46,10 @@ function ProductRows({ product }: { product: PickListProduct }) {
         <tr key={variant.id} className={styles.variant}>
           {index >= leadingRows && (
             <td className={styles.photoCell}>
-              {photos[index] && <PickListPhoto src={photos[index]} title={`${product.title} — ${variant.title}`} />}
+              {photos[index] === sharedPhoto
+                ? firstShared === index && <PickListPhoto src={sharedPhoto} title={product.title} />
+                : photos[index] !== photos[index - 1] &&
+                  <PickListPhoto src={photos[index]} title={`${product.title} — ${variant.title}`} />}
             </td>
           )}
           <td>{variantLabel(variant.title)}</td>

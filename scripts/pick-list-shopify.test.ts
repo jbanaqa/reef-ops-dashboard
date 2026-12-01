@@ -119,6 +119,37 @@ test("saved order IDs are fetched without relying on their date tags", async () 
   assert.deepEqual((await gateway.fetchPickListOrders(date, [saved.id])).map((o) => o.id), [saved.id]);
 });
 
+test("an untagged recent COMBINED original is checked, and manual lookup uses exact names", async () => {
+  const merged = order(41383, {
+    app: { name: "TrioM: Order Merger" }, createdAt: "2026-11-30T19:47:26Z",
+    tags: ["December 1 2026", "COMBINED"], note: null,
+  });
+  const original = order(41382, { tags: ["COMBINED"], createdAt: "2026-11-30T19:47:10Z" });
+  const unrelated = order(41380, { tags: ["COMBINED"], createdAt: "2026-11-30T19:40:00Z" });
+  const gateway = createPickListShopify({ shopDomain, now, graphql: async (document, variables) => {
+    if (document === PICK_ORDER_SEARCH) {
+      const search = String(variables.query);
+      if (search.startsWith('name:')) {
+        assert.equal(search, 'name:"#41382"');
+        return { data: { orders: page([original, unrelated]) } };
+      }
+      if (search.startsWith('tag:"COMBINED"')) {
+        assert.match(search, /created_at:>="2026-11-30T19:42:26\.000Z"/);
+        return { data: { orders: page([unrelated, original, merged]) } };
+      }
+      return { data: { orders: page([merged]) } };
+    }
+    assert.equal(document, PICK_ORDER_DETAILS);
+    return { data: { nodes: (variables.ids as string[]).map((id) => ({
+      id, lineItems: page([line(1)]), shippingLines: page([]),
+    })) } };
+  } });
+  assert.deepEqual(await gateway.lookupPickListOrderIds(["#41382"]), [{ id: original.id, name: original.name }]);
+  await assert.rejects(gateway.lookupPickListOrderIds(['#41382" OR tag:"COMBINED']), /valid Shopify order numbers/);
+  const loaded = await gateway.fetchPickListOrders(date);
+  assert.deepEqual(loaded.map(({ name, tags }) => [name, tags]), [[merged.name, merged.tags], [original.name, original.tags]]);
+});
+
 test("incomplete order pages and inaccessible historical dates do not print partial results", async () => {
   const incomplete = createPickListShopify({ shopDomain, now, graphql: async (document) => {
     assert.equal(document, PICK_ORDER_SEARCH);

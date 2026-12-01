@@ -1016,6 +1016,39 @@ model PickListDeliveryDate {
   @@index([shop, date])
 }
 
+model PickListDateExclusion {
+  shop        String
+  orderId     String
+  date        String   @db.VarChar(10)
+  fingerprint String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@id([shop, date, orderId])
+  @@index([shop, orderId])
+}
+
+model PickListMergeChoice {
+  shop         String
+  finalOrderId String
+  fingerprint  String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  members      PickListMergeMember[]
+
+  @@id([shop, finalOrderId])
+}
+
+model PickListMergeMember {
+  shop         String
+  orderId      String
+  finalOrderId String
+  choice       PickListMergeChoice @relation(fields: [shop, finalOrderId], references: [shop, finalOrderId], onDelete: Cascade)
+
+  @@id([shop, orderId])
+  @@index([shop, finalOrderId])
+}
+
 model SpeciesSyncCheckpoint {
   id                   String    @id @default(cuid())
   shop                 String    @unique

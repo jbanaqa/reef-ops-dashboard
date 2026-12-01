@@ -1,29 +1,18 @@
-import { isDashboardMutationAuthorized, isDashboardRequestAuthorized } from "@/lib/dashboard-request-auth";
+import { isDashboardRequestAuthorized } from "@/lib/dashboard-request-auth";
 import { isPickDate } from "@/lib/pick-list/model";
-import { generatePickList, PickListDateChangedError, type PickListSource } from "@/lib/pick-list/service";
-import { fetchPickListOrders, fetchPickListPhotos } from "@/lib/pick-list/shopify";
+import { createPickListReviewStore, generatePickList, PickListDateChangedError, type PickDateChange, type PickListSource } from "@/lib/pick-list/service";
+import { fetchPickListOrders, fetchPickListPhotos, lookupPickListOrderIds } from "@/lib/pick-list/shopify";
 import { prisma } from "@/lib/prisma";
 import { getShopifyShopDomain } from "@/lib/shopify";
 
 const PRIVATE = { "Cache-Control": "private, no-store" };
-const select = { orderId: true, date: true, fingerprint: true } as const;
-
 function pickListSource(): PickListSource {
-  const shop = getShopifyShopDomain().toLowerCase();
+  const shop = getShopifyShopDomain().trim().toLowerCase();
   return {
     orders: fetchPickListOrders,
     photos: fetchPickListPhotos,
-    choicesOnDate: (date) => prisma.pickListDeliveryDate.findMany({ where: { shop, date }, select }),
-    choicesForOrders: (orderIds) => orderIds.length
-      ? prisma.pickListDeliveryDate.findMany({ where: { shop, orderId: { in: orderIds } }, select })
-      : Promise.resolve([]),
-    saveChoice: async ({ orderId, date, fingerprint }) => {
-      await prisma.pickListDeliveryDate.upsert({
-        where: { shop_orderId: { shop, orderId } },
-        update: { date, fingerprint },
-        create: { shop, orderId, date, fingerprint },
-      });
-    },
+    lookupOrderIds: lookupPickListOrderIds,
+    ...createPickListReviewStore(prisma, shop),
   };
 }
 
@@ -45,22 +34,43 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  if (!isDashboardMutationAuthorized(request)) return problem("Dashboard access is required.", 403);
+  if (!isDashboardRequestAuthorized(request)) return problem("Dashboard access is required.", 403);
+  // Railway can rewrite request.url to an internal address. The browser's
+  // request metadata is independent of that rewrite.
+  const fetchSite = request.headers.get("sec-fetch-site");
+  if (fetchSite === "cross-site" || fetchSite === "same-site") {
+    return problem("Open the pick list in Reef Ops to save this review.", 403);
+  }
   if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type") ?? "")) {
     return problem("Send the date confirmation as JSON.", 415);
   }
 
   const payload: unknown = await request.json().catch(() => null);
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return problem("Invalid date confirmation.", 400);
-  const { date, orderId, selectedDate, fingerprint } = payload as Record<string, unknown>;
-  if (typeof date !== "string" || !isPickDate(date) || typeof selectedDate !== "string" || !isPickDate(selectedDate)
+  const { date, orderId, selectedDate, fingerprint, action, finalOrderNumber, sourceOrderNumbers } = payload as Record<string, unknown>;
+  if (typeof date !== "string" || !isPickDate(date)
     || typeof orderId !== "string" || !/^gid:\/\/shopify\/Order\/\d{1,24}$/.test(orderId)
     || typeof fingerprint !== "string" || !/^[a-f\d]{64}$/i.test(fingerprint)) {
-    return problem("Choose a valid date from the order review card.", 400);
+    return problem("Choose a valid action from the order review card.", 400);
   }
 
+  const anchor = { orderId, fingerprint: fingerprint.toLowerCase() };
+  let change: PickDateChange;
+  if (action === "include" || action === "exclude") change = { ...anchor, action };
+  else if (action === undefined && typeof selectedDate === "string" && isPickDate(selectedDate)) {
+    change = { ...anchor, selectedDate }; // Previously rendered confirmation forms stay valid.
+  } else if (action === "merge") {
+    const validNumber = (value: unknown): value is string =>
+      typeof value === "string" && value.length <= 32 && /^#?\d{4,12}$/.test(value.trim());
+    if (!validNumber(finalOrderNumber) || !Array.isArray(sourceOrderNumbers) || !sourceOrderNumbers.length
+      || sourceOrderNumbers.length > 20 || !sourceOrderNumbers.every(validNumber)) {
+      return problem("Enter the final order and between one and 20 original Shopify order numbers.", 400);
+    }
+    change = { ...anchor, action, finalOrderNumber, sourceOrderNumbers };
+  } else return problem("Choose Include, Leave off, or Confirm merge.", 400);
+
   try {
-    const result = await generatePickList(date, pickListSource(), { orderId, selectedDate, fingerprint });
+    const result = await generatePickList(date, pickListSource(), change);
     return Response.json(result, { headers: PRIVATE });
   } catch (error) {
     if (error instanceof PickListDateChangedError) return problem(error.message, 409);

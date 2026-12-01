@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  buildPickList, isPickDate, mergeSourceOrderNumbers, orderDateCandidates, scheduledDateTags,
+  buildPickList, isPickDate, mergeSourceOrderNumbers, orderDateCandidates, scheduledDateTags, validatePickMergeChoice,
   type PickDateChoice, type PickOrder, type PickPhotos, type PickSourceItem,
 } from "../lib/pick-list/model";
 
@@ -198,6 +198,141 @@ test("does not revive older merge orders when the verified final order is cancel
   const result = buildPickList({ date: december1, orders: [original, addOn, final] });
   assert.equal(result.unitCount, 0);
   assert.deepEqual(result.conflicts, []);
+});
+
+test("missing-note suggestions never count automatically; one known original can be confirmed before choosing its date", () => {
+  const source = order(41178, { tags: ["December 2 2026", "COMBINED"], items: [line("source", { currentQuantity: 7 })] });
+  const unrelated = order(41177, {
+    tags: ["December 2 2026", "COMBINED"],
+    items: [line("unrelated", { variantId: "gid://shopify/ProductVariant/999" })],
+  });
+  const final = merge(41179, [source], {
+    note: null, tags: ["December 2 2026", "December 30 2025", "COMBINED"],
+    attributes: [{ key: "Delivery Date", value: "December 30, 2025" }],
+    items: [line("changed", { currentQuantity: 6 })],
+  });
+  const orders = [source, unrelated, final];
+  const before = buildPickList({ date: december2, orders });
+  assert.equal(before.unitCount, 0);
+  assert.deepEqual(before.conflicts.find((row) => row.orderId === final.id)?.mergeCandidates, [{
+    finalOrderNumber: "#41179", sourceOrderNumbers: ["#41178"],
+  }]);
+  assert.deepEqual(before.conflicts.find((row) => row.orderId === unrelated.id)?.mergeCandidates, []);
+  assert.throws(() => validatePickMergeChoice(orders, final.id, [unrelated.id]), /matching Shopify variants/);
+  const mergeChoice = validatePickMergeChoice(orders, final.id, [source.id]);
+  assert.match(mergeChoice.fingerprint, /^[a-f0-9]{64}$/);
+  const confirmed = buildPickList({ date: december2, orders, merges: [mergeChoice] });
+  assert.equal(confirmed.unitCount, 0);
+  const conflict = confirmed.conflicts.find((row) => row.orderId === final.id)!;
+  assert.equal(conflict.reason, null);
+  assert.deepEqual(conflict.orderNumbers, ["#41178", "#41179"]);
+  assert.deepEqual(conflict.dateEvidence, [
+    { date: "2025-12-30", orderNumber: "#41179", source: "checkout" },
+    { date: "2025-12-30", orderNumber: "#41179", source: "tag" },
+    { date: december2, orderNumber: "#41178", source: "tag" },
+    { date: december2, orderNumber: "#41179", source: "tag" },
+  ]);
+  const result = buildPickList({ date: december2, orders, merges: [mergeChoice], choices: [
+    { orderId: final.id, date: december2, fingerprint: conflict.fingerprint },
+  ] });
+  assert.equal(result.unitCount, 6);
+  assert.deepEqual(result.sections[0].products[0].variants[0].orderNumbers, ["#41179"]);
+});
+
+test("partial Shopify lineage is retained; staff can confirm the matching off-date original", () => {
+  const noteSource = order(41218, { tags: ["December 2 2026", "COMBINED"] });
+  const other = order(41382, { tags: ["COMBINED"], items: [line("b", { variantId: "gid://shopify/ProductVariant/999" })] });
+  const final = merge(41383, [noteSource, other], { note: "#41218:\nConfirmed source" });
+  const orders = [noteSource, other, final];
+  const before = buildPickList({ date: december2, orders });
+  assert.equal(before.unitCount, 0);
+  assert.deepEqual(before.conflicts[0].mergeCandidates, [{
+    finalOrderNumber: "#41383", sourceOrderNumbers: ["#41218", "#41382"],
+  }]);
+  const choice = validatePickMergeChoice(orders, final.id, [other.id]);
+  assert.deepEqual(choice.sourceOrderIds, [noteSource.id, other.id]);
+  const after = buildPickList({ date: december2, orders, merges: [choice] });
+  assert.equal(after.orderCount, 1);
+  assert.equal(after.unitCount, 2);
+  assert.deepEqual(after.conflicts, []);
+  assert.deepEqual(after.sections.flatMap((section) => section.products.flatMap((product) => product.variants.flatMap((row) => row.orderNumbers))), ["#41383", "#41383"]);
+});
+
+test("a partial note alone cannot be confirmed as if it supplied independent evidence", () => {
+  const source = order(41218, { tags: ["December 2 2026", "COMBINED"] });
+  const final = merge(41383, [source]);
+  assert.throws(() => validatePickMergeChoice([source, final], final.id, [source.id]), /distinct.*original|another.*original/i);
+});
+
+test("a small matching original needs the other known source to explain most of the final quantity", () => {
+  const tags = ["December 2 2026", "COMBINED"];
+  const small = order(41166, { tags, items: [line("s", { currentQuantity: 2 })] });
+  const large = order(41184, { tags, items: [line("l", { currentQuantity: 3 })] });
+  const final = merge(41185, [small, large], { note: null });
+  const orders = [small, large, final];
+  assert.throws(() => validatePickMergeChoice(orders, final.id, [small.id]), /matching Shopify variants/);
+  assert.throws(() => validatePickMergeChoice(orders, final.id, [large.id]), /matching Shopify variants/);
+  const report = buildPickList({ date: december2, orders });
+  assert.deepEqual(report.conflicts.find((row) => row.orderId === final.id)?.mergeCandidates, [{
+    finalOrderNumber: "#41185", sourceOrderNumbers: ["#41166", "#41184"],
+  }]);
+  const choice = validatePickMergeChoice(orders, final.id, [small.id, large.id]);
+  assert.equal(buildPickList({ date: december2, orders, merges: [choice] }).unitCount, 5);
+});
+
+test("saved manual merge proofs survive order edits but never let two final orders count overlapping originals", () => {
+  const source = order(41160, { tags: ["December 2 2026", "COMBINED"] });
+  const finalA = merge(41161, [source], { note: null });
+  const finalB = merge(41162, [source], { note: null });
+  const first = validatePickMergeChoice([source, finalA], finalA.id, [source.id]);
+  const second = validatePickMergeChoice([source, finalB], finalB.id, [source.id]);
+  const edited = {
+    ...finalA, tags: [...finalA.tags, "Printed", "Fulfilled"],
+    items: finalA.items.map((item) => ({ ...item, currentQuantity: 3 })),
+  };
+  assert.equal(buildPickList({ date: december2, orders: [source, edited], merges: [first] }).unitCount, 3);
+  const conflicted = buildPickList({ date: december2, orders: [source, edited, finalB], merges: [first, second] });
+  assert.equal(conflicted.unitCount, 0);
+  assert.match(conflicted.conflicts[0].reason ?? "", /overlaps another final/);
+});
+
+test("a verified newer merge may supersede a saved manual merge but cannot be relinked as an older one", () => {
+  const firstSource = order(41160, { tags: ["December 2 2026", "COMBINED"] });
+  const middle = merge(41161, [firstSource], { note: null });
+  const choice = validatePickMergeChoice([firstSource, middle], middle.id, [firstSource.id]);
+  const newSource = order(41162, { tags: ["December 2 2026", "COMBINED"] });
+  const final = merge(41163, [middle, newSource]);
+  const orders = [firstSource, middle, newSource, final];
+  assert.throws(() => validatePickMergeChoice(orders, middle.id, [firstSource.id]), /superseded/);
+  const result = buildPickList({ date: december2, orders, merges: [choice] });
+  assert.equal(result.unitCount, 2);
+  assert.deepEqual(result.sections[0].products[0].variants[0].orderNumbers, ["#41163"]);
+});
+
+test("leaving a held group off one date does not add it to another or clear that date's review", () => {
+  const source = order(41160, { tags: ["December 2 2026", "COMBINED"] });
+  const newSource = order(41161, { tags: ["December 1 2026", "COMBINED"] });
+  const final = merge(41162, [source, newSource]);
+  const orders = [source, newSource, final];
+  const review = buildPickList({ date: december2, orders }).conflicts[0];
+  const exclusions = [{ date: december2, orderId: final.id, fingerprint: review.fingerprint }];
+  const leftOff = buildPickList({ date: december2, orders, exclusions });
+  assert.equal(leftOff.unitCount, 0);
+  assert.equal(leftOff.conflicts[0].excludedForDate, true);
+  const prior = buildPickList({ date: december1, orders, exclusions });
+  assert.equal(prior.unitCount, 0);
+  assert.equal(prior.conflicts[0].excludedForDate, false);
+  assert.equal(prior.conflicts[0].selectedDate, null);
+  assert.equal(buildPickList({ date: december2, orders, exclusions: [
+    { ...exclusions[0], fingerprint: "stale" },
+  ] }).conflicts[0].excludedForDate, false);
+});
+
+test("applies the four staff-verified category corrections even if the current catalog has another type", () => {
+  const items = ["8878087471330", "9198201077986", "8891517239522", "8179042222306"].map((id, i) =>
+    line(`type-${i}`, { productId: `gid://shopify/Product/${id}`, productType: "HAMMER" }));
+  const { sections } = buildPickList({ date: december1, orders: [order(41311, { items })] });
+  assert.deepEqual(sections.map((section) => [section.id, section.products.length]), [["macroalgae", 1], ["inverts", 3]]);
 });
 
 test("removes service fees and zero quantity, maps the verified blank types, and cleans only the exact SKU instruction", () => {

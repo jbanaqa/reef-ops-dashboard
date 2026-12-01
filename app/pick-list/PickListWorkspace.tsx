@@ -10,7 +10,19 @@ import styles from "./pick-list.module.css";
 const endpoint = "/api/pick-list";
 const prettyCount = new Intl.NumberFormat("en-US");
 
-type Busy = "generate" | "print" | { saving: string };
+type ReviewDecision =
+  | { action: "include" | "exclude" }
+  | { action: "merge"; finalOrderNumber: string; sourceOrderNumbers: string[] };
+type Busy = "generate" | "print" | { saving: string; action: ReviewDecision["action"] };
+
+function isReviewed(conflict: PickListConflict) {
+  return conflict.excludedForDate || Boolean(conflict.selectedDate && !conflict.reason);
+}
+
+function orderNumber(value: string) {
+  const digits = value.trim().replace(/^#/, "");
+  return /^\d{4,12}$/.test(digits) ? `#${digits}` : null;
+}
 
 async function readReport(response: Response, date: string): Promise<PickListResult> {
   const data = await response.json().catch(() => null);
@@ -37,52 +49,133 @@ async function waitForPhotos(report: HTMLDivElement) {
   }
 }
 
+function MergeForm({ conflict, disabled, saving, onSubmit }: {
+  conflict: PickListConflict;
+  disabled: boolean;
+  saving: boolean;
+  onSubmit: (decision: ReviewDecision) => void;
+}) {
+  const suggestions = conflict.mergeCandidates ?? [];
+  const suggested = suggestions.length === 1 ? suggestions[0] : null;
+  const [final, setFinal] = useState(suggested?.finalOrderNumber ?? "");
+  const [sources, setSources] = useState(suggested?.sourceOrderNumbers.join(", ") ?? "");
+  const [formError, setFormError] = useState("");
+
+  function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (disabled) return;
+    const finalOrderNumber = orderNumber(final);
+    const sourceOrderNumbers = sources.split(",").map(orderNumber);
+    if (!finalOrderNumber || sourceOrderNumbers.some(number => !number)) {
+      setFormError("Enter a final order number and the known original order numbers. Separate multiple numbers with commas.");
+      return;
+    }
+    const originals = sourceOrderNumbers.filter((number): number is string => number !== null);
+    if (new Set(originals).size !== originals.length || originals.includes(finalOrderNumber)) {
+      setFormError("Use each original order number once. The final order must be different.");
+      return;
+    }
+    setFormError("");
+    onSubmit({ action: "merge", finalOrderNumber, sourceOrderNumbers: originals });
+  }
+
+  return (
+    <div className={styles.mergeReview}>
+      {suggestions.length > 0 && (
+        <div className={styles.suggestions}>
+          <p><strong>Suggested {suggestions.length === 1 ? "match" : "matches"}:</strong> check these orders in Shopify before saving.</p>
+          <ul>
+            {suggestions.map(candidate => (
+              <li key={JSON.stringify([candidate.finalOrderNumber, candidate.sourceOrderNumbers])}>
+                {suggestions.length === 1
+                  ? <>{candidate.finalOrderNumber} may combine {candidate.sourceOrderNumbers.join(", ")}.</>
+                  : <button type="button" className="button button-secondary" disabled={disabled}
+                    onClick={() => {
+                      setFinal(candidate.finalOrderNumber);
+                      setSources(candidate.sourceOrderNumbers.join(", "));
+                      setFormError("");
+                    }}>Use {candidate.finalOrderNumber} with {candidate.sourceOrderNumbers.join(", ")}</button>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <form className={styles.resolveForm} onSubmit={save}>
+        <label>
+          Final merged order
+          <input type="text" maxLength={13} disabled={disabled} required autoComplete="off"
+            placeholder="#12345" value={final} onChange={event => {
+              setFinal(event.currentTarget.value);
+              setFormError("");
+            }} />
+        </label>
+        <label>
+          Known original order numbers
+          <input type="text" maxLength={500} disabled={disabled} required autoComplete="off"
+            placeholder="#12343, #12344" value={sources} onChange={event => {
+              setSources(event.currentTarget.value);
+              setFormError("");
+            }} />
+        </label>
+        <button type="submit" className="button button-primary" disabled={disabled}>
+          {saving ? "Checking orders…" : "Verify and link orders"}
+        </button>
+        {formError && <p role="alert" className={styles.fieldError}>{formError}</p>}
+      </form>
+    </div>
+  );
+}
+
 function ConflictCard({ conflict, reportDate, disabled, saving, onSave }: {
   conflict: PickListConflict;
   reportDate: string;
   disabled: boolean;
-  saving: boolean;
-  onSave: (conflict: PickListConflict, date: string) => void;
+  saving?: ReviewDecision["action"];
+  onSave: (conflict: PickListConflict, decision: ReviewDecision) => void;
 }) {
-  const suggestions = [...new Set(conflict.dates)].sort();
-  const [selection, setSelection] = useState(conflict.selectedDate ?? "");
-  const canSave = suggestions.includes(selection) && selection !== conflict.selectedDate;
-
-  function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (canSave && !disabled) onSave(conflict, selection);
-  }
+  const dates = [...new Set(conflict.dates)].sort();
+  const evidence = conflict.dateEvidence ?? [];
+  const included = !conflict.excludedForDate && !conflict.reason && conflict.selectedDate === reportDate;
+  const canInclude = !conflict.reason && !included && dates.includes(reportDate);
+  const canExclude = !conflict.excludedForDate;
 
   return (
     <article className={styles.conflict}>
-      <div className={styles.conflictDetails}>
+      <div>
         <h3>Order {conflict.orderNumber}</h3>
         <p>{prettyCount.format(conflict.unitCount)} {conflict.unitCount === 1 ? "item" : "items"} to pick
           {conflict.orderNumbers.length ? ` · Related orders: ${conflict.orderNumbers.join(", ")}` : ""}</p>
-        {conflict.selectedDate && !conflict.reason && (
-          <p className={styles.confirmed}>
-            Confirmed for {pickDateLabel(conflict.selectedDate)}.
-            {conflict.selectedDate !== reportDate && " Not included on this list."}
-          </p>
+        {conflict.excludedForDate && <p className={styles.confirmed}>Left off this date.</p>}
+        {included && <p className={styles.confirmed}>Included on this date.</p>}
+        {!conflict.excludedForDate && !conflict.reason && conflict.selectedDate && !included && (
+          <p className={styles.confirmed}>Not included on this date. Previously confirmed for {pickDateLabel(conflict.selectedDate)}.</p>
         )}
         {conflict.reason && <p className={styles.unavailable}>{conflict.reason}</p>}
-        {conflict.reason && suggestions.length > 0 && (
-          <p>Dates found: {suggestions.map(pickDateLabel).join(" · ")}</p>
-        )}
+        {evidence.length > 0 ? (
+          <ul className={styles.evidence} aria-label="Dates found in Shopify">
+            {evidence.map(({ date, orderNumber: sourceOrder, source }) => (
+              <li key={JSON.stringify([date, sourceOrder, source])}>
+                <strong>{pickDateLabel(date)}</strong> · {source === "tag" ? "Order tag" : "Checkout date"} · {sourceOrder}
+              </li>
+            ))}
+          </ul>
+        ) : dates.length > 0 && <p>Dates found: {dates.map(pickDateLabel).join(" · ")}</p>}
       </div>
-      {!conflict.reason && (
-        <form className={styles.resolveForm} onSubmit={save}>
-          <label>
-            Confirm date for {conflict.orderNumber}
-            <select value={selection} onChange={event => setSelection(event.currentTarget.value)} disabled={disabled} required>
-              <option value="">Choose a date</option>
-              {suggestions.map(date => <option key={date} value={date}>{pickDateLabel(date)}</option>)}
-            </select>
-          </label>
-          <button type="submit" className="button button-secondary" disabled={disabled || !canSave}>
-            {saving ? "Saving…" : conflict.selectedDate ? "Update date" : "Confirm date"}
-          </button>
-        </form>
+      {conflict.reason && (
+        <MergeForm conflict={conflict} disabled={disabled} saving={saving === "merge"}
+          onSubmit={decision => onSave(conflict, decision)} />
+      )}
+      {(canInclude || canExclude) && (
+        <div className={styles.reviewActions}>
+          {canInclude && <button type="button" className="button button-primary" disabled={disabled}
+            onClick={() => onSave(conflict, { action: "include" })}>
+            {saving === "include" ? "Saving…" : "Include on this date"}
+          </button>}
+          {canExclude && <button type="button" className="button button-secondary" disabled={disabled}
+            onClick={() => onSave(conflict, { action: "exclude" })}>
+            {saving === "exclude" ? "Saving…" : "Leave off this date"}
+          </button>}
+        </div>
       )}
     </article>
   );
@@ -99,7 +192,10 @@ export function PickListWorkspace() {
 
   // Changing the date must not leave a previously generated list eligible to print.
   const report = result?.date === date ? result : null;
-  const unresolved = report?.conflicts.filter(conflict => !conflict.selectedDate || Boolean(conflict.reason)) ?? [];
+  const unresolved = report?.conflicts.filter(conflict => !isReviewed(conflict)) ?? [];
+  const merges = unresolved.filter(conflict => Boolean(conflict.reason));
+  const dateConflicts = unresolved.filter(conflict => !conflict.reason);
+  const reviewed = report?.conflicts.filter(isReviewed) ?? [];
   const printable = Boolean(report?.unitCount && unresolved.length === 0 && !error && (busy === null || busy === "print"));
 
   function start(task: Busy) {
@@ -129,18 +225,20 @@ export function PickListWorkspace() {
     }
   }
 
-  async function resolve(conflict: PickListConflict, selectedDate: string) {
-    if (!report || conflict.reason || !start({ saving: conflict.orderId })) return;
+  async function resolve(conflict: PickListConflict, decision: ReviewDecision) {
+    if (!report || !start({ saving: conflict.orderId, action: decision.action })) return;
     try {
       const response = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ date: report.date, orderId: conflict.orderId, selectedDate, fingerprint: conflict.fingerprint }),
+        body: JSON.stringify({ date: report.date, orderId: conflict.orderId, fingerprint: conflict.fingerprint, ...decision }),
       });
       setResult(await readReport(response, report.date));
-      setNotice(`Order ${conflict.orderNumber} confirmed for ${pickDateLabel(selectedDate)}.`);
+      setNotice(decision.action === "merge"
+        ? `Linked the original orders to ${decision.finalOrderNumber}. Check below for any remaining date conflicts.`
+        : `Order ${conflict.orderNumber} ${decision.action === "include" ? "included on" : "left off"} this date.`);
     } catch (error) {
-      setError(error instanceof Error ? error.message : "Could not confirm the date. Generate the latest pick list and try again.");
+      setError(error instanceof Error ? error.message : "Could not save the review. Generate the latest pick list and try again.");
     } finally {
       finish();
     }
@@ -156,6 +254,22 @@ export function PickListWorkspace() {
     } finally {
       finish();
     }
+  }
+
+  function renderReview(id: string, title: string, summary: string, conflicts: PickListConflict[]) {
+    if (!report || !conflicts.length) return null;
+    return (
+      <section className={styles.review} aria-labelledby={id} data-review-section={id}>
+        <h2 id={id}>{title}</h2>
+        <p>{summary}</p>
+        {conflicts.map(conflict => (
+          <ConflictCard key={JSON.stringify([conflict.orderId, conflict.fingerprint, conflict.selectedDate, conflict.excludedForDate])}
+            conflict={conflict} reportDate={report.date} disabled={busy !== null}
+            saving={busy && typeof busy === "object" && busy.saving === conflict.orderId ? busy.action : undefined}
+            onSave={resolve} />
+        ))}
+      </section>
+    );
   }
 
   return (
@@ -187,7 +301,7 @@ export function PickListWorkspace() {
                 disabled={!printable || busy !== null}>
                 {busy === "print" ? "Preparing photos…" : "Print pick list"}
               </button>
-              {unresolved.length > 0 && <p>Confirm the delivery or pickup dates below to enable printing.</p>}
+              {unresolved.length > 0 && <p>Finish the merge and date checks below before printing.</p>}
             </div>
           )}
         </div>
@@ -202,19 +316,12 @@ export function PickListWorkspace() {
               <div><dt>Items to pick</dt><dd>{prettyCount.format(report.unitCount)}</dd></div>
               <div><dt>Need review</dt><dd>{prettyCount.format(unresolved.length)}</dd></div>
             </dl>
-            {report.conflicts.length > 0 && (
-              <section className={styles.review} aria-labelledby="pick-list-review">
-                <h2 id="pick-list-review">{unresolved.length ? "Needs review" : "Reviewed dates"}</h2>
-                <p>{unresolved.length
-                  ? "These orders are held out of the pick quantities until their date is confirmed. Check the linked orders in Shopify before choosing a date."
-                  : "Date confirmations are saved in Reef Ops for this pick list. They do not change any Shopify orders."}</p>
-                {report.conflicts.map(conflict => (
-                  <ConflictCard key={JSON.stringify([conflict.orderId, conflict.fingerprint, conflict.selectedDate])}
-                    conflict={conflict} reportDate={report.date} disabled={busy !== null}
-                    saving={typeof busy === "object" && busy?.saving === conflict.orderId} onSave={resolve} />
-                ))}
-              </section>
-            )}
+            {renderReview("pick-list-merge-checks", "Merge checks",
+              "Check which Shopify order contains the combined items. Link the original orders to that final order to avoid counting them twice.", merges)}
+            {renderReview("pick-list-date-conflicts", "Date conflicts",
+              "Shopify shows more than one date for these orders. Decide whether each order belongs on this pick list.", dateConflicts)}
+            {renderReview("pick-list-reviewed", "Reviewed orders",
+              "Date decisions only affect the pick list. They do not change Shopify orders or move an order to another date.", reviewed)}
             {report.warnings.length > 0 && (
               <aside className={styles.warnings} aria-label="Pick list notes">
                 <h2>Notes</h2>
