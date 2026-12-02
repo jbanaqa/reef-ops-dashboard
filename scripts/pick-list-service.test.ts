@@ -23,14 +23,14 @@ test("pick-list saves ignore a proxy-rewritten URL without accepting cross-origi
   process.env.DATABASE_URL = "postgresql://test:test@127.0.0.1:1/test";
   try {
     const { POST } = await import("../app/api/pick-list/route");
-    const save = (site?: string, contentType = "application/json") => POST(new Request("http://internal-host:8080/api/pick-list", {
+    const save = (site?: string, contentType = "application/json", body = "{}") => POST(new Request("http://internal-host:8080/api/pick-list", {
       method: "POST",
       headers: {
         "content-type": contentType,
         origin: "https://reef-ops.example",
         ...(site ? { "sec-fetch-site": site } : {}),
       },
-      body: "{}",
+      body,
     }));
 
     process.env.DASHBOARD_AUTH_DISABLED = "true";
@@ -42,6 +42,11 @@ test("pick-list saves ignore a proxy-rewritten URL without accepting cross-origi
       assert.deepEqual(await rejected.json(), { error: "Open the pick list in Reef Ops to save this review." });
     }
     assert.equal((await save("same-origin", "text/plain")).status, 415);
+    const badDate = await save("same-origin", "application/json", JSON.stringify({
+      date: PICK_DATE, action: "include", selectedDate: "2026-12-99", orderId: "gid://shopify/Order/4103", fingerprint: "f".repeat(64),
+    }));
+    assert.equal(badDate.status, 400);
+    assert.deepEqual(await badDate.json(), { error: "Choose a valid delivery or pickup date." });
     process.env.DASHBOARD_AUTH_DISABLED = "false";
     const unauthorized = await save("same-origin");
     assert.equal(unauthorized.status, 403);
@@ -120,7 +125,9 @@ test("a date confirmation persists, never duplicates the originals, and stale or
     assert.equal((await generatePickList(PICK_DATE, source)).unitCount, 6);
 
     await assert.rejects(generatePickList(PICK_DATE, source, { orderId: canonicalId, selectedDate: OTHER_DATE, fingerprint }), PickListDateChangedError);
-    const otherDay = await generatePickList(PICK_DATE, source, { orderId: canonicalId, selectedDate: OTHER_DATE, fingerprint: sameDay.conflicts[0].fingerprint });
+    const otherDay = await generatePickList(PICK_DATE, source, {
+      action: "include", orderId: canonicalId, selectedDate: OTHER_DATE, fingerprint: sameDay.conflicts[0].fingerprint,
+    });
     assert.equal(otherDay.unitCount, 1);
     assert.equal(otherDay.conflicts[0].selectedDate, OTHER_DATE);
     const chosen = await generatePickList(OTHER_DATE, source);

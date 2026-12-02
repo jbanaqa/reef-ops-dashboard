@@ -56,7 +56,12 @@ export async function POST(request: Request) {
 
   const anchor = { orderId, fingerprint: fingerprint.toLowerCase() };
   let change: PickDateChange;
-  if (action === "include" || action === "exclude") change = { ...anchor, action };
+  if (action === "include") {
+    if (selectedDate !== undefined && (typeof selectedDate !== "string" || !isPickDate(selectedDate))) {
+      return problem("Choose a valid delivery or pickup date.", 400);
+    }
+    change = { ...anchor, action, selectedDate };
+  } else if (action === "exclude") change = { ...anchor, action };
   else if (action === undefined && typeof selectedDate === "string" && isPickDate(selectedDate)) {
     change = { ...anchor, selectedDate }; // Previously rendered confirmation forms stay valid.
   } else if (action === "merge") {
@@ -67,7 +72,7 @@ export async function POST(request: Request) {
       return problem("Enter the final order and between one and 20 original Shopify order numbers.", 400);
     }
     change = { ...anchor, action, finalOrderNumber, sourceOrderNumbers };
-  } else return problem("Choose Include, Leave off, or Confirm merge.", 400);
+  } else return problem("Confirm a date, leave the order off this date, or verify the merge.", 400);
 
   try {
     const result = await generatePickList(date, pickListSource(), change);

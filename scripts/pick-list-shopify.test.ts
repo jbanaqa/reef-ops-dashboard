@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { buildPickList } from "../lib/pick-list/model";
 import {
   createPickListShopify,
+  PICK_MERGE_CUSTOMER_HISTORY,
+  PICK_MERGE_SEED_IDENTITIES,
   PICK_MORE_ORDER_LINES,
   PICK_MORE_PHOTOS,
   PICK_ORDER_ACCESS,
@@ -90,6 +93,11 @@ test("date tags, off-date successors, exact ancestry, and nested line pages are 
         shippingLines: id === pickup.id ? page([{ title: "Local pickup", code: null }]) : page([{ title: "UPS Next Day Air", code: null }]),
       })) } };
     }
+    if (document === PICK_MERGE_SEED_IDENTITIES) {
+      // A note naming just one immediate source still needs merge evidence.
+      assert.deepEqual(variables.ids, [successor.id]);
+      return { data: { nodes: [null] } };
+    }
     assert.equal(document, PICK_MORE_ORDER_LINES);
     assert.equal(variables.id, original.id);
     assert.equal(variables.after, "line-next");
@@ -127,6 +135,7 @@ test("an untagged recent COMBINED original is checked, and manual lookup uses ex
   const original = order(41382, { tags: ["COMBINED"], createdAt: "2026-11-30T19:47:10Z" });
   const unrelated = order(41380, { tags: ["COMBINED"], createdAt: "2026-11-30T19:40:00Z" });
   const gateway = createPickListShopify({ shopDomain, now, graphql: async (document, variables) => {
+    if (document === PICK_MERGE_SEED_IDENTITIES) return { data: { nodes: [null] } };
     if (document === PICK_ORDER_SEARCH) {
       const search = String(variables.query);
       if (search.startsWith('name:')) {
@@ -148,6 +157,153 @@ test("an untagged recent COMBINED original is checked, and manual lookup uses ex
   await assert.rejects(gateway.lookupPickListOrderIds(['#41382" OR tag:"COMBINED']), /valid Shopify order numbers/);
   const loaded = await gateway.fetchPickListOrders(date);
   assert.deepEqual(loaded.map(({ name, tags }) => [name, tags]), [[merged.name, merged.tags], [original.name, original.tags]]);
+});
+
+test("structured merge notes pull the final and originals by ID despite different date tags", async () => {
+  const source = order(41323, {
+    createdAt: "2026-11-28T20:55:23Z", tags: ["December 8 2026", "COMBINED"],
+    note: "TrioM merged into: 41324\nPlease don't copy this note to the review",
+  });
+  const earlier = order(41156, {
+    createdAt: "2026-11-23T03:36:00Z", tags: ["December 4 2026", "COMBINED"],
+    note: "TrioM merged into: gid://shopify/Order/41324",
+  });
+  const final = order(41324, {
+    createdAt: "2026-11-28T20:55:40Z", tags: ["December 4 2026"],
+    app: { name: "TrioM: Order Merger" },
+    note: "TrioM merged from: [gid://shopify/Order/41323, 41156]\nA staff name is not merge evidence",
+  });
+  const headerReads: unknown[] = [];
+  const gateway = createPickListShopify({ shopDomain, now, graphql: async (document, variables) => {
+    if (document === PICK_ORDER_SEARCH) {
+      return { data: { orders: page(String(variables.query).startsWith('tag:"COMBINED"') ? [] : [source]) } };
+    }
+    if (document === PICK_ORDER_HEADERS) {
+      headerReads.push(variables.ids);
+      return { data: { nodes: (variables.ids as string[]).map((id) => [final, earlier].find((o) => o.id === id) ?? null) } };
+    }
+    assert.equal(document, PICK_ORDER_DETAILS);
+    return { data: { nodes: (variables.ids as string[]).map((id, i) => ({ id, lineItems: page([line(i + 1)]), shippingLines: page([]) })) } };
+  } });
+  const loaded = await gateway.fetchPickListOrders("2026-12-08");
+  assert.deepEqual(loaded.map(({ name }) => name), [source.name, final.name, earlier.name]);
+  assert.deepEqual(headerReads, [[final.id], [earlier.id]]);
+  assert.match(loaded[0].note ?? "", /TrioM merged into: 41324/);
+  assert.match(loaded[1].note ?? "", /TrioM merged from:/);
+  assert.doesNotMatch(JSON.stringify(loaded), /copy this|staff name/);
+  const report = buildPickList({ date: "2026-12-08", orders: loaded });
+  assert.deepEqual(report.conflicts.map(({ orderNumber, dates, reason }) => [orderNumber, dates, reason]), [
+    [final.name, ["2026-12-04", "2026-12-08"], null],
+  ]);
+});
+
+const historyDate = "2026-12-08";
+const historyCustomer = "gid://shopify/Customer/52413";
+const historyIdentity = {
+  customer: { id: historyCustomer },
+  shippingAddress: {
+    address1: "1 Aquarium Lane", address2: "Unit 2", city: "Los Angeles", provinceCode: "CA", zip: "90001", countryCodeV2: "US",
+  },
+};
+const rawSource = order(41323, {
+  createdAt: "2026-11-28T20:55:23Z", tags: ["December 8 2026", "COMBINED"], ...historyIdentity,
+});
+const rawEarlier = order(41156, {
+  createdAt: "2026-11-23T03:36:00Z", tags: ["December 4 2026", "COMBINED"], ...historyIdentity,
+  shippingAddress: { ...historyIdentity.shippingAddress, address1: " 1   aquarium lane  ", city: "los angeles", address2: " unit 2 " },
+});
+const rawFinal = order(41324, {
+  createdAt: "2026-11-28T20:55:40Z", tags: ["December 4 2026"],
+  app: { name: "TrioM: Order Merger" }, ...historyIdentity,
+});
+const unitsById: Record<string, number> = {
+  [rawSource.id]: 1,
+  [rawEarlier.id]: 3,
+  [rawFinal.id]: 4,
+};
+
+function historyDetails(ids: unknown) {
+  return { data: { nodes: (ids as string[]).map((id, index) => ({
+    id, lineItems: page([{ ...line(index + 1), currentQuantity: unitsById[id] ?? 1 }]), shippingLines: page([]),
+  })) } };
+}
+
+test("customer history discovers an off-date final and an original placed five days earlier without exposing identity", async () => {
+  const regular = order(41400, { ...historyIdentity, tags: ["December 5 2026"], customAttributes: [{ key: "Delivery Date", value: "2026-12-08" }] });
+  const unrelated = order(41401, {
+    ...historyIdentity, tags: ["December 5 2026", "COMBINED"],
+    shippingAddress: { ...historyIdentity.shippingAddress, address2: "Unit 3" },
+    customAttributes: [{ key: "Delivery Date", value: "2026-12-08" }],
+  });
+  let pages = 0;
+  const gateway = createPickListShopify({ shopDomain, now, graphql: async (document, variables) => {
+    if (document === PICK_ORDER_SEARCH) {
+      return { data: { orders: page(String(variables.query).startsWith('tag:"COMBINED"') ? [] : [rawSource]) } };
+    }
+    if (document === PICK_MERGE_SEED_IDENTITIES) {
+      assert.deepEqual(variables.ids, [rawSource.id]);
+      return { data: { nodes: [rawSource] } };
+    }
+    if (document === PICK_MERGE_CUSTOMER_HISTORY) {
+      pages++;
+      assert.match(String(variables.query), /^customer_id:52413 created_at:>="2026-11-07T20:55:23\.000Z" created_at:<"2026-11-30T00:00:00\.001Z"$/);
+      return { data: { orders: variables.after === null
+        ? page([rawEarlier, rawSource], "history-two")
+        : page([rawFinal, regular, unrelated]) } };
+    }
+    assert.equal(document, PICK_ORDER_DETAILS);
+    assert.ok(!(variables.ids as string[]).includes(regular.id));
+    return historyDetails(variables.ids);
+  } });
+  const loaded = await gateway.fetchPickListOrders(historyDate);
+  assert.equal(pages, 2);
+  assert.deepEqual(loaded.map(({ name }) => name).sort(), [rawEarlier.name, rawSource.name, rawFinal.name, unrelated.name].sort());
+  const source = loaded.find(({ id }) => id === rawSource.id);
+  const earlier = loaded.find(({ id }) => id === rawEarlier.id);
+  const final = loaded.find(({ id }) => id === rawFinal.id);
+  const different = loaded.find(({ id }) => id === unrelated.id);
+  assert.equal(final?.customerId, historyCustomer);
+  assert.equal(final?.mergeHistoryComplete, true);
+  assert.equal(final?.mergeHistoryOnly, true);
+  assert.equal(earlier?.mergeHistoryOnly, true);
+  assert.equal(earlier?.mergeHistoryComplete, false, "an older candidate's complete backward window was not covered");
+  assert.equal(source?.mergeHistoryOnly, false);
+  assert.equal(earlier?.shippingAddressKey, final?.shippingAddressKey);
+  assert.notEqual(different?.shippingAddressKey, final?.shippingAddressKey);
+  assert.doesNotMatch(JSON.stringify(loaded), /Aquarium Lane|Los Angeles|Unit 2/i);
+
+  const report = buildPickList({ date: historyDate, orders: loaded });
+  assert.deepEqual(report.conflicts.map(({ orderNumber, dates, reason, unitCount }) => [orderNumber, dates, reason, unitCount]), [
+    [rawFinal.name, ["2026-12-04", "2026-12-08"], null, 4],
+  ]);
+  assert.doesNotMatch(JSON.stringify(report), /52413|shippingAddressKey|customerId/);
+});
+
+test("truncated or denied customer history leaves the original date order in manual review", async () => {
+  for (const blocked of [false, true]) {
+    let historyReads = 0;
+    const gateway = createPickListShopify({ shopDomain, now, graphql: async (document, variables) => {
+      if (document === PICK_ORDER_SEARCH) {
+        return { data: { orders: page(String(variables.query).startsWith('tag:"COMBINED"') ? [] : [rawSource]) } };
+      }
+      if (document === PICK_MERGE_SEED_IDENTITIES) {
+        if (blocked) throw new Error("Access denied on protected customer data");
+        return { data: { nodes: [rawSource] } };
+      }
+      if (document === PICK_MERGE_CUSTOMER_HISTORY) {
+        const rows = [rawSource, rawEarlier, rawFinal];
+        return { data: { orders: page([rows[historyReads++]], `page-${historyReads}`) } };
+      }
+      assert.equal(document, PICK_ORDER_DETAILS);
+      assert.deepEqual(variables.ids, [rawSource.id]);
+      return historyDetails(variables.ids);
+    } });
+    const loaded = await gateway.fetchPickListOrders(historyDate);
+    assert.deepEqual(loaded.map(({ id }) => id), [rawSource.id]);
+    assert.equal(loaded[0].mergeHistoryComplete, undefined);
+    assert.equal(loaded[0].customerId, undefined);
+    assert.equal(historyReads, blocked ? 0 : 3);
+  }
 });
 
 test("incomplete order pages and inaccessible historical dates do not print partial results", async () => {

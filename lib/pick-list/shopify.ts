@@ -1,6 +1,15 @@
+import { createHmac, randomBytes } from "node:crypto";
 import { getShopifyShopDomain, shopifyGraphql } from "../shopify";
 import { ShopifyRequestNotExecutedError } from "../shopify-request-error";
 import {
+  hasExplicitMergeSourceNote,
+  hasExplicitMergeTargetNote,
+  isMergeOrder,
+  mergeExplicitSourceOrderIds,
+  mergeExplicitSourceOrderNumbers,
+  mergeExplicitTargetOrderIds,
+  mergeExplicitTargetOrderNumbers,
+  MERGE_HISTORY_MAX_LOOKBACK_DAYS,
   mergeSourceOrderNumbers,
   orderHasScheduledDateTag,
   scheduledDateTags,
@@ -11,6 +20,7 @@ import {
 
 const SHOP = "corals-anonymous.myshopify.com";
 const ORDER_ID = /^gid:\/\/shopify\/Order\/\d+$/;
+const CUSTOMER_ID = /^gid:\/\/shopify\/Customer\/([1-9]\d{0,23})$/;
 const PRODUCT_ID = /^gid:\/\/shopify\/Product\/\d+$/;
 const VARIANT_ID = /^gid:\/\/shopify\/ProductVariant\/\d+$/;
 const ORDER_NAME = /^#\d{4,12}$/;
@@ -22,6 +32,11 @@ const MAX_ORDERS = 1_500;
 const MERGE_SUGGESTION_WINDOW = 5 * 60 * 1_000;
 const MAX_SUGGESTIONS_PER_MERGE = 12;
 const MAX_SUGGESTION_ORDERS = 80;
+const DAY_MS = 86_400_000;
+const MAX_HISTORY_CUSTOMERS = 12;
+const MAX_HISTORY_PAGES = 12;
+const MAX_HISTORY_PAGES_PER_CUSTOMER = 3;
+const MAX_HISTORY_DETAIL_ORDERS = 60;
 const LINE_BATCH = 8;
 const LINE_PAGE = 25;
 const SHIP_PAGE = 8;
@@ -54,6 +69,35 @@ export const PICK_ORDER_HEADERS = `
     nodes(ids: $ids) { ... on Order { ...PickListOrderHeader } }
   }
   ${ORDER_HEADER}
+`;
+
+// Customer identity and shipping address are optional merge evidence. Keeping
+// these fields out of the main reads prevents access limits from breaking
+// the existing date/notes workflow. Never request names, phones or emails.
+const MERGE_IDENTITY_FIELDS = `
+  fragment PickListMergeIdentity on Order {
+    id
+    customer { id }
+    shippingAddress { address1 address2 city provinceCode zip countryCodeV2 }
+  }
+`;
+
+export const PICK_MERGE_SEED_IDENTITIES = `
+  query PickListMergeSeedIdentities($ids: [ID!]!) {
+    nodes(ids: $ids) { ... on Order { ...PickListMergeIdentity } }
+  }
+  ${MERGE_IDENTITY_FIELDS}
+`;
+
+export const PICK_MERGE_CUSTOMER_HISTORY = `
+  query PickListMergeCustomerHistory($query: String!, $first: Int!, $after: String) {
+    orders(first: $first, after: $after, query: $query, sortKey: CREATED_AT) {
+      pageInfo { hasNextPage endCursor }
+      nodes { ...PickListOrderHeader ...PickListMergeIdentity }
+    }
+  }
+  ${ORDER_HEADER}
+  ${MERGE_IDENTITY_FIELDS}
 `;
 
 const ORDER_LINES = `
@@ -166,6 +210,7 @@ type Query = (query: string, variables: Record<string, unknown>) => Promise<unkn
 type Dependencies = { graphql?: Query; shopDomain?: () => string; now?: () => number };
 type Photo = NonNullable<PickPhotos["products"][string]>;
 type Budget = { left: number; action: string };
+type MergeIdentity = { customerId: string | null; shippingAddressKey: string | null };
 
 function malformed(): never {
   throw new Error("Shopify returned an incomplete pick-list response. Try generating it again.");
@@ -213,6 +258,69 @@ function isoTimestamp(value: unknown): string {
   return Number.isFinite(time) ? new Date(time).toISOString() : malformed();
 }
 
+function hasCombinedTag(order: PickOrder) {
+  return order.tags.some((tag) => tag.trim().toLowerCase() === "combined");
+}
+
+function mergeNoteReferences(order: PickOrder) {
+  return {
+    sourceIds: mergeExplicitSourceOrderIds(order),
+    sourceNames: [...new Set([...mergeExplicitSourceOrderNumbers(order), ...mergeSourceOrderNumbers(order)])],
+    targetIds: mergeExplicitTargetOrderIds(order),
+    targetNames: mergeExplicitTargetOrderNumbers(order),
+  };
+}
+
+function structuredMergeNoteLines(note: string | null) {
+  const lines = (note ?? "").split(/\r\n?|\n/).flatMap((line) => {
+    const marker = /^[ \t]*(TrioM merged (?:from|into)):[ \t]*(.*)$/i.exec(line);
+    if (!marker) return [];
+    const value = marker[2].trim();
+    // Preserve the marker on malformed input so the model won't fall back
+    // to guessing; remove anything other than order references/separators.
+    const separators = value.replace(/gid:\/\/shopify\/Order\/\d+/gi, "0");
+    const valid = value.length <= 2_000 && /^[#0-9,;_|[\]()" \t]*$/.test(separators);
+    return [valid ? `${marker[1]}: ${value}`.trimEnd() : `${marker[1]}:`];
+  });
+  return lines.length <= 40 ? lines : ["TrioM merged from:", "TrioM merged into:"];
+}
+
+function normalizedAddressPart(value: unknown) {
+  return typeof value === "string" ? value.normalize("NFKC").trim().replace(/\s+/g, " ").toUpperCase() : "";
+}
+
+function mergeIdentity(row: JsonRecord, salt: Buffer): MergeIdentity {
+  const customer = row.customer && typeof row.customer === "object" && !Array.isArray(row.customer)
+    ? (row.customer as JsonRecord).id : null;
+  const customerId = typeof customer === "string" && CUSTOMER_ID.test(customer) ? customer : null;
+  const rawAddress = row.shippingAddress;
+  if (!customerId || !rawAddress || typeof rawAddress !== "object" || Array.isArray(rawAddress)) {
+    return { customerId, shippingAddressKey: null };
+  }
+  const address = rawAddress as JsonRecord;
+  const street = normalizedAddressPart(address.address1);
+  const unit = normalizedAddressPart(address.address2);
+  const city = normalizedAddressPart(address.city);
+  const region = normalizedAddressPart(address.provinceCode);
+  const zip = normalizedAddressPart(address.zip).replace(/[ -]/g, "");
+  const country = normalizedAddressPart(address.countryCodeV2);
+  if (!street || !city || !zip || !/^[A-Z]{2}$/.test(country) ||
+    ((country === "US" || country === "CA") && !region)) {
+    return { customerId, shippingAddressKey: null };
+  }
+  // Request-local comparison only; never store or return an address or this hash
+  // in the staff report. Preserve street/unit punctuation to avoid false matches.
+  const shippingAddressKey = createHmac("sha256", salt)
+    .update(JSON.stringify([street, unit, city, region, zip, country])).digest("hex");
+  return { customerId, shippingAddressKey };
+}
+
+function mergeHeaderSignature(order: PickOrder) {
+  return JSON.stringify([order.name, order.createdAt, order.cancelledAt, order.appName,
+    [...order.tags].sort(), order.note,
+    order.attributes.map(({ key, value }) => JSON.stringify([key, value])).sort()]);
+}
+
 function orderHeader(row: JsonRecord): PickOrder {
   const id = asString(row.id);
   if (!ORDER_ID.test(id)) return malformed();
@@ -242,8 +350,11 @@ function orderHeader(row: JsonRecord): PickOrder {
     deliveryMethods: [],
     items: [],
   };
-  // Preserve only confirmed TrioM source references. Raw notes can contain PII.
-  order.note = mergeSourceOrderNumbers(order).map((name) => `${name}:`).join("\n") || null;
+  // Preserve only merge-note markers/references. Raw notes can contain PII.
+  order.note = [
+    ...structuredMergeNoteLines(order.note),
+    ...mergeSourceOrderNumbers(order).map((name) => `${name}:`),
+  ].join("\n") || null;
   return order;
 }
 
@@ -376,14 +487,149 @@ export function createPickListShopify(dependencies: Dependencies = {}) {
     };
   }
 
+  async function orderDetails(orders: PickOrder[]) {
+    const result: PickOrder[] = [];
+    for (const batch of batches(orders, LINE_BATCH)) {
+      const details = await byId(PICK_ORDER_DETAILS, batch.map((order) => order.id), { lineFirst: LINE_PAGE, shippingFirst: SHIP_PAGE });
+      for (const [index, order] of batch.entries()) {
+        const detail = details[index];
+        if (!detail) return malformed();
+        result.push(await readAllDetails(order, detail));
+      }
+    }
+    return result;
+  }
+
+  async function readMergeHistory(
+    result: Map<string, PickOrder>, relevant: ReadonlyMap<string, PickOrder>, canReadAllOrders: boolean,
+  ) {
+    const byName = new Map([...relevant.values()].map((order) => [order.name, order]));
+    const verifiedSources = new Set<string>();
+    const verifiedFinals = new Set<string>();
+    for (const final of relevant.values()) {
+      if (!isMergeOrder(final) || final.cancelledAt) continue;
+      const { sourceIds, sourceNames } = mergeNoteReferences(final);
+      const references = [...sourceIds.map((id) => relevant.get(id)), ...sourceNames.map((name) => byName.get(name))];
+      if (references.some((order) => !order || order.id === final.id || order.createdAt > final.createdAt)) continue;
+      const linked = new Set(references.flatMap((order) => order ? [order.id] : []));
+      if (linked.size < 2) continue;
+      verifiedFinals.add(final.id);
+      for (const id of linked) verifiedSources.add(id);
+    }
+    const seeds = [...relevant.values()].filter((order) =>
+      !order.cancelledAt && (isMergeOrder(order)
+        ? !verifiedFinals.has(order.id) && !hasExplicitMergeSourceNote(order)
+        : hasCombinedTag(order) && !verifiedSources.has(order.id) && !hasExplicitMergeTargetNote(order)),
+    ).slice(0, MAX_HISTORY_DETAIL_ORDERS);
+    if (!seeds.length) return;
+
+    const salt = randomBytes(32);
+    const anchors = new Map<string, { order: PickOrder; addressKey: string }[]>();
+    try {
+      for (const batch of batches(seeds, 30)) {
+        const nodes = await byId(PICK_MERGE_SEED_IDENTITIES, batch.map(({ id }) => id));
+        for (const [index, row] of nodes.entries()) {
+          if (!row) continue;
+          const { customerId, shippingAddressKey } = mergeIdentity(row, salt);
+          if (!customerId || !shippingAddressKey) continue;
+          if (!anchors.has(customerId)) {
+            if (anchors.size === MAX_HISTORY_CUSTOMERS) continue;
+            anchors.set(customerId, []);
+          }
+          anchors.get(customerId)!.push({ order: batch[index], addressKey: shippingAddressKey });
+        }
+      }
+    } catch {
+      // An older Shop app may not be allowed to read protected customer fields.
+      console.warn("[pick-list] Customer identity could not be verified for merge fallback.");
+      return;
+    }
+
+    const windowMs = MERGE_HISTORY_MAX_LOOKBACK_DAYS * DAY_MS;
+    const asOf = now();
+    let pagesLeft = MAX_HISTORY_PAGES;
+    let detailsLeft = MAX_HISTORY_DETAIL_ORDERS;
+    for (const [customerId, members] of anchors) {
+      if (!pagesLeft || !detailsLeft) break;
+      const id = CUSTOMER_ID.exec(customerId)?.[1];
+      if (!id) continue;
+      const memberTimes = members.map(({ order }) => Date.parse(order.createdAt));
+      const earliest = Math.min(...memberTimes) - windowMs;
+      const latest = Math.min(asOf + 1, Math.max(...memberTimes) + windowMs + 1);
+      // An access-truncated window isn't proof of a unique merge.
+      if ((!canReadAllOrders && earliest < asOf - 60 * DAY_MS) || latest <= Math.max(...memberTimes)) continue;
+      const start = new Date(earliest).toISOString();
+      const end = new Date(latest).toISOString();
+      const search = `customer_id:${id} created_at:>=${searchValue(start)} created_at:<${searchValue(end)}`;
+      const history = new Map<string, PickOrder>();
+      const visited = new Set<string>();
+      let after: string | null = null;
+      let complete = false;
+      try {
+        for (let pageNum = 0; pageNum < MAX_HISTORY_PAGES_PER_CUSTOMER && pagesLeft > 0; pageNum++) {
+          pagesLeft--;
+          const page = readPage((await query(PICK_MERGE_CUSTOMER_HISTORY, { query: search, first: ORDER_PAGE, after })).orders, after, ORDER_PAGE);
+          for (const row of page.nodes) {
+            const order = orderHeader(row);
+            const identity = mergeIdentity(row, salt);
+            // Don't trust a partial, duplicated, out-of-range or loosely filtered search.
+            if (identity.customerId !== customerId || order.createdAt < start || order.createdAt >= end || history.has(order.id)) return malformed();
+            history.set(order.id, { ...order, ...identity });
+          }
+          after = page.next;
+          if (after === null) { complete = true; break; }
+          if (visited.has(after)) break;
+          visited.add(after);
+        }
+        if (!complete || members.some(({ order, addressKey }) => {
+          const found = history.get(order.id);
+          return !found || mergeHeaderSignature(found) !== mergeHeaderSignature(order) || found.shippingAddressKey !== addressKey;
+        })) continue;
+
+        const candidates = [...history.values()].filter((order) =>
+          result.has(order.id) || isMergeOrder(order) || hasCombinedTag(order) || hasExplicitMergeTargetNote(order),
+        );
+        if (candidates.some((order) => {
+          const before = result.get(order.id);
+          // Do not auto-adjudicate a history with competing orders whose shipping
+          // destination is unavailable, or one that changed while being loaded.
+          return ((!order.shippingAddressKey && (hasCombinedTag(order) || isMergeOrder(order))) ||
+            (before && mergeHeaderSignature(before) !== mergeHeaderSignature(order)));
+        })) continue;
+        const missing = candidates.filter((order) => !result.has(order.id));
+        if (missing.length > detailsLeft || result.size + missing.length > MAX_ORDERS) continue;
+        detailsLeft -= missing.length;
+        const loaded = new Map((await orderDetails(missing)).map((order) => [order.id, order]));
+        // Commit the whole history only once all pages/details were verified.
+        for (const order of candidates) {
+          const before = result.get(order.id);
+          const detail = before ?? loaded.get(order.id);
+          if (!detail) continue;
+          result.set(order.id, {
+            ...detail,
+            customerId: order.customerId,
+            shippingAddressKey: order.shippingAddressKey,
+            mergeHistoryComplete: Date.parse(order.createdAt) - windowMs >= earliest,
+            mergeHistoryOnly: !relevant.has(order.id),
+          });
+        }
+      } catch {
+        console.warn("[pick-list] Customer merge history could not be read completely.");
+        // The date/exact-reference report is still valid and remains reviewable.
+      }
+    }
+  }
+
   async function fetchPickListOrders(date: string, extraOrderIds: string[] = []): Promise<PickOrder[]> {
     const tags = scheduledDateTags(date);
     if (!tags.length) throw new Error("Choose a valid delivery date.");
     if (extraOrderIds.length > MAX_ORDERS || !extraOrderIds.every((id) => ORDER_ID.test(id))) throw new Error("A saved pick-list order reference is invalid.");
-    if (Date.parse(`${date}T23:59:59Z`) < now() - 60 * 86_400_000) {
+    let canReadAllOrders = false;
+    if (Date.parse(`${date}T23:59:59Z`) < now() - 60 * DAY_MS) {
       const installation = asRecord((await query(PICK_ORDER_ACCESS, {})).currentAppInstallation);
       const scopes = asList(installation.accessScopes).map((scope) => asString(asRecord(scope).handle));
       if (!scopes.includes("read_all_orders")) throw new Error("Shopify limits this connection to orders from the last 60 days. This delivery date needs access to older orders.");
+      canReadAllOrders = true;
     }
     const dateOrders = await searchOrders(tags.map((tag) => `tag:${searchValue(tag)}`).join(" OR "), {
       left: MAX_DATE_PAGES, action: "reading the selected delivery date",
@@ -412,6 +658,7 @@ export function createPickListShopify(dependencies: Dependencies = {}) {
     const candidateMerges = new Map<string, PickOrder>();
     const candidateOriginals = new Map<string, PickOrder>();
     const lookedUpNames = new Set<string>();
+    const lookedUpIds = new Set<string>();
     const combinedBudget = { left: MAX_COMBINED_PAGES, action: "checking for merged orders" };
     const ancestryBudget = { left: MAX_COMBINED_PAGES, action: "reading source orders for merged shipments" };
     let scannedFrom: string | null = null;
@@ -419,9 +666,19 @@ export function createPickListShopify(dependencies: Dependencies = {}) {
 
     for (let pass = 0; pass < MAX_LINK_PASSES; pass++) {
       let changed = false;
-      const sourceNames = [...new Set([...relevant.values()].flatMap(mergeSourceOrderNumbers))].filter((name) =>
+      const references = [...relevant.values()].map(mergeNoteReferences);
+      const linkedIds = [...new Set(references.flatMap(({ sourceIds, targetIds }) => [...sourceIds, ...targetIds]))]
+        .filter((id) => ORDER_ID.test(id) && !relevant.has(id) && !lookedUpIds.has(id));
+      for (const batch of batches(linkedIds, 30)) {
+        if (ancestryBudget.left-- < 1) throw new Error("Shopify returned too many linked merge orders. No partial pick list was generated.");
+        batch.forEach((id) => lookedUpIds.add(id));
+        for (const node of await byId(PICK_ORDER_HEADERS, batch)) {
+          if (node) changed = add(orderHeader(node)) || changed;
+        }
+      }
+      const linkedNames = [...new Set(references.flatMap(({ sourceNames, targetNames }) => [...sourceNames, ...targetNames]))].filter((name) =>
         ORDER_NAME.test(name) && !names.has(name) && !lookedUpNames.has(name));
-      for (const batch of batches(sourceNames, 20)) {
+      for (const batch of batches(linkedNames, 20)) {
         const expected = new Set(batch);
         batch.forEach((name) => lookedUpNames.add(name));
         const sources = await searchOrders(batch.map((name) => `name:${searchValue(name)}`).join(" OR "), ancestryBudget);
@@ -437,15 +694,17 @@ export function createPickListShopify(dependencies: Dependencies = {}) {
         const combined = await searchOrders(range, combinedBudget);
         for (const order of combined) {
           if (order.createdAt < earliest || (scannedFrom !== null && order.createdAt >= scannedFrom)) continue;
-          if (!order.tags.some((tag) => tag.trim().toLowerCase() === "combined")) continue;
-          if (mergeSourceOrderNumbers(order).length) candidateMerges.set(order.id, order);
-          else if (!order.cancelledAt && !order.appName?.trim().toLowerCase().startsWith("triom")) candidateOriginals.set(order.id, order);
+          if (!hasCombinedTag(order)) continue;
+          const { sourceIds, sourceNames } = mergeNoteReferences(order);
+          if (sourceNames.length || sourceIds.length) candidateMerges.set(order.id, order);
+          else if (!order.cancelledAt && !isMergeOrder(order)) candidateOriginals.set(order.id, order);
         }
         scannedFrom = earliest;
       }
 
       for (const merge of candidateMerges.values()) {
-        if (mergeSourceOrderNumbers(merge).some((source) => names.has(source))) changed = add(merge) || changed;
+        const { sourceIds, sourceNames } = mergeNoteReferences(merge);
+        if (sourceIds.some((source) => relevant.has(source)) || sourceNames.some((source) => names.has(source))) changed = add(merge) || changed;
       }
       if (!changed) { complete = true; break; }
     }
@@ -456,7 +715,7 @@ export function createPickListShopify(dependencies: Dependencies = {}) {
     const suggestions = new Map<string, PickOrder>();
     const optionalOriginals = [...candidateOriginals.values()].filter((order) => !relevant.has(order.id));
     for (const merge of relevant.values()) {
-      if (!merge.appName?.trim().toLowerCase().startsWith("triom") || merge.cancelledAt) continue;
+      if (!isMergeOrder(merge) || merge.cancelledAt) continue;
       const prior = optionalOriginals.filter((original) => {
         const elapsed = Date.parse(merge.createdAt) - Date.parse(original.createdAt);
         return elapsed >= 0 && elapsed <= MERGE_SUGGESTION_WINDOW;
@@ -467,16 +726,9 @@ export function createPickListShopify(dependencies: Dependencies = {}) {
       }
     }
 
-    const result: PickOrder[] = [];
-    for (const batch of batches([...relevant.values(), ...suggestions.values()], LINE_BATCH)) {
-      const details = await byId(PICK_ORDER_DETAILS, batch.map((order) => order.id), { lineFirst: LINE_PAGE, shippingFirst: SHIP_PAGE });
-      for (const [index, order] of batch.entries()) {
-        const detail = details[index];
-        if (!detail) return malformed();
-        result.push(await readAllDetails(order, detail));
-      }
-    }
-    return result;
+    const result = new Map((await orderDetails([...relevant.values(), ...suggestions.values()])).map((order) => [order.id, order]));
+    await readMergeHistory(result, relevant, canReadAllOrders);
+    return [...result.values()];
   }
 
   async function fetchPickListPhotos({ productIds, variantIds }: { productIds: string[]; variantIds: string[] }): Promise<PickPhotos> {

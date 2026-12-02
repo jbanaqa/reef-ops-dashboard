@@ -25,6 +25,11 @@ export type PickOrder = {
   attributes: { key: string; value: string | null }[];
   deliveryMethods: string[];
   items: PickSourceItem[];
+  // Server-only evidence. These fields must not be returned in a pick-list result.
+  customerId?: string | null;
+  shippingAddressKey?: string | null;
+  mergeHistoryComplete?: boolean;
+  mergeHistoryOnly?: boolean;
 };
 
 export type PickPhoto = { id: string | null; url: string };
@@ -176,7 +181,62 @@ function dateEvidence(orders: readonly PickOrder[]): PickDateEvidence[] {
 }
 
 const MERGE_APPS = new Set(["triom: order merger", "triom: combine, merge orders", "triom: merge & edit orders", "triom"]);
-const isMergeOrder = (order: PickOrder) => MERGE_APPS.has((order.appName ?? "").trim().toLowerCase());
+export const isMergeOrder = (order: PickOrder) => MERGE_APPS.has((order.appName ?? "").trim().toLowerCase());
+export const MERGE_HISTORY_MAX_LOOKBACK_DAYS = 21;
+
+type ExplicitDirection = "from" | "into";
+type ExplicitMergeReference = { refs: string[]; groups: string[][]; present: boolean; malformed: boolean };
+const orderRefPattern = /^(?:(#[1-9]\d{3,11})|(?:gid:\/\/shopify\/Order\/)?([1-9]\d{3,23}))$/;
+
+/** Exact dedicated note lines only, never customer prose or incidental references. */
+function explicitMergeRefs(order: PickOrder, direction: ExplicitDirection): ExplicitMergeReference {
+  if (direction === "from" ? !isMergeOrder(order) : !isMergeOrder(order) && !markedCombined(order)) {
+    return { refs: [], groups: [], present: false, malformed: false };
+  }
+  const prefix = direction === "from" ? /^[ \t]*TrioM merged from:[ \t]*/i : /^[ \t]*TrioM merged into:[ \t]*/i;
+  const groups = new Map<string, string[]>();
+  const refs = new Set<string>();
+  let malformed = false;
+  let present = false;
+  for (const line of (order.note ?? "").split(/\r?\n/)) {
+    if (!prefix.test(line)) continue;
+    present = true;
+    let tail = line.replace(prefix, "").trim();
+    if (tail.startsWith("[") && tail.endsWith("]")) tail = tail.slice(1, -1).trim();
+    const parts = tail.split(/\s*[,_]\s*|\s+/);
+    if (parts.length > (direction === "from" ? 20 : 1) || !tail) {
+      malformed = true;
+      continue;
+    }
+    const row = parts.map((part) => {
+      const match = orderRefPattern.exec(part.replace(/^"([^"]+)"$/, "$1"));
+      return match?.[1] ?? (match?.[2] ? `gid://shopify/Order/${match[2]}` : null);
+    });
+    if (row.some((value) => !value) || new Set(row).size !== row.length) {
+      malformed = true;
+      continue;
+    }
+    const valid = row.filter((value): value is string => value !== null);
+    groups.set(JSON.stringify([...valid].sort()), valid);
+    valid.forEach((ref) => refs.add(ref));
+  }
+  return { refs: [...refs], groups: [...groups.values()], present, malformed };
+}
+
+export const hasExplicitMergeSourceNote = (order: PickOrder) => explicitMergeRefs(order, "from").present;
+export const hasExplicitMergeTargetNote = (order: PickOrder) => explicitMergeRefs(order, "into").present;
+export const mergeExplicitSourceOrderIds = (order: PickOrder) => explicitMergeRefs(order, "from").refs.filter(ref => !ref.startsWith("#"));
+export const mergeExplicitTargetOrderIds = (order: PickOrder) => explicitMergeRefs(order, "into").refs.filter(ref => !ref.startsWith("#"));
+export const mergeExplicitSourceOrderNumbers = (order: PickOrder) => explicitMergeRefs(order, "from").refs.filter(ref => ref.startsWith("#"));
+export const mergeExplicitTargetOrderNumbers = (order: PickOrder) => explicitMergeRefs(order, "into").refs.filter(ref => ref.startsWith("#"));
+
+function explicitMergeSignature(order: PickOrder) {
+  const from = explicitMergeRefs(order, "from");
+  const into = explicitMergeRefs(order, "into");
+  if (!from.present && !into.present) return undefined;
+  return [from.present, from.malformed, from.groups.map((group) => [...group].sort().join(",")).sort(),
+    into.present, into.malformed, into.refs.sort()];
+}
 
 /** TrioM copies note headers from earlier merges. Body mentions aren't links. */
 export function mergeSourceOrderNumbers(order: PickOrder): string[] {
@@ -220,6 +280,8 @@ function snapshotSignature(order: PickOrder) {
     id: order.id, name: order.name, createdAt: order.createdAt, cancelledAt: order.cancelledAt,
     appName: order.appName, tags: [...order.tags].sort(), dateCandidates: orderDateCandidates(order),
     sources: mergeSourceOrderNumbers(order).sort(), deliveryMethods: [...order.deliveryMethods].sort(),
+    explicit: explicitMergeSignature(order),
+    customerId: order.customerId || undefined, shippingAddressKey: order.shippingAddressKey || undefined,
     items: [...order.items].sort((a, b) => a.id.localeCompare(b.id)).map((item) => [
       item.id, item.productId, item.variantId, item.title, item.variantTitle, item.sku,
       item.productType, item.currentQuantity, item.isGiftCard,
@@ -241,6 +303,7 @@ function dateChoiceFingerprint(order: PickOrder) {
   return {
     id: order.id, name: order.name, createdAt: order.createdAt, cancelled: !!order.cancelledAt,
     merge: isMergeOrder(order), combined: markedCombined(order), sources: mergeSourceOrderNumbers(order).sort(),
+    explicit: explicitMergeSignature(order),
     tagDates: orderTagDates(order), dates: orderDateCandidates(order),
     quantities: [...quantities].sort(([a], [b]) => a.localeCompare(b)),
   };
@@ -251,6 +314,7 @@ type MergeNode = {
   snapshots: Map<string, PickOrder>;
   children: Set<MergeNode>;
   parents: Set<MergeNode>;
+  exactSources: Set<MergeNode> | null;
   reasons: Set<string>;
 };
 
@@ -272,7 +336,7 @@ function makeMergeNodes(orders: readonly PickOrder[]) {
       }
     } else {
       byId.set(order.id, {
-        order, snapshots: new Map([[signature, order]]), children: new Set(), parents: new Set(), reasons: new Set(),
+        order, snapshots: new Map([[signature, order]]), children: new Set(), parents: new Set(), exactSources: null, reasons: new Set(),
       });
     }
     const name = order.name.trim();
@@ -281,21 +345,91 @@ function makeMergeNodes(orders: readonly PickOrder[]) {
     byName.set(name, sameName);
   }
 
+  const matchesRef = (ref: string) => ref.startsWith("#") ? [...(byName.get(ref) ?? [])] :
+    byId.has(ref) ? [byId.get(ref)!] : [];
   for (const node of byId.values()) {
     for (const snapshot of node.snapshots.values()) {
       if (!isMergeOrder(snapshot)) continue;
-      const names = mergeSourceOrderNumbers(snapshot);
-      for (const name of names) {
-        const matches = byName.get(name);
-        if (matches?.size !== 1) node.reasons.add("One or more original order numbers could not be verified.");
+      const legacy = mergeSourceOrderNumbers(snapshot);
+      const explicit = explicitMergeRefs(snapshot, "from");
+      // A re-merge may copy the custom note from one of its older originals.
+      // Ignore a copied set only when that original is separately named and
+      // its full, resolved note set matches exactly.
+      const possibleOriginals = [...new Set([...explicit.refs, ...legacy].flatMap(matchesRef))]
+        .filter((original) => original !== node && isMergeOrder(original.order) &&
+          original.snapshots.size === 1 && Date.parse(original.order.createdAt) < Date.parse(snapshot.createdAt));
+      function resolvedGroup(refs: string[]) {
+        const nodes = refs.map(matchesRef);
+        return nodes.every((matches) => matches.length === 1) && new Set(nodes.map(([match]) => match)).size === refs.length
+          ? new Set(nodes.map(([match]) => match)) : null;
+      }
+      const ownGroupsByIdentity = new Map<string, string[]>();
+      for (const group of explicit.groups) {
+        const members = resolvedGroup(group);
+        const copied = members && possibleOriginals.some((original) => {
+          if (members.has(original)) return false;
+          const old = explicitMergeRefs(original.order, "from");
+          if (old.malformed || old.groups.length !== 1) return false;
+          const oldMembers = resolvedGroup(old.groups[0]);
+          return oldMembers?.size === members.size && [...members].every((member) => oldMembers.has(member));
+        });
+        if (!copied) {
+          const key = JSON.stringify((members ? [...members].map(({ order }) => order.id) : group).sort());
+          ownGroupsByIdentity.set(key, group);
+        }
+      }
+      const ownGroups = [...ownGroupsByIdentity.values()];
+      const usesExplicit = explicit.present && (explicit.malformed || ownGroups.length > 0);
+      if (explicit.malformed || ownGroups.length > 1) node.reasons.add("The TrioM source note is incomplete or has conflicting order IDs.");
+      if (usesExplicit && ownGroups.length === 1 && !explicit.malformed) {
+        const resolved = resolvedGroup(ownGroups[0]);
+        if (resolved && node.snapshots.size === 1) node.exactSources = resolved;
+        else node.reasons.add("One or more original order IDs in the TrioM note could not be verified.");
+      }
+      const refs = usesExplicit ? [...new Set(ownGroups.flat())] : legacy;
+      for (const ref of refs) {
+        const matches = matchesRef(ref);
+        if (matches.length !== 1) node.reasons.add("One or more original order numbers could not be verified.");
         // Attach every plausible source, even if it only appeared on another copy.
         // It can't be safely counted on its own while the merge is unresolved.
-        for (const child of matches ?? []) {
+        for (const child of matches) {
           attachMerge(node, child);
-          if (Date.parse(child.order.createdAt) > Date.parse(snapshot.createdAt)) {
+          if (usesExplicit && child === node) {
+            node.reasons.add("The TrioM source note names the final order itself.");
+          } else if (Date.parse(child.order.createdAt) > Date.parse(snapshot.createdAt)) {
             node.reasons.add("A referenced source order is newer than the merge.");
           }
         }
+      }
+    }
+  }
+  for (const source of byId.values()) {
+    for (const snapshot of source.snapshots.values()) {
+      const into = explicitMergeRefs(snapshot, "into");
+      if (!into.present) continue;
+      const refs = into.refs.filter((ref) => {
+        const matches = matchesRef(ref);
+        // A final may carry a copy of its original's exact note pointing to
+        // the final itself or the earlier merge. It is not a successor link.
+        return !(isMergeOrder(snapshot) && matches.length === 1 &&
+          ((matches[0] === source && source.children.size > 0) || source.children.has(matches[0])));
+      });
+      const targets = refs.map(matchesRef);
+      const resolvedTargets = new Set(targets.flat());
+      if (into.malformed || resolvedTargets.size > 1) source.reasons.add("The TrioM successor note is incomplete or has conflicting order IDs.");
+      for (const matches of targets) {
+        if (matches.length !== 1 || !isMergeOrder(matches[0].order) ||
+          !(Date.parse(matches[0].order.createdAt) > Date.parse(snapshot.createdAt) ||
+            (Date.parse(matches[0].order.createdAt) === Date.parse(snapshot.createdAt) && matches[0].exactSources?.has(source)))) {
+          source.reasons.add("The final order named in the TrioM note could not be verified.");
+          continue;
+        }
+        const [target] = matches;
+        if ((target.exactSources && !target.exactSources.has(source)) ||
+          [...source.parents].some((parent) => parent !== target && parent.exactSources?.has(source))) {
+          source.reasons.add("The TrioM notes disagree about which final order contains this original.");
+        }
+        attachMerge(target, source);
       }
     }
   }
@@ -339,6 +473,9 @@ function readManualMerge(nodes: ReadonlyMap<string, MergeNode>, finalId: string,
   for (const id of sourceIds) {
     const source = nodes.get(id);
     if (!source || source.reasons.size) throw new Error("One or more original orders could not be verified.");
+    if (final.exactSources && !final.exactSources.has(source)) {
+      throw new Error("The selected original is not listed in the exact TrioM source note.");
+    }
     if (byId.has(id)) continue;
     if (!markedCombined(source.order) || !(Date.parse(source.order.createdAt) < Date.parse(final.order.createdAt))) {
       throw new Error("Choose original orders marked COMBINED that predate the final order.");
@@ -365,6 +502,141 @@ function variantEvidence(order: PickOrder) {
     if (variant && shopifyVariantId.test(variant)) counts.set(variant, (counts.get(variant) ?? 0) + amount);
   }
   return { counts, total };
+}
+
+type ExactVariantEvidence = ReturnType<typeof variantEvidence>;
+const shopifyCustomerId = /^gid:\/\/shopify\/Customer\/[1-9]\d*$/;
+const MAX_HISTORY_MERGE_CANDIDATES = 16;
+const MAX_HISTORY_STATES_PER_FINAL = 8_192;
+const MAX_HISTORY_STATES_PER_REPORT = 32_768;
+const HISTORY_LOOKBACK_MS = MERGE_HISTORY_MAX_LOOKBACK_DAYS * 86_400_000;
+
+function exactVariantEvidence(order: PickOrder): ExactVariantEvidence | null {
+  const seen = new Set<string>();
+  for (const item of order.items) {
+    if (!pickableUnits(item)) continue;
+    if (seen.has(item.id) || !item.variantId || !shopifyVariantId.test(item.variantId)) return null;
+    seen.add(item.id);
+  }
+  const evidence = variantEvidence(order);
+  return evidence.total > 0 && Number.isSafeInteger(evidence.total) ? evidence : null;
+}
+
+function fitsVariantCounts(candidate: ExactVariantEvidence, remaining: ReadonlyMap<string, number>) {
+  return [...candidate.counts].every(([id, quantity]) => (remaining.get(id) ?? 0) >= quantity);
+}
+
+type HistoricalCandidate = { node: MergeNode; evidence: ExactVariantEvidence };
+
+function findUniqueHistoricalSources(
+  final: ExactVariantEvidence, fixed: HistoricalCandidate[], optional: HistoricalCandidate[], budget: { left: number },
+) {
+  if (fixed.length + optional.length > MAX_HISTORY_MERGE_CANDIDATES) return null;
+  const remaining = new Map(final.counts);
+  let quantityLeft = final.total;
+  function change(candidate: ExactVariantEvidence, sign: -1 | 1) {
+    for (const [id, quantity] of candidate.counts) remaining.set(id, remaining.get(id)! + sign * quantity);
+    quantityLeft += sign * candidate.total;
+  }
+  for (const { evidence } of fixed) {
+    if (!fitsVariantCounts(evidence, remaining)) return null;
+    change(evidence, -1);
+  }
+  let visited = 0;
+  let exhausted = false;
+  const matches: MergeNode[][] = [];
+  const chosen = fixed.map(({ node }) => node);
+  function visit(index: number) {
+    if (matches.length > 1 || exhausted) return;
+    if (++visited > MAX_HISTORY_STATES_PER_FINAL || budget.left-- <= 0) {
+      exhausted = true;
+      return;
+    }
+    if (quantityLeft === 0) {
+      matches.push([...chosen]);
+      return;
+    }
+    if (index >= optional.length) return;
+    const { node, evidence } = optional[index];
+    if (fitsVariantCounts(evidence, remaining)) {
+      chosen.push(node);
+      change(evidence, -1);
+      visit(index + 1);
+      change(evidence, 1);
+      chosen.pop();
+    }
+    visit(index + 1);
+  }
+  visit(0);
+  return !exhausted && matches.length === 1 && matches[0].length >= 2 ? matches[0] : null;
+}
+
+/**
+ * History is corroboration, never an alternative to a complete direct link.
+ * For older notes, infer only a single exact multiset of older, combined
+ * Shopify variants belonging to the same customer and shipping destination.
+ */
+function applyHistoricalMerges(nodes: ReadonlyMap<string, MergeNode>, confirmed: Set<MergeNode>) {
+  const customers = new Map<string, MergeNode[]>();
+  for (const node of nodes.values()) {
+    const customerId = node.order.customerId;
+    if (!customerId || !shopifyCustomerId.test(customerId)) continue;
+    const group = customers.get(customerId) ?? [];
+    group.push(node);
+    customers.set(customerId, group);
+  }
+  const budget = { left: MAX_HISTORY_STATES_PER_REPORT };
+  const byNode = new Map<MergeNode, ExactVariantEvidence | null>();
+  function evidenceFor(node: MergeNode) {
+    if (!byNode.has(node)) byNode.set(node, exactVariantEvidence(node.order));
+    return byNode.get(node) ?? null;
+  }
+  for (const [, group] of [...customers].sort(([a], [b]) => a.localeCompare(b))) {
+    const members = [...group].sort((a, b) => a.order.id.localeCompare(b.order.id));
+    if (!members.some(({ order }) => order.mergeHistoryComplete === true)) continue;
+    const claims = new Map<MergeNode, Set<MergeNode>>();
+    const proposals = new Map<MergeNode, MergeNode[]>();
+    for (const final of members) {
+      if (!isMergeOrder(final.order) || final.parents.size || final.children.size >= 2 || confirmed.has(final)) continue;
+      const finalTime = Date.parse(final.order.createdAt);
+      const finalAddress = final.order.shippingAddressKey;
+      const finalEvidence = evidenceFor(final);
+      const possible = members.filter((node) => {
+        if (node === final || !markedCombined(node.order) ||
+          (node.parents.size > 0 && !node.parents.has(final))) return false;
+        const age = finalTime - Date.parse(node.order.createdAt);
+        if (!(age > 0 && age <= HISTORY_LOOKBACK_MS)) return false;
+        if (finalAddress && node.order.shippingAddressKey && node.order.shippingAddressKey !== finalAddress) return false;
+        const evidence = evidenceFor(node);
+        return !evidence || !finalEvidence || fitsVariantCounts(evidence, finalEvidence.counts);
+      });
+      const fixed = possible.filter((node) => final.children.has(node));
+      const optional = possible.filter((node) => !final.children.has(node));
+      const complete = final.order.mergeHistoryComplete === true && !final.order.cancelledAt &&
+        !!finalAddress && !!finalEvidence && final.snapshots.size === 1 && !final.reasons.size &&
+        !hasExplicitMergeSourceNote(final.order) && !hasExplicitMergeTargetNote(final.order) &&
+        final.children.size === fixed.length && possible.every((node) => node.snapshots.size === 1 &&
+          !node.reasons.size && node.order.shippingAddressKey === finalAddress && !!evidenceFor(node) &&
+          (!isMergeOrder(node.order) || node.children.size >= 2 || confirmed.has(node)));
+      const unique = complete && finalEvidence ? findUniqueHistoricalSources(
+        finalEvidence, fixed.map(node => ({ node, evidence: evidenceFor(node)! })),
+        optional.map(node => ({ node, evidence: evidenceFor(node)! })), budget,
+      ) : null;
+      if (unique) proposals.set(final, unique);
+      // An unresolved, partial or canceled competing merge must not silently
+      // lose one of its plausible originals to a different inferred final.
+      for (const source of unique ?? possible) {
+        const owners = claims.get(source) ?? new Set<MergeNode>();
+        owners.add(final);
+        claims.set(source, owners);
+      }
+    }
+    for (const [final, sources] of proposals) {
+      if (sources.some((node) => claims.get(node)?.size !== 1)) continue;
+      for (const source of sources) attachMerge(final, source);
+      confirmed.add(final);
+    }
+  }
 }
 
 // This is evidence for a human review, never a rule that links or counts orders.
@@ -433,6 +705,10 @@ function applyManualMerges(nodes: ReadonlyMap<string, MergeNode>, merges: readon
       for (const member of members) if (member !== main) attachMerge(main, member);
     }
   }
+  return confirmed;
+}
+
+function flagIncompleteMerges(nodes: ReadonlyMap<string, MergeNode>, confirmed: ReadonlySet<MergeNode>) {
   for (const node of nodes.values()) {
     if (isMergeOrder(node.order) && node.children.size < 2 && !confirmed.has(node)) {
       node.reasons.add("The merged order does not name enough source orders to verify it.");
@@ -441,7 +717,6 @@ function applyManualMerges(nodes: ReadonlyMap<string, MergeNode>, merges: readon
       node.reasons.add("This order is marked COMBINED, but its final merged order was not verified.");
     }
   }
-  return confirmed;
 }
 
 function mergeSuggestions(nodes: ReadonlyMap<string, MergeNode>, confirmed: ReadonlySet<MergeNode>) {
@@ -614,6 +889,8 @@ export function buildPickList({
   const selected: PickOrder[] = [];
   const graph = makeMergeNodes(orders);
   const confirmed = applyManualMerges(graph, merges);
+  applyHistoricalMerges(graph, confirmed);
+  flagIncompleteMerges(graph, confirmed);
   const suggestions = mergeSuggestions(graph, confirmed);
   for (const member of graph.values()) {
     if (visited.has(member)) continue;
@@ -623,6 +900,7 @@ export function buildPickList({
     const dates = [...new Set(snapshots.flatMap(orderDateCandidates))].sort();
     const saved = choices.filter((choice) => component.some(({ order }) => order.id === choice.orderId));
     const choiceForReport = saved.some((choice) => choice.date === date);
+    if (!choiceForReport && snapshots.every(order => order.mergeHistoryOnly === true)) continue;
     if (!(tagDates.size && dates.includes(date)) && !choiceForReport) continue;
     const { node, reason } = finalOrder(component, confirmed);
     const picked = node.order;

@@ -8,8 +8,8 @@ const sharp = require("sharp");
 const date = "2026-12-01";
 const otherDate = "2026-12-02";
 const earlierDate = "2025-12-30";
-const includeLabel = "Include on Dec 1";
-const excludeLabel = "Leave off Dec 1";
+const includeLabel = "Confirm date";
+const excludeLabel = "Leave off this date";
 const dateConflict = {
   orderId: "gid://shopify/Order/901",
   orderNumber: "#3901",
@@ -47,7 +47,7 @@ const product = (n, category) => ({
   variants: [{ id: `single-${n}`, title: "Single", sku: "TEST-2", quantity: 1, orderNumbers: ["#3900"], photoUrl: null }],
 });
 
-test("merge checks, date decisions, CSV download, compact print, and stale-date guard", { timeout: 60_000 }, async () => {
+test("review queue, explicit date decisions, CSV download, compact print, and stale-date guard", { timeout: 60_000 }, async () => {
   const photo = await sharp({ create: { width: 96, height: 96, channels: 3, background: "#247c96" } }).png().toBuffer();
   const browser = await chromium.launch({ executablePath: process.env.PICK_LIST_BROWSER_EXECUTABLE || undefined });
   const page = await browser.newPage();
@@ -62,8 +62,8 @@ test("merge checks, date decisions, CSV download, compact print, and stale-date 
   const coral = { id: "corals", label: "Corals", products: Array.from({ length: 21 }, (_, i) => product(i + 1, "Coral")) };
 
   const build = (reportDate) => ({
-    date: reportDate, orderCount: choice === "include" ? 2 : 1, unitCount: choice === "include" ? 24 : 23,
-    sections: [coral, { id: "fish", label: "Fish", products: [choice === "include" ? {
+    date: reportDate, orderCount: choice === reportDate ? 2 : 1, unitCount: choice === reportDate ? 24 : 23,
+    sections: [coral, { id: "fish", label: "Fish", products: [choice === reportDate ? {
       ...fish,
       variants: [
         { ...fish.variants[0], quantity: 2, orderNumbers: ["#3900", "#3901"] },
@@ -71,7 +71,7 @@ test("merge checks, date decisions, CSV download, compact print, and stale-date 
       ],
     } : fish] }],
     conflicts: [
-      { ...dateConflict, selectedDate: choice === "include" ? reportDate : null, excludedForDate: choice === "exclude" },
+      { ...dateConflict, selectedDate: choice === "exclude" ? null : choice, excludedForDate: choice === "exclude" && reportDate === date },
       ...(mergeLinked ? [] : [{ ...mergeConflict, excludedForDate: mergeExcluded }]),
     ],
     warnings: [],
@@ -102,9 +102,16 @@ test("merge checks, date decisions, CSV download, compact print, and stale-date 
           }
           assert.deepEqual(input, expected);
         } else {
-          assert.ok(input.action === "include" || input.action === "exclude");
-          assert.deepEqual(input, { date, orderId: dateConflict.orderId, fingerprint: dateConflict.fingerprint, action: input.action });
-          choice = input.action;
+          const expected = { date, orderId: dateConflict.orderId, fingerprint: dateConflict.fingerprint, action: input.action };
+          if (input.action === "include") {
+            assert.ok(dateConflict.dates.includes(input.selectedDate));
+            assert.deepEqual(input, { ...expected, selectedDate: input.selectedDate });
+            choice = input.selectedDate;
+          } else {
+            assert.equal(input.action, "exclude");
+            assert.deepEqual(input, expected);
+            choice = "exclude";
+          }
         }
         return route.fulfill({ json: build(date) });
       }
@@ -116,16 +123,18 @@ test("merge checks, date decisions, CSV download, compact print, and stale-date 
     const dateInput = page.getByLabel("Delivery or pickup date");
     await dateInput.fill(date);
     await page.getByRole("button", { name: "Generate pick list" }).click();
-    const merges = page.getByRole("region", { name: "Merge checks" });
-    const dates = page.getByRole("region", { name: "Date conflicts" });
-    const reviewed = page.getByRole("region", { name: "Reviewed orders" });
+    const pending = page.getByRole("region", { name: "Needs your review" });
+    const merges = pending.locator('[data-review-group="merges"]');
+    const dates = pending.locator('[data-review-group="dates"]');
+    const reviewed = page.locator('details[aria-label="Already reviewed"]');
     await merges.waitFor();
     await dates.waitFor();
     assert.equal(await merges.getByRole("heading", { name: "Order #3902", exact: true }).isVisible(), true);
     assert.equal(await merges.getByRole("button", { name: includeLabel, exact: true }).count(), 0);
     assert.equal(await dates.getByRole("heading", { name: "Merged order #3901", exact: true }).isVisible(), true);
-    assert.equal(await dates.getByText(/Date saved on this order/).isVisible(), true);
-    assert.equal(await dates.getByText(/Other dates found/).isVisible(), true);
+    assert.equal(await dates.getByRole("radio", { name: /Dec 1/ }).isVisible(), true);
+    assert.equal(await dates.getByRole("radio", { name: /Dec 2/ }).isVisible(), true);
+    assert.equal(await dates.getByRole("button", { name: includeLabel, exact: true }).isDisabled(), true);
     assert.match(await dates.innerText(), /Dec(?:ember)? 30,? 2025/);
     const dateSources = dates.locator("details");
     assert.equal(await dateSources.count(), 1);
@@ -165,26 +174,41 @@ test("merge checks, date decisions, CSV download, compact print, and stale-date 
     await merges.getByRole("alert").getByText("Use each original order number once. The final order must be different.").waitFor();
     assert.equal(posts.length, 0);
     await merges.getByRole("button", { name: excludeLabel, exact: true }).click();
-    await reviewed.getByRole("heading", { name: "Order #3902" }).waitFor();
-    assert.equal(await reviewed.getByText("Left off Dec 1.", { exact: true }).isVisible(), true);
+    await reviewed.getByText("Already reviewed (1)", { exact: true }).waitFor();
+    assert.equal(await reviewed.evaluate(details => details.open), false);
+    assert.equal(await reviewed.getByText("Left off Dec 1 · merge not confirmed", { exact: true }).isVisible(), false);
     assert.equal(await reviewed.getByRole("button", { name: includeLabel, exact: true }).count(), 0);
     assert.equal(await print.isDisabled(), true);
     assert.equal(await downloadCsv.isDisabled(), true, "A date conflict is still unresolved");
     await dates.getByRole("button", { name: excludeLabel, exact: true }).click();
-    await reviewed.getByRole("heading", { name: "Merged order #3901", exact: true }).waitFor();
-    assert.equal(await dates.isVisible(), false);
+    await reviewed.getByText("Already reviewed (2)", { exact: true }).waitFor();
+    assert.equal(await pending.isVisible(), false);
     assert.equal(await print.isEnabled(), true, "Explicit exclusions should not block printing");
     assert.equal(await downloadCsv.isEnabled(), true, "Explicit exclusions should not block CSV export");
-    const excludedMerge = reviewed.locator("article").filter({ has: page.getByRole("heading", { name: "Order #3902" }) });
+    await reviewed.locator("summary").click();
+    const excludedMerge = reviewed.getByRole("listitem").filter({ hasText: "Order #3902" });
+    assert.equal(await excludedMerge.getByText("Left off Dec 1 · merge not confirmed").isVisible(), true);
+    assert.equal(await excludedMerge.getByLabel("Final merged order").count(), 0);
+    await excludedMerge.getByRole("button", { name: "Change decision", exact: true }).click();
     await excludedMerge.getByLabel("Final merged order").fill("3902");
     await excludedMerge.getByLabel("Known original order numbers").fill("3888");
     await excludedMerge.getByRole("button", { name: "Verify and link orders" }).click();
     await page.getByRole("status").getByText(/Linked the original orders to #3902/).waitFor();
-    assert.equal(await reviewed.getByRole("heading", { name: "Order #3902" }).count(), 0);
-    await reviewed.getByRole("button", { name: includeLabel, exact: true }).click();
-    await reviewed.getByText("Included on Dec 1.", { exact: true }).waitFor();
+    assert.equal(await reviewed.getByText("Order #3902", { exact: true }).count(), 0);
+    const reviewedDate = reviewed.getByRole("listitem").filter({ hasText: "Merged order #3901" });
+    assert.equal(await reviewedDate.getByRole("button", { name: includeLabel, exact: true }).count(), 0);
+    await reviewedDate.getByRole("button", { name: "Change decision", exact: true }).click();
+    await reviewedDate.getByRole("radio", { name: /Dec 2/ }).check();
+    await reviewedDate.getByRole("button", { name: includeLabel, exact: true }).click();
+    await reviewedDate.getByText("Confirmed for Dec 2, not Dec 1", { exact: true }).waitFor();
+    assert.equal(await page.getByText("#3900, #3901", { exact: true }).isVisible(), false);
+    await reviewedDate.getByRole("button", { name: "Change decision", exact: true }).click();
+    await reviewedDate.getByRole("radio", { name: /Dec 1/ }).check();
+    await reviewedDate.getByText("This moves the order from Dec 2 to Dec 1 in Reef Ops.", { exact: true }).waitFor();
+    await reviewedDate.getByRole("button", { name: "Move to Dec 1", exact: true }).click();
+    await reviewedDate.getByText("Included on Dec 1", { exact: true }).waitFor();
     assert.equal(await page.getByText("#3900, #3901", { exact: true }).isVisible(), true);
-    assert.equal(posts.length, 4);
+    assert.equal(posts.length, 5);
     const [download] = await Promise.all([
       page.waitForEvent("download"),
       downloadCsv.click(),
@@ -212,6 +236,7 @@ test("merge checks, date decisions, CSV download, compact print, and stale-date 
     }
     await page.emulateMedia({ media: "screen" });
     staleResponse = true;
+    await reviewedDate.getByRole("button", { name: "Change decision", exact: true }).click();
     await reviewed.getByRole("button", { name: excludeLabel, exact: true }).click();
     await page.getByRole("alert").getByText("This review changed. Generate the latest list.").waitFor();
     assert.equal(await print.isDisabled(), true);
@@ -227,7 +252,7 @@ test("merge checks, date decisions, CSV download, compact print, and stale-date 
   }
 });
 
-test("plain date conflicts distinguish a single other date from a tag-only fallback", { timeout: 30_000 }, async () => {
+test("date choices have no default and distinguish saved delivery fields from tag-only evidence", { timeout: 30_000 }, async () => {
   const browser = await chromium.launch({ executablePath: process.env.PICK_LIST_BROWSER_EXECUTABLE || undefined });
   try {
     const page = await browser.newPage();
@@ -258,16 +283,16 @@ test("plain date conflicts distinguish a single other date from a tag-only fallb
     await page.goto(new URL("/pick-list", process.env.PICK_LIST_TEST_URL || "http://127.0.0.1:3349").href);
     await page.getByLabel("Delivery or pickup date").fill(otherDate);
     await page.getByRole("button", { name: "Generate pick list" }).click();
-    const dates = page.getByRole("region", { name: "Date conflicts" });
+    const dates = page.getByRole("region", { name: "Needs your review" }).locator('[data-review-group="dates"]');
     const singleOtherCard = dates.locator("article").filter({ has: page.getByRole("heading", { name: "Order #3910", exact: true }) });
     const onlyTagsCard = dates.locator("article").filter({ has: page.getByRole("heading", { name: "Order #3911", exact: true }) });
     await singleOtherCard.waitFor();
-    assert.equal(await singleOtherCard.getByText(/Date saved on this order/).isVisible(), true);
-    assert.equal(await singleOtherCard.getByText(/\bOther date found\b/).isVisible(), true);
-    assert.equal(await onlyTagsCard.getByText(/\bDates found\b/).isVisible(), true);
-    assert.equal(await onlyTagsCard.getByText(/Date saved on this order/).count(), 0);
-    assert.equal(await onlyTagsCard.getByRole("button", { name: "Include on Dec 2", exact: true }).isVisible(), true);
-    assert.equal(await onlyTagsCard.getByRole("button", { name: "Leave off Dec 2", exact: true }).isVisible(), true);
+    assert.equal(await singleOtherCard.getByRole("radio", { name: /Dec 1/ }).isChecked(), false);
+    assert.equal(await singleOtherCard.getByRole("radio", { name: /Dec 2/ }).isChecked(), false);
+    assert.equal(await onlyTagsCard.getByRole("button", { name: includeLabel, exact: true }).isDisabled(), true);
+    assert.equal(await onlyTagsCard.getByRole("button", { name: excludeLabel, exact: true }).isVisible(), true);
+    await singleOtherCard.locator("summary").filter({ hasText: "Show date sources" }).click();
+    assert.equal(await singleOtherCard.getByText("Delivery/pickup field: #3910", { exact: true }).isVisible(), true);
     await onlyTagsCard.locator("summary").filter({ hasText: "Show date sources" }).click();
     assert.equal(await onlyTagsCard.getByText(/Delivery\/pickup field/).count(), 0);
     assert.equal(await onlyTagsCard.getByText(/Shopify tags/).count(), 2);

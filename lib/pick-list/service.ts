@@ -167,12 +167,10 @@ export async function generatePickList(date: string, source: PickListSource, cha
     if (!conflict || reviewToken(date, conflict.orderId, conflict.fingerprint, state) !== change.fingerprint) {
       throw new PickListDateChangedError(CHANGE_MESSAGE);
     }
-    const action = change.action ?? "include";
-
-    if (action === "exclude") {
+    if (change.action === "exclude") {
       const affected = [conflict.orderId];
       const exclusion = { orderId: conflict.orderId, date, fingerprint: conflict.fingerprint };
-      await source.saveReview({ action, exclusion }, affected, scopedState(state, affected));
+      await source.saveReview({ action: "exclude", exclusion }, affected, scopedState(state, affected));
       state = {
         ...state,
         choices: state.choices.filter((choice) => choice.orderId !== exclusion.orderId || choice.date !== date),
@@ -221,7 +219,7 @@ export async function generatePickList(date: string, source: PickListSource, cha
         merges: [...state.merges.filter((saved) => saved.finalOrderId !== merge.finalOrderId), merge],
       };
     } else {
-      const selectedDate = change.action === undefined ? change.selectedDate ?? date : date;
+      const selectedDate = change.selectedDate ?? date;
       if (conflict.reason || !conflict.dates.includes(selectedDate)) {
         throw new PickListDateChangedError("Confirm the merged order first. Only dates supported by Shopify can be included.");
       }

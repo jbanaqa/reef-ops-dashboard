@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  buildPickList, isPickDate, mergeSourceOrderNumbers, orderDateCandidates, scheduledDateTags, validatePickMergeChoice,
+  buildPickList, isPickDate, mergeSourceOrderNumbers, mergeExplicitSourceOrderIds, mergeExplicitTargetOrderIds,
+  mergeExplicitSourceOrderNumbers, orderDateCandidates, scheduledDateTags, validatePickMergeChoice,
   type PickDateChoice, type PickOrder, type PickPhotos, type PickSourceItem,
 } from "../lib/pick-list/model";
 
@@ -93,6 +94,157 @@ test("counts the outermost verified merge once, including note headers copied fr
   assert.deepEqual(result.sections[0].products[0].variants[0].orderNumbers, ["#41391"]);
   assert.deepEqual(mergeSourceOrderNumbers(final), ["#41385", "#41365", "#41175", "#41364", "#41384", "#41390"]);
   assert.deepEqual(mergeSourceOrderNumbers(order(41200, { note: "#41391: Call about this order" })), []);
+});
+
+test("recognizes explicit TrioM note IDs with trusted exact boundaries and uses the final quantities", () => {
+  const first = order(41156, {
+    id: "gid://shopify/Order/19048773812450", tags: ["December 8 2026", "COMBINED"],
+    note: "TrioM merged into: 19067684913378",
+  });
+  const added = order(41323, {
+    id: "gid://shopify/Order/19067683995874", tags: first.tags,
+    note: "TrioM merged into: gid://shopify/Order/19067684913378",
+  });
+  const final = merge(41324, [first, added], {
+    id: "gid://shopify/Order/19067684913378",
+    note: "Ordinary note\nTRIOM merged from: [19048773812450_19067683995874]\nNot an order reference: #41111:",
+    items: [line("current", { currentQuantity: 3 })],
+  });
+  assert.deepEqual(mergeExplicitSourceOrderIds(final), [first.id, added.id]);
+  assert.deepEqual(mergeExplicitTargetOrderIds(first), [final.id]);
+  assert.deepEqual(mergeExplicitTargetOrderIds(added), [final.id]);
+  const ordinary = order(41322, { tags: first.tags.filter((tag) => tag !== "COMBINED"), note: first.note });
+  assert.deepEqual(mergeExplicitTargetOrderIds(ordinary), [], "unmarked customer notes are not evidence");
+  const report = buildPickList({ date: december8, orders: [first, added, final] });
+  assert.equal(report.orderCount, 1);
+  assert.equal(report.unitCount, 3);
+  assert.deepEqual(report.conflicts, []);
+  assert.deepEqual(report.sections[0].products[0].variants[0].orderNumbers, ["#41324"]);
+});
+
+test("reciprocal-only exact notes can verify a previously unlinked merge", () => {
+  const first = order(41150, { tags: ["December 8 2026", "COMBINED"], note: "TrioM merged into: #41324" });
+  const added = order(41323, { tags: first.tags, note: "TrioM merged into: 41324" });
+  const final = merge(41324, [first, added], { note: null });
+  const report = buildPickList({ date: december8, orders: [first, added, final] });
+  assert.equal(report.orderCount, 1);
+  assert.equal(report.unitCount, 2);
+  assert.deepEqual(report.conflicts, []);
+  assert.deepEqual(report.sections[0].products[0].variants[0].orderNumbers, [final.name]);
+});
+
+test("a distinct older exact source note copied into a re-merge is not a competing claim", () => {
+  const first = order(41150, { tags: ["December 8 2026", "COMBINED"] });
+  const second = order(41151, { tags: first.tags });
+  const middle = merge(41152, [first, second], { note: "TrioM merged from: #41150, #41151" });
+  const added = order(41153, { tags: first.tags });
+  const final = merge(41154, [middle, added], {
+    note: "TrioM merged from: #41152, #41153\n#41152:\nTrioM merged from: #41150, #41151\nTrioM merged into: 41154\n#41153:",
+  });
+  assert.deepEqual(mergeExplicitSourceOrderNumbers(final), ["#41152", "#41153", "#41150", "#41151"]);
+  const report = buildPickList({ date: december8, orders: [final, second, added, first, middle] });
+  assert.equal(report.orderCount, 1);
+  assert.equal(report.unitCount, 3);
+  assert.deepEqual(report.conflicts, []);
+  assert.deepEqual(report.sections[0].products[0].variants[0].orderNumbers, [final.name]);
+});
+
+test("a conflicting or malformed exact source note cannot be bypassed by legacy or historical evidence", () => {
+  const first = order(41150, { tags: ["December 8 2026", "COMBINED"] });
+  const second = order(41151, { tags: first.tags });
+  const third = order(41152, { tags: first.tags });
+  const malformed = merge(41153, [first, second], {
+    note: "TrioM merged from: Call about #41150\n#41150:\n#41151:",
+  });
+  const bad = buildPickList({ date: december8, orders: [first, second, malformed] });
+  assert.equal(bad.orderCount, 0);
+  assert.ok(bad.conflicts.some(({ reason }) => reason?.includes("source note is incomplete")));
+  const conflicting = { ...malformed, note: "TrioM merged from: 41150, 41151\nTrioM merged from: 41150, 41152" };
+  const ambiguous = buildPickList({ date: december8, orders: [conflicting, third, second, first] });
+  assert.equal(ambiguous.orderCount, 0);
+  assert.equal(ambiguous.conflicts.length, 1);
+  assert.match(ambiguous.conflicts[0].reason ?? "", /conflicting order IDs/);
+});
+
+const historyIdentity = { customerId: "gid://shopify/Customer/99123", shippingAddressKey: "test-destination" };
+const december4 = "2026-12-04";
+
+function historicalCase() {
+  const older = order(41156, {
+    ...historyIdentity, createdAt: "2026-11-24T21:00:00Z", tags: ["COMBINED"],
+    attributes: [{ key: "Delivery Date", value: "Dec 4, 2026" }], mergeHistoryOnly: true,
+    items: [line("original-a", { currentQuantity: 2 })],
+  });
+  const added = order(41323, {
+    ...historyIdentity, createdAt: "2026-11-30T22:10:00Z", tags: ["COMBINED", "December 8 2026"],
+    attributes: [{ key: "Delivery Date", value: "Dec 8, 2026" }],
+    items: [line("original-b", { variantId: "gid://shopify/ProductVariant/102" })],
+  });
+  const final = merge(41324, [older, added], {
+    ...historyIdentity, createdAt: "2026-11-30T22:11:00Z",
+    note: "#41323:\nPartial legacy lineage", mergeHistoryComplete: true,
+  });
+  return { older, added, final };
+}
+
+test("uniquely recovers an older same-customer pair across days and asks only for its date", () => {
+  const { older, added, final } = historicalCase();
+  const detachedWitness = order(41200, {
+    ...historyIdentity, mergeHistoryOnly: true, tags: ["December 8 2026"],
+    attributes: [{ key: "Delivery Date", value: "Dec 8, 2026" }],
+  });
+  const orders = [older, added, final, detachedWitness];
+  const report = buildPickList({ date: december8, orders });
+  assert.equal(report.unitCount, 0);
+  assert.equal(report.conflicts.length, 1);
+  const [conflict] = report.conflicts;
+  assert.equal(conflict.orderNumber, "#41324");
+  assert.equal(conflict.reason, null);
+  assert.deepEqual(conflict.orderNumbers, ["#41156", "#41323", "#41324"]);
+  assert.deepEqual(conflict.dates, [december4, december8]);
+  assert.deepEqual(buildPickList({ date: december8, orders: [...orders].reverse() }), report);
+  assert.doesNotMatch(JSON.stringify(report), /test-destination|gid:\/\/shopify\/Customer/);
+  const choices = [{ orderId: final.id, date: december8, fingerprint: conflict.fingerprint }];
+  const after = buildPickList({ date: december8, orders, choices });
+  assert.equal(after.orderCount, 1);
+  assert.equal(after.unitCount, 3);
+  assert.deepEqual(after.sections[0].products[0].variants.flatMap(({ orderNumbers }) => orderNumbers), [final.name, final.name]);
+  assert.equal(buildPickList({ date: december4, orders, choices }).unitCount, 0);
+});
+
+test("leaves historical links in review when history, identity, or exact variant evidence is insufficient", () => {
+  const { older, added, final } = historicalCase();
+  for (const arrangements of [
+    [older, added, { ...final, mergeHistoryComplete: false }],
+    [older, added, { ...final, shippingAddressKey: null }],
+    [{ ...older, shippingAddressKey: "another-address" }, added, final],
+    [{ ...older, customerId: "gid://shopify/Customer/123456" }, added, final],
+    [{ ...older, items: older.items.map(item => ({ ...item, variantId: null })) }, added, final],
+    [{ ...older, items: older.items.map(item => ({ ...item, currentQuantity: 1 })) }, added, final],
+  ]) {
+    const report = buildPickList({ date: december8, orders: arrangements });
+    assert.equal(report.unitCount, 0);
+    const conflict = report.conflicts.find(({ orderNumber }) => orderNumber === final.name);
+    assert.match(conflict?.reason ?? "", /does not name enough source orders/);
+  }
+});
+
+test("keeps exact alternative pairs and shared originals across possible finals in review", () => {
+  const { older, added, final } = historicalCase();
+  const equallyLikely = order(41157, {
+    ...older, id: "gid://shopify/Order/41157", name: "#41157",
+    createdAt: "2026-11-25T21:00:00Z",
+  });
+  const ambiguous = buildPickList({ date: december8, orders: [older, added, final, equallyLikely] });
+  assert.equal(ambiguous.unitCount, 0);
+  assert.match(ambiguous.conflicts[0].reason ?? "", /does not name enough source orders/);
+  const newer = merge(41328, [older, added], {
+    ...historyIdentity, createdAt: "2026-11-30T22:12:00Z", note: null, mergeHistoryComplete: true,
+  });
+  const overlapping = buildPickList({ date: december8, orders: [older, added, final, newer] });
+  assert.equal(overlapping.unitCount, 0);
+  assert.ok(overlapping.conflicts.length >= 2);
+  assert.ok(overlapping.conflicts.every(({ reason }) => reason !== null));
 });
 
 test("keeps merged Dec 1/2 orders out of either sheet until an exact snapshot choice is made", () => {
