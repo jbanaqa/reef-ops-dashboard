@@ -20,6 +20,7 @@ type CatalogNode = {
   title: string;
   handle: string;
   status: string;
+  isGiftCard: boolean;
   totalInventory: number | null;
   tracksInventory: boolean;
   featuredImage: { url: string } | null;
@@ -120,7 +121,7 @@ export async function searchSaleCatalog(search = "") {
     query SaleRotationCatalog($query: String!) {
       products(first: 50, query: $query, sortKey: TITLE) {
         nodes {
-          id title handle status totalInventory tracksInventory featuredImage { url }
+          id title handle status isGiftCard totalInventory tracksInventory featuredImage { url }
           variants(first: 20) { nodes { id title price compareAtPrice } }
         }
       }
@@ -132,7 +133,7 @@ export async function searchSaleCatalog(search = "") {
     select: { shopifyProductId: true },
   });
   const importedIds = new Set(imported.map((item) => item.shopifyProductId));
-  return data.products.nodes.map((product) => ({
+  return data.products.nodes.filter((product) => !product.isGiftCard).map((product) => ({
     ...product,
     alreadyImported: importedIds.has(product.id),
     variants: product.variants.nodes.map((variant) => ({
@@ -163,13 +164,16 @@ export async function importSaleProducts(items: unknown) {
     query ValidateSaleProducts($ids: [ID!]!) {
       nodes(ids: $ids) {
         ... on Product {
-          id title handle status featuredImage { url }
+          id title handle status isGiftCard featuredImage { url }
           variants(first: 100) { nodes { id title price compareAtPrice } }
         }
       }
     }
   `, { ids: requested.map((item) => item.productId) });
   const data = gqlData(response, "Shopify could not validate the selected products.");
+  if (data.nodes.some((product) => product?.isGiftCard)) {
+    throw new Error("Gift cards are excluded from the sale rotation.");
+  }
   const shop = assertSpeciesLibraryShop();
   const imported = [];
   for (const request of requested) {
@@ -219,7 +223,7 @@ export async function listSaleProducts() {
       query SyncSaleProducts($after: String) {
         products(first: 100, after: $after, query: "status:active", sortKey: TITLE) {
           nodes {
-            id title handle status totalInventory tracksInventory featuredImage { url }
+            id title handle status isGiftCard totalInventory tracksInventory featuredImage { url }
             variants(first: 1) { nodes { id title price compareAtPrice } }
           }
           pageInfo { hasNextPage endCursor }
@@ -234,6 +238,7 @@ export async function listSaleProducts() {
 
   const inStock = catalog.filter((product) =>
     product.status === "ACTIVE" &&
+    !product.isGiftCard &&
     (!product.tracksInventory || (product.totalInventory ?? 0) > 0) &&
     product.variants.nodes.length > 0,
   );
