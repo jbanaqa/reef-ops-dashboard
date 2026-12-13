@@ -90,22 +90,24 @@ function artwork(base: string, section: string, extension: string, alt: string, 
   return `<tr><td class="rm-art" style="font:15px/1.4 ${sans};text-align:center;color:#073e2e;">${url ? `<a class="rm-art" href="${e(url)}" style="display:block;color:#073e2e;">${images}</a>` : images}</td></tr>`;
 }
 
-function pick(p: CampaignEmailProduct, index: number, base: string) {
-  const { price, original, discount } = prices(p);
+function pick(p: CampaignEmailProduct & ReturnType<typeof prices>, index: number, base: string, stackPrices: boolean) {
+  const { price, original, discount } = p;
   const href = e(p.url);
   const photo = p.image && reefmasPhotoUrl(base, p.image, discount, index % 2 === 1);
   const label = discount ? p.title + " · " + discount + "% OFF" : p.title;
-  const sale = original ? `<s class="rm-original" style="margin-left:3px;font-size:0.64em;font-weight:500;color:#806e5c;white-space:nowrap;letter-spacing:0;">${e(original)}</s>` : "";
+  const sale = original ? `<s class="rm-original" style="${stackPrices ? "display:block;" : "margin-left:3px;"}font-size:0.64em;font-weight:500;color:#806e5c;white-space:nowrap;letter-spacing:0;">${e(original)}</s>` : "";
+  // A table cell's height is only a minimum. Bound the labels inside it even
+  // when a mail client drops the style sheet or doesn't support line clamping.
   return `<div class="rm-column" style="width:33.32%;display:inline-block;vertical-align:top;">
     <table ${table} style="table-layout:fixed"><tr><td class="rm-gap${index >= 4 ? " rm-last" : ""}" style="padding:0 7px ${index >= 3 ? 0 : 19}px">
       <table ${table} class="rm-card" bgcolor="#fffdf4" style="background-color:#fffdf4;border:1px solid #edd8b4;border-radius:13px;box-shadow:0 2px 0 #dfc99a,0 4px 12px #59331014;table-layout:fixed;">
-        <tr><td><a href="${href}" style="display:block;"><img class="rm-photo" src="${e(photo || p.image || "")}" alt="${e(label)}" width="195" style="border-radius:12px 12px 0 0;width:100%;height:auto;display:block;border:0;font:14px/18px ${sans};color:#163f30;"></a></td></tr>
+        <tr><td><a href="${href}" style="display:block;"><img class="rm-photo" src="${e(photo || p.image || "")}" alt="${e(label)}" width="195" style="border-radius:12px 12px 0 0;width:100%;height:auto;aspect-ratio:392/335;display:block;border:0;font:14px/18px ${sans};color:#163f30;"></a></td></tr>
         <tr><td class="rm-copy" bgcolor="#fffdf4" style="color:#163f30;background-color:#fffdf4;border-radius:0 0 12px 12px;padding:11px 11px 12px;text-align:left;overflow-wrap:anywhere;word-break:break-word;">
           <table ${table} style="table-layout:fixed;">
-            <tr><td class="rm-title" valign="top" height="39" style="font:765 17.5px/19px ${serif};letter-spacing:-.026em;"><a class="rm-product" href="${href}" style="text-decoration:none;color:#163f30;">${e(p.title)}</a></td></tr>
-            <tr><td class="rm-variant" style="font:13px/16px ${sans};color:#716448;padding:4px 0 10px;">${p.variantLabel ? e(p.variantLabel) : "&nbsp;"}</td></tr>
-            <tr><td class="rm-price" style="font:850 21px/1.1 ${sans};letter-spacing:-.04em;color:#a10e26;padding-bottom:9px;">${e(price)} ${sale}</td></tr>
-            <tr><td class="rm-link" style="border-top:1px solid #e8d8ba;padding-top:8px;font:800 14px/18px ${sans};"><a class="rm-shop" href="${href}" style="display:block;text-decoration:none;color:#15533e;"><span class="rm-shop" style="float:right;font-size:17px;">⟶</span>Shop now</a></td></tr>
+            <tr><td class="rm-title" valign="top" style="font:765 17.5px/19px ${serif};letter-spacing:-.026em;"><a class="rm-product" href="${href}" title="${e(p.title)}" style="display:block;height:57px;overflow:hidden;text-decoration:none;color:#163f30;">${e(p.title)}</a></td></tr>
+            <tr><td class="rm-variant" style="font:13px/16px ${sans};color:#716448;padding:4px 0 10px;"><div style="height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${p.variantLabel ? e(p.variantLabel) : "&nbsp;"}</div></td></tr>
+            <tr><td class="rm-price" style="font:850 21px/1.1 ${sans};letter-spacing:-.04em;color:#a10e26;padding-bottom:5px;"><div style="height:${stackPrices ? "2.05" : "1.3"}em;white-space:nowrap;">${e(price)} ${sale}</div></td></tr>
+            <tr><td class="rm-link" style="border-top:1px solid #e8d8ba;padding-top:8px;font:800 14px/18px ${sans};"><a class="rm-shop" href="${href}" style="display:block;white-space:nowrap;text-decoration:none;color:#15533e;"><span class="rm-shop" style="float:right;font-size:17px;">⟶</span>Shop now</a></td></tr>
           </table>
         </td></tr>
       </table>
@@ -116,10 +118,17 @@ function pick(p: CampaignEmailProduct, index: number, base: string) {
 export function renderReefmasEmail(c: Content, options: Options) {
   const { assetBaseUrl, unsubscribe, address, organizationName } = options;
   const assets = assetBaseUrl + "/api/marketing/reefmas-assets/";
-  const grid = (c.reefmas?.products ?? []).map((product, index) => {
+  const products = (c.reefmas?.products ?? []).map(product => ({ ...product, ...prices(product) }));
+  // Keep the original two-line spacing for short names on wide cards. On
+  // narrower cards, allow three lines even for the standard set of picks.
+  const shortNames = products.every(p => p.title.length <= 26);
+  // Reserve the same second price line for every card if a pair is wider
+  // than "$99.99 $99.99", including cards without a comparison price.
+  const stackPrices = products.some(({ price, original }) => original && (price.length > 6 || original.length > 6));
+  const grid = products.map((product, index) => {
     const start = index % 3 === 0 ? "<tr>" : "";
     const end = index % 3 === 2 ? "</tr>" : "";
-    return `<!--[if mso]>${start}<td width="212" valign="top"><![endif]-->${pick(product, index, assetBaseUrl)}<!--[if mso]></td>${end}<![endif]-->`;
+    return `<!--[if mso]>${start}<td width="212" valign="top"><![endif]-->${pick(product, index, assetBaseUrl, stackPrices)}<!--[if mso]></td>${end}<![endif]-->`;
   }).join("");
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light only">
@@ -134,7 +143,8 @@ export function renderReefmasEmail(c: Content, options: Options) {
     table{border-spacing:0;mso-table-lspace:0;mso-table-rspace:0}
     img{-ms-interpolation-mode:bicubic}
     @media only screen and (min-width:561px) and (max-width:610px){
-      .rm-title{font-size:15px!important;line-height:17px!important;height:34px!important}
+      .rm-title{font-size:15px!important;line-height:17px!important}
+      .rm-product{height:51px!important}
       .rm-price{font-size:19px!important}
     }
     @media only screen and (max-width:560px){
@@ -143,22 +153,33 @@ export function renderReefmasEmail(c: Content, options: Options) {
       .rm-grid{padding:0 2.7%!important}
       .rm-column{width:49.99%!important}
       .rm-gap{padding:0 6px 14px!important}
-      .rm-photo{aspect-ratio:1.12;object-fit:cover}
+      .rm-photo{aspect-ratio:1.12!important;object-fit:cover}
       .rm-copy{padding:10px 10px 9px!important}
-      .rm-title{height:35px!important;font-size:16px!important;line-height:17.5px!important}
+      .rm-title{font-size:16px!important;line-height:17.5px!important}
+      .rm-product{height:52.5px!important}
       .rm-variant{font-size:12px!important;line-height:15px!important;padding:4px 0 8px!important}
-      .rm-price{font-size:20px!important;padding-bottom:8px!important}
+      .rm-price{font-size:20px!important;padding-bottom:4px!important}
       .rm-link{font-size:13px!important;padding-top:7px!important}
       .rm-footer{padding:21px 8px 23px!important}
       .rm-name{font-size:18px!important}
     }
     @media only screen and (max-width:365px){
-      .rm-title{font-size:14px!important;line-height:16px!important;height:32px!important}
+      .rm-title{font-size:14px!important;line-height:16px!important}
+      .rm-product{height:48px!important}
       .rm-price{font-size:17px!important}
       .rm-gap{padding:0 4px 12px!important}
       .rm-copy{padding:8px!important}
     }
     .rm-last{padding-bottom:0!important}
+  </style>
+  <style>
+    .rm-product{display:-webkit-box!important;-webkit-box-orient:vertical;-webkit-line-clamp:3;}
+    ${shortNames ? `@media only screen and (min-width:660px){
+      .rm-product{height:39px!important;-webkit-line-clamp:2;}
+    }
+    @media only screen and (min-width:430px) and (max-width:560px){
+      .rm-product{height:35px!important;-webkit-line-clamp:2;}
+    }` : ""}
   </style></head>
   <body class="rm-canvas" style="color-scheme:only light;supported-color-schemes:light only;margin:0;padding:0;background:#e7ede7;-webkit-text-size-adjust:100%;">
     <div style="display:none;max-height:0;overflow:hidden;mso-hide:all">${e(c.preview || "")}</div>

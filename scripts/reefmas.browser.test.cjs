@@ -32,10 +32,11 @@ const picks = require("../lib/marketing/reefmas-products.json");
       }],
     };
     const replacement = {
-      id: "shopify-101", title: "Snowflake Cloves", variantLabel: "Three polyps",
+      id: "shopify-101", title: "Snowflake Cloves with Neon Green Centers and Long Flowing Tentacles",
+      variantLabel: "Three polyps on a large ceramic frag plug",
       image: "https://cdn.shopify.com/s/files/1/0443/0689/0912/files/snow.jpg",
       url: "https://coralsanonymous.com/products/snowflake-cloves?variant=101",
-      salePrice: "$22.00", compareAtPrice: "$66.00",
+      salePrice: "$299.00", compareAtPrice: "$1,099.00",
     };
     const origin = "https://reefmas.invalid";
     let hold;
@@ -44,6 +45,10 @@ const picks = require("../lib/marketing/reefmas-products.json");
       const request = route.request();
       const url = new URL(request.url());
       if (url.origin !== origin) return route.abort();
+      if (url.pathname === "/api/marketing/reefmas-deal-photo") return route.fulfill({
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="392" height="335"/>',
+      });
       if (url.pathname === "/") return route.fulfill({
         contentType: "text/html",
         body: '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><div id="root"></div><script src="/app.js"></script>',
@@ -116,6 +121,27 @@ const picks = require("../lib/marketing/reefmas-products.json");
       assert.deepEqual(await readColors(), light);
       await page.emulateMedia({ colorScheme: "light" });
     }
+    async function verifyCardSizes() {
+      const sizes = await preview.locator(".rm-card").evaluateAll(async cards => {
+        await Promise.all(cards.map(card => card.querySelector(".rm-photo").decode()));
+        return cards.map(card => {
+          const rect = card.getBoundingClientRect();
+          const offset = selector => card.querySelector(selector).getBoundingClientRect().top - rect.top;
+          const price = card.querySelector(".rm-price div");
+          return {
+            width: rect.width, height: rect.height, variant: offset(".rm-variant"),
+            price: offset(".rm-price"), action: offset(".rm-link"),
+            priceOverflow: [price.scrollWidth - price.clientWidth, price.scrollHeight - price.clientHeight],
+          };
+        });
+      });
+      assert.equal(sizes.length, 6);
+      for (const key of ["width", "height", "variant", "price", "action"]) {
+        const values = sizes.map(size => size[key]);
+        assert.ok(Math.max(...values) - Math.min(...values) <= 1, key + " differs: " + values.join(", "));
+      }
+      for (const { priceOverflow } of sizes) assert.ok(Math.max(...priceOverflow) <= 1, "Price overflow " + priceOverflow);
+    }
     async function verifyGrid(width, columns, expected) {
       assert.equal(await editor.locator("iframe").evaluate(frame => frame.clientWidth), width);
       const rows = await preview.locator(".rm-column").evaluateAll(cards => cards.map(card => ({
@@ -126,6 +152,7 @@ const picks = require("../lib/marketing/reefmas-products.json");
       assert.deepEqual(rows.map(row => row.name), expected.map(item => item.title));
       assert.deepEqual(rows.map(row => row.link), expected.map(item => item.url));
       assert.equal(rows.filter(row => row.top === rows[0].top).length, columns);
+      await verifyCardSizes();
       const reward = preview.locator('img[src*="rewards-"][src$=".gif"]');
       const active = await reward.evaluateAll(images => images.filter(item => getComputedStyle(item).display !== "none").map(item => item.src));
       assert.equal(active.length, 1);
@@ -202,6 +229,18 @@ const picks = require("../lib/marketing/reefmas-products.json");
     await button(editor, "Edit Reefmas picks").click();
     assert.deepEqual(await currentTitles(), expected.map(item => item.title));
     await previewLink.first().waitFor();
+    await verifyGrid(680, 3, expected);
+    // Exercise a mail pane with side insets, no web fonts or line clamping,
+    // and a product without a variant or comparison price beside a long one.
+    await button(editor, "Mobile").click();
+    await preview.locator("body").evaluate(body => {
+      body.style.padding = "0 16px";
+      const first = body.querySelector(".rm-card");
+      first.querySelector(".rm-original").remove();
+      first.querySelector(".rm-variant div").textContent = "\u00a0";
+      for (const name of body.querySelectorAll(".rm-product")) name.style.setProperty("display", "block", "important");
+    });
+    await verifyCardSizes();
     await page.goto(origin + "/?tab=templates&brand=corals-anonymous");
     const preset = page.locator(".mk-template-card").filter({ hasText: "Mega Reefmas Sale" });
     await button(preset, "Customize preset").click();

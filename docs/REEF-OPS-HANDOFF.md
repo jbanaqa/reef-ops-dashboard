@@ -2,6 +2,8 @@
 
 ### Corals Anonymous Mega Reefmas Sale — December 13, 2026
 
+Reefmas picks reserve equal space for names, variants and prices across all six cards. Keep the height and overflow rules on the inner blocks, since table cells expand to fit their contents. The editor browser test checks the card dimensions and price and link alignment with long replacement labels and missing fields. Keep the original outer email widths and gutters.
+
 Keep both lowercase light-only meta tags in the email head. The Reefmas renderer also restores product and footer colors in clients that support dark mode rules or use Outlook color attributes. Keep those styles separate from responsive layout rules. Test the email with its links and editable prices intact. Some clients can still recolor it. Browser comparisons at 680, 390 and 320 pixels matched in light, dark preference and Chromium auto dark modes with the same GIF frame.
 
 The built-in Mega Reefmas Sale preset is available under Corals Anonymous campaigns and reusable templates. Choose Products → Replace to swap any of the six manual picks or use the arrows to reorder. Each replacement uses an available Shopify variant with a photo and captures its label, link and prices when chosen. Recheck prices and stock before scheduling. The business address defaults on for this preset and the footer switch applies only to this email.
