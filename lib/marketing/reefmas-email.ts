@@ -85,9 +85,9 @@ export function reefmasPlainText(c: Content, unsubscribe: string, address: strin
 function artwork(base: string, section: string, extension: string, alt: string, url?: string) {
   const image = (size: string) => e(base + section + "-" + size + "-v1." + extension);
   const label = e(alt);
-  const images = `<img class="rm-desktop" src="${image("desktop")}" alt="${label}" width="100%" style="display:block;width:100%;max-width:100%;height:auto;border:0">
-    <!--[if !mso]><!--><img class="rm-mobile" src="${image("mobile")}" alt="${label}" width="100%" style="display:none;mso-hide:all;width:100%;max-width:100%;height:auto;max-height:0;overflow:hidden;border:0"><!--<![endif]-->`;
-  return `<tr><td class="rm-art" style="padding:0;font:15px/1.4 ${sans};text-align:center;color:#073e2e;">${url ? `<a class="rm-art" href="${e(url)}" style="display:block;color:#073e2e;">${images}</a>` : images}</td></tr>`;
+  const images = `<img class="rm-desktop" src="${image("desktop")}" alt="${label}" width="680" style="display:block;width:100%;height:auto;border:0">
+    <!--[if !mso]><!--><img class="rm-mobile" src="${image("mobile")}" alt="${label}" width="390" style="display:none;mso-hide:all;width:100%;height:auto;max-height:0;overflow:hidden;border:0"><!--<![endif]-->`;
+  return `<tr><td class="rm-art" style="font:15px/1.4 ${sans};text-align:center;color:#073e2e;">${url ? `<a class="rm-art" href="${e(url)}" style="display:block;color:#073e2e;">${images}</a>` : images}</td></tr>`;
 }
 
 function pick(p: CampaignEmailProduct, index: number, base: string) {
@@ -96,12 +96,10 @@ function pick(p: CampaignEmailProduct, index: number, base: string) {
   const photo = p.image && reefmasPhotoUrl(base, p.image, discount, index % 2 === 1);
   const label = discount ? p.title + " · " + discount + "% OFF" : p.title;
   const sale = original ? `<s class="rm-original" style="margin-left:3px;font-size:0.64em;font-weight:500;color:#806e5c;white-space:nowrap;letter-spacing:0;">${e(original)}</s>` : "";
-  // Two-up in small reading panes even when the inbox drops the head styles.
-  // Three capped columns fit the 636px desktop grid in the same fallback.
-  return `<div class="rm-column" style="width:49.99%;max-width:211px;display:inline-block;vertical-align:top;">
-    <table ${table} style="table-layout:fixed"><tr><td class="rm-gap${index >= 3 ? " rm-bottom" : ""}${index >= 4 ? " rm-last" : ""}" style="padding:0 5px ${index >= 4 ? 0 : 14}px">
+  return `<div class="rm-column" style="width:33.32%;display:inline-block;vertical-align:top;">
+    <table ${table} style="table-layout:fixed"><tr><td class="rm-gap${index >= 4 ? " rm-last" : ""}" style="padding:0 7px ${index >= 3 ? 0 : 19}px">
       <table ${table} class="rm-card" bgcolor="#fffdf4" style="background-color:#fffdf4;border:1px solid #edd8b4;border-radius:13px;box-shadow:0 2px 0 #dfc99a,0 4px 12px #59331014;table-layout:fixed;">
-        <tr><td><a href="${href}" style="display:block;"><img class="rm-photo" src="${e(photo || p.image || "")}" alt="${e(label)}" width="100%" style="border-radius:12px 12px 0 0;width:100%;max-width:100%;height:auto;display:block;border:0;font:14px/18px ${sans};color:#163f30;"></a></td></tr>
+        <tr><td><a href="${href}" style="display:block;"><img class="rm-photo" src="${e(photo || p.image || "")}" alt="${e(label)}" width="195" style="border-radius:12px 12px 0 0;width:100%;height:auto;display:block;border:0;font:14px/18px ${sans};color:#163f30;"></a></td></tr>
         <tr><td class="rm-copy" bgcolor="#fffdf4" style="color:#163f30;background-color:#fffdf4;border-radius:0 0 12px 12px;padding:11px 11px 12px;text-align:left;overflow-wrap:anywhere;word-break:break-word;">
           <table ${table} style="table-layout:fixed;">
             <tr><td class="rm-title" valign="top" height="39" style="font:765 17.5px/19px ${serif};letter-spacing:-.026em;"><a class="rm-product" href="${href}" style="text-decoration:none;color:#163f30;">${e(p.title)}</a></td></tr>
@@ -123,10 +121,7 @@ export function renderReefmasEmail(c: Content, options: Options) {
     const end = index % 3 === 2 ? "</tr>" : "";
     return `<!--[if mso]>${start}<td width="212" valign="top"><![endif]-->${pick(product, index, assetBaseUrl)}<!--[if mso]></td>${end}<![endif]-->`;
   }).join("");
-  // Gmail can rewrite a fluid table to a narrower pixel width. Target its
-  // injected <u> only on phones and cap the width at the actual reading pane.
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="x-apple-disable-message-reformatting">
   <meta name="color-scheme" content="light only">
   <meta name="supported-color-schemes" content="light only">
   <title>Mega Reefmas Sale</title>
@@ -136,25 +131,17 @@ export function renderReefmasEmail(c: Content, options: Options) {
     @font-face{font-family:DM;src:url('${e(assets)}dm-sans-v1.woff2') format('woff2');font-weight:400 900}
   </style>
   <style>
-    html,body,.rm-body{margin:0!important;padding:0!important;width:100%!important;max-width:100%!important}
     table{border-spacing:0;mso-table-lspace:0;mso-table-rspace:0}
     img{-ms-interpolation-mode:bicubic}
-    @media only screen and (min-width:561px){
-      .rm-grid{padding:0 3.25%!important}
-      .rm-column{width:33.32%!important;max-width:100%!important}
-      .rm-gap{padding:0 7px 19px!important}
-      .rm-bottom{padding-bottom:0!important}
-    }
     @media only screen and (min-width:561px) and (max-width:610px){
       .rm-title{font-size:15px!important;line-height:17px!important;height:34px!important}
       .rm-price{font-size:19px!important}
     }
     @media only screen and (max-width:560px){
-      u + .rm-body{width:100vw!important;max-width:100%!important}
-      .rm-canvas,.rm-paper,.rm-mobile{width:100%!important;max-width:100%!important}
       .rm-desktop{display:none!important;max-height:0!important;overflow:hidden!important}
       .rm-mobile{display:block!important;max-height:none!important}
-      .rm-column{width:49.99%!important;max-width:100%!important}
+      .rm-grid{padding:0 2.7%!important}
+      .rm-column{width:49.99%!important}
       .rm-gap{padding:0 6px 14px!important}
       .rm-photo{aspect-ratio:1.12;object-fit:cover}
       .rm-copy{padding:10px 10px 9px!important}
@@ -173,16 +160,16 @@ export function renderReefmasEmail(c: Content, options: Options) {
     }
     .rm-last{padding-bottom:0!important}
   </style></head>
-  <body class="rm-body rm-canvas" style="color-scheme:only light;supported-color-schemes:light only;margin:0!important;padding:0!important;width:100%;max-width:100%;background:#e7ede7;-webkit-text-size-adjust:100%;">
+  <body class="rm-canvas" style="color-scheme:only light;supported-color-schemes:light only;margin:0;padding:0;background:#e7ede7;-webkit-text-size-adjust:100%;">
     <div style="display:none;max-height:0;overflow:hidden;mso-hide:all">${e(c.preview || "")}</div>
-    <table ${table} class="rm-canvas" bgcolor="#e7ede7" style="width:100%;table-layout:fixed;border-collapse:collapse;margin:0;padding:0;background-color:#e7ede7;"><tr><td align="center" style="padding:0;">
+    <table ${table} class="rm-canvas" bgcolor="#e7ede7" style="background-color:#e7ede7;"><tr><td align="center">
       <!--[if mso]><table role="presentation" width="680" cellspacing="0" cellpadding="0"><tr><td><![endif]-->
-      <table ${table} class="rm-paper" bgcolor="#fff7e6" style="background-color:#fff7e6;width:100%;max-width:680px;table-layout:fixed;margin:0 auto">
+      <table ${table} class="rm-paper" bgcolor="#fff7e6" style="background-color:#fff7e6;max-width:680px;table-layout:fixed;margin:auto">
         ${artwork(assets, "hero", "jpg", "Corals Anonymous · Mega Reefmas Sale · Up to 75% off · Shop all deals", REEFMAS_SALE)}
         ${artwork(assets, "rewards", "gif", gift, REEFMAS_SALE)}
         ${artwork(assets, "bundle", "jpg", pack + " Choose your pack.", REEFMAS_BUNDLE)}
         ${artwork(assets, "picks-heading", "png", "Reefmas picks")}
-        <tr><td class="rm-grid" align="center" bgcolor="#fff9eb" style="background-color:#fff9eb;padding:0 4px;font-size:0;line-height:0;background-image:linear-gradient(#fff9eb,#fff6e0);">
+        <tr><td class="rm-grid" align="center" bgcolor="#fff9eb" style="background-color:#fff9eb;padding:0 3.25%;font-size:0;line-height:0;background-image:linear-gradient(#fff9eb,#fff6e0);">
           <!--[if mso]><table role="presentation" width="636" border="0" cellspacing="0" cellpadding="0"><![endif]-->${grid}<!--[if mso]></table><![endif]-->
         </td></tr>
         ${artwork(assets, "shop", "png", "Shop all deals", REEFMAS_SALE)}
