@@ -72,6 +72,13 @@ test("Reefmas delivers public artwork, six linked products, text fallback and re
     assert.equal(doc.querySelector(`meta[name="${name}"]`)?.getAttribute("content"), "light only");
   }
   assert.match(doc.body.style.colorScheme, /only light/);
+  assert.ok(doc.head.querySelector('meta[name="x-apple-disable-message-reformatting"]'));
+  // Width hints must be safe even before the phone applies responsive CSS.
+  for (const node of doc.querySelectorAll("table.rm-canvas,table.rm-paper,img")) {
+    assert.equal(node.getAttribute("width"), "100%");
+    assert.equal((node as HTMLElement).style.width, "100%");
+  }
+  assert.equal(doc.querySelector<HTMLElement>(".rm-paper")?.style.maxWidth, "680px");
   assert.doesNotMatch(result.html, /forced-color-adjust\s*:\s*none/i);
   for (const [selector, hex] of [[".rm-card", "#fffdf4"], [".rm-copy", "#fffdf4"], [".rm-footer", "#093929"]]) {
     for (const el of doc.querySelectorAll(selector)) {

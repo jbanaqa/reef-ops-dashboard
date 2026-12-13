@@ -132,6 +132,61 @@ const picks = require("../lib/marketing/reefmas-products.json");
       assert.ok(active[0].includes(columns === 3 ? "rewards-desktop-" : "rewards-mobile-"));
       await verifyColors();
     }
+    async function verifyReadingPane() {
+      const html = await editor.locator("iframe").getAttribute("srcdoc");
+      const reader = await browser.newPage();
+      await reader.route("**/*", route => route.abort());
+      try {
+        await reader.setContent(html);
+        // Simulate a reader wrapping the message, as well as rewriting the
+        // fluid table widths. The email must fit *inside* that pane.
+        await reader.evaluate(() => {
+          const message = document.createElement("div");
+          message.className = document.body.className;
+          message.style.cssText = "margin:8px;padding:8px;width:275px";
+          message.append(...document.body.childNodes);
+          const pane = document.createElement("div");
+          pane.style.padding = "0 16px";
+          pane.append(document.createElement("u"), message);
+          document.body.className = "";
+          document.body.append(pane);
+          for (const table of message.querySelectorAll("table.rm-canvas,table.rm-paper")) {
+            table.style.width = "275px";
+          }
+        });
+        for (const width of [320, 375, 390, 430]) {
+          await reader.setViewportSize({ width, height: 860 });
+          const bounds = await reader.evaluate(() => {
+            const edges = el => {
+              const box = el.getBoundingClientRect();
+              return [Math.round(box.left), Math.round(box.right)];
+            };
+            const panels = document.querySelectorAll("table.rm-canvas,.rm-paper,.rm-mobile,.rm-grid,.rm-footer");
+            return {
+              total: document.documentElement.scrollWidth,
+              panels: Array.from(panels, edges),
+              firstCard: edges(document.querySelector(".rm-card"))[0],
+            };
+          });
+          assert.equal(bounds.total, width);
+          assert.equal(bounds.panels.length, 9);
+          for (const panel of bounds.panels) assert.deepEqual(panel, [16, width - 16]);
+          assert.ok(bounds.firstCard >= 16 && bounds.firstCard <= 26);
+        }
+        // Inline-only readers still need two usable columns on a phone.
+        await reader.setContent(html.replace(/<style>[\s\S]*?<\/style>/g, ""));
+        for (const width of [320, 390, 680, 1200]) {
+          await reader.setViewportSize({ width, height: 860 });
+          const fallback = await reader.evaluate(() => {
+            const paper = document.querySelector(".rm-paper").getBoundingClientRect();
+            const cards = Array.from(document.querySelectorAll(".rm-column"));
+            const top = cards[0].getBoundingClientRect().top;
+            return [paper.left, paper.width, cards.filter(el => el.getBoundingClientRect().top === top).length];
+          });
+          assert.deepEqual(fallback, [Math.max(0, (width - 680) / 2), Math.min(width, 680), width < 680 ? 2 : 3]);
+        }
+      } finally { await reader.close(); }
+    }
     await openDraft("macroalgae-farms");
     assert.equal(await template.locator('option[value="corals-mega-reefmas"]').count(), 0);
     await openDraft("corals-anonymous");
@@ -145,6 +200,7 @@ const picks = require("../lib/marketing/reefmas-products.json");
     assert.equal(await address.isChecked(), true);
     await preview.getByText("123 Ocean Avenue", { exact: false }).first().waitFor();
     await verifyGrid(680, 3, picks);
+    await verifyReadingPane();
     await address.uncheck();
     await preview.getByText("123 Ocean Avenue", { exact: false }).first().waitFor({ state: "hidden" });
     await button(editor, "Products").click();
