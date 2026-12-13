@@ -66,6 +66,19 @@ test("Reefmas delivers public artwork, six linked products, text fallback and re
   const source = preset();
   const result = send(source);
   const doc = new JSDOM(result.html).window.document;
+  // Gmail mobile requires the lowercase "only" keyword even when the email
+  // declares no dark theme. Other clients may discard all styles in the head.
+  for (const name of ["color-scheme", "supported-color-schemes"]) {
+    assert.equal(doc.querySelector(`meta[name="${name}"]`)?.getAttribute("content"), "light only");
+  }
+  assert.match(doc.body.style.colorScheme, /only light/);
+  assert.doesNotMatch(result.html, /forced-color-adjust\s*:\s*none/i);
+  for (const [selector, hex] of [[".rm-card", "#fffdf4"], [".rm-copy", "#fffdf4"], [".rm-footer", "#093929"]]) {
+    for (const el of doc.querySelectorAll(selector)) {
+      assert.equal(el.getAttribute("bgcolor"), hex);
+      assert.ok(el.getAttribute("style")?.includes("background-color:" + hex));
+    }
+  }
   assert.equal(result.attachments, undefined);
   assert.ok(Buffer.byteLength(result.html) < 90 * 1024);
   assert.doesNotMatch(result.html, /data:image|<script|<video|<iframe/i);

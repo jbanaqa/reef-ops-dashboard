@@ -9,6 +9,48 @@ const serif = "Fraunces,Georgia,serif";
 const gift = "A Reefmas gift for you. $50 gift card when you spend $500+ or $100 when you spend $1,000+. One gift card per order, for use on a future purchase.";
 const pack = "Reefmas exclusive bundle. Red Coral and Codium in one limited-time macroalgae pack. 2 colonies for $74.99, was $99.99. Extra 20% off macroalgae with code DECKMYTANK.";
 
+// Gmail and Apple Mail use the light-only declarations in the head. Also
+// restore matching foregrounds and backgrounds in clients that expose a dark
+// preference or annotate recolored nodes (Outlook). Keep these rules separate
+// from the responsive CSS so clients that discard them keep the mobile layout.
+const lightPalette = {
+  canvas: "background-color:#e7ede7!important",
+  paper: "background-color:#fff7e6!important",
+  art: "color:#073e2e!important",
+  grid: "background-color:#fff9eb!important",
+  card: "background-color:#fffdf4!important;border-color:#edd8b4!important",
+  copy: "background-color:#fffdf4!important;color:#163f30!important",
+  photo: "color:#163f30!important",
+  product: "color:#163f30!important",
+  variant: "color:#716448!important",
+  price: "color:#a10e26!important",
+  original: "color:#806e5c!important",
+  link: "border-top-color:#e8d8ba!important",
+  shop: "color:#15533e!important",
+  footer: "background-color:#093929!important;border-top-color:#ecc06a!important;color:#f4e9ca!important",
+  name: "color:#f4e9ca!important",
+  address: "color:#f4e9ca!important",
+  nav: "color:#f0dfbf!important",
+  star: "color:#f2c068!important",
+};
+
+const colors = Object.entries(lightPalette);
+const lightStyles = `<style>
+    :root{color-scheme:only light;supported-color-schemes:light only}
+    @media (prefers-color-scheme:light),(prefers-color-scheme:dark){
+      .rm-footer{background-image:linear-gradient(105deg,#0b3626,#06432d,#0b3626)}
+    }
+    @media (prefers-color-scheme:dark){
+      ${colors.map(([name, rules]) => `.rm-${name}{${rules}}`).join("\n      ")}
+    }
+  </style>
+  <style>
+    ${colors.map(([name, rules]) => {
+      const cls = ".rm-" + name;
+      return `[data-ogsc] ${cls},[data-ogsb] ${cls},${cls}[data-ogsc],${cls}[data-ogsb]{${rules}}`;
+    }).join("\n    ")}
+  </style>`;
+
 function prices(product: CampaignEmailProduct) {
   const price = product.salePrice || "";
   const compare = product.compareAtPrice || "";
@@ -45,7 +87,7 @@ function artwork(base: string, section: string, extension: string, alt: string, 
   const label = e(alt);
   const images = `<img class="rm-desktop" src="${image("desktop")}" alt="${label}" width="680" style="display:block;width:100%;height:auto;border:0">
     <!--[if !mso]><!--><img class="rm-mobile" src="${image("mobile")}" alt="${label}" width="390" style="display:none;mso-hide:all;width:100%;height:auto;max-height:0;overflow:hidden;border:0"><!--<![endif]-->`;
-  return `<tr><td style="font:15px/1.4 ${sans};text-align:center;color:#073e2e;">${url ? `<a href="${e(url)}" style="display:block;color:#073e2e;">${images}</a>` : images}</td></tr>`;
+  return `<tr><td class="rm-art" style="font:15px/1.4 ${sans};text-align:center;color:#073e2e;">${url ? `<a class="rm-art" href="${e(url)}" style="display:block;color:#073e2e;">${images}</a>` : images}</td></tr>`;
 }
 
 function pick(p: CampaignEmailProduct, index: number, base: string) {
@@ -53,17 +95,17 @@ function pick(p: CampaignEmailProduct, index: number, base: string) {
   const href = e(p.url);
   const photo = p.image && reefmasPhotoUrl(base, p.image, discount, index % 2 === 1);
   const label = discount ? p.title + " · " + discount + "% OFF" : p.title;
-  const sale = original ? `<s style="margin-left:3px;font-size:0.64em;font-weight:500;color:#806e5c;white-space:nowrap;letter-spacing:0;">${e(original)}</s>` : "";
+  const sale = original ? `<s class="rm-original" style="margin-left:3px;font-size:0.64em;font-weight:500;color:#806e5c;white-space:nowrap;letter-spacing:0;">${e(original)}</s>` : "";
   return `<div class="rm-column" style="width:33.32%;display:inline-block;vertical-align:top;">
     <table ${table} style="table-layout:fixed"><tr><td class="rm-gap${index >= 4 ? " rm-last" : ""}" style="padding:0 7px ${index >= 3 ? 0 : 19}px">
-      <table ${table} bgcolor="#fffdf4" style="border:1px solid #edd8b4;border-radius:13px;box-shadow:0 2px 0 #dfc99a,0 4px 12px #59331014;table-layout:fixed;">
+      <table ${table} class="rm-card" bgcolor="#fffdf4" style="background-color:#fffdf4;border:1px solid #edd8b4;border-radius:13px;box-shadow:0 2px 0 #dfc99a,0 4px 12px #59331014;table-layout:fixed;">
         <tr><td><a href="${href}" style="display:block;"><img class="rm-photo" src="${e(photo || p.image || "")}" alt="${e(label)}" width="195" style="border-radius:12px 12px 0 0;width:100%;height:auto;display:block;border:0;font:14px/18px ${sans};color:#163f30;"></a></td></tr>
-        <tr><td class="rm-copy" style="padding:11px 11px 12px;text-align:left;overflow-wrap:anywhere;word-break:break-word;">
+        <tr><td class="rm-copy" bgcolor="#fffdf4" style="color:#163f30;background-color:#fffdf4;border-radius:0 0 12px 12px;padding:11px 11px 12px;text-align:left;overflow-wrap:anywhere;word-break:break-word;">
           <table ${table} style="table-layout:fixed;">
-            <tr><td class="rm-title" valign="top" height="39" style="font:765 17.5px/19px ${serif};letter-spacing:-.026em;"><a href="${href}" style="text-decoration:none;color:#163f30;">${e(p.title)}</a></td></tr>
+            <tr><td class="rm-title" valign="top" height="39" style="font:765 17.5px/19px ${serif};letter-spacing:-.026em;"><a class="rm-product" href="${href}" style="text-decoration:none;color:#163f30;">${e(p.title)}</a></td></tr>
             <tr><td class="rm-variant" style="font:13px/16px ${sans};color:#716448;padding:4px 0 10px;">${p.variantLabel ? e(p.variantLabel) : "&nbsp;"}</td></tr>
             <tr><td class="rm-price" style="font:850 21px/1.1 ${sans};letter-spacing:-.04em;color:#a10e26;padding-bottom:9px;">${e(price)} ${sale}</td></tr>
-            <tr><td class="rm-link" style="border-top:1px solid #e8d8ba;padding-top:8px;font:800 14px/18px ${sans};"><a href="${href}" style="display:block;text-decoration:none;color:#15533e;"><span style="float:right;font-size:17px;">⟶</span>Shop now</a></td></tr>
+            <tr><td class="rm-link" style="border-top:1px solid #e8d8ba;padding-top:8px;font:800 14px/18px ${sans};"><a class="rm-shop" href="${href}" style="display:block;text-decoration:none;color:#15533e;"><span class="rm-shop" style="float:right;font-size:17px;">⟶</span>Shop now</a></td></tr>
           </table>
         </td></tr>
       </table>
@@ -80,7 +122,10 @@ export function renderReefmasEmail(c: Content, options: Options) {
     return `<!--[if mso]>${start}<td width="212" valign="top"><![endif]-->${pick(product, index, assetBaseUrl)}<!--[if mso]></td>${end}<![endif]-->`;
   }).join("");
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="color-scheme" content="light"><title>Mega Reefmas Sale</title>
+  <meta name="color-scheme" content="light only">
+  <meta name="supported-color-schemes" content="light only">
+  <title>Mega Reefmas Sale</title>
+  ${lightStyles}
   <style>
     @font-face{font-family:Fraunces;src:url('${e(assets)}fraunces-v1.woff2') format('woff2');font-weight:600 900}
     @font-face{font-family:DM;src:url('${e(assets)}dm-sans-v1.woff2') format('woff2');font-weight:400 900}
@@ -115,25 +160,25 @@ export function renderReefmasEmail(c: Content, options: Options) {
     }
     .rm-last{padding-bottom:0!important}
   </style></head>
-  <body style="margin:0;padding:0;background:#e7ede7;-webkit-text-size-adjust:100%;">
+  <body class="rm-canvas" style="color-scheme:only light;supported-color-schemes:light only;margin:0;padding:0;background:#e7ede7;-webkit-text-size-adjust:100%;">
     <div style="display:none;max-height:0;overflow:hidden;mso-hide:all">${e(c.preview || "")}</div>
-    <table ${table} bgcolor="#e7ede7"><tr><td align="center">
+    <table ${table} class="rm-canvas" bgcolor="#e7ede7" style="background-color:#e7ede7;"><tr><td align="center">
       <!--[if mso]><table role="presentation" width="680" cellspacing="0" cellpadding="0"><tr><td><![endif]-->
-      <table ${table} bgcolor="#fff7e6" style="max-width:680px;table-layout:fixed;margin:auto">
+      <table ${table} class="rm-paper" bgcolor="#fff7e6" style="background-color:#fff7e6;max-width:680px;table-layout:fixed;margin:auto">
         ${artwork(assets, "hero", "jpg", "Corals Anonymous · Mega Reefmas Sale · Up to 75% off · Shop all deals", REEFMAS_SALE)}
         ${artwork(assets, "rewards", "gif", gift, REEFMAS_SALE)}
         ${artwork(assets, "bundle", "jpg", pack + " Choose your pack.", REEFMAS_BUNDLE)}
         ${artwork(assets, "picks-heading", "png", "Reefmas picks")}
-        <tr><td class="rm-grid" align="center" bgcolor="#fff9eb" style="padding:0 3.25%;font-size:0;line-height:0;background-image:linear-gradient(#fff9eb,#fff6e0);">
+        <tr><td class="rm-grid" align="center" bgcolor="#fff9eb" style="background-color:#fff9eb;padding:0 3.25%;font-size:0;line-height:0;background-image:linear-gradient(#fff9eb,#fff6e0);">
           <!--[if mso]><table role="presentation" width="636" border="0" cellspacing="0" cellpadding="0"><![endif]-->${grid}<!--[if mso]></table><![endif]-->
         </td></tr>
         ${artwork(assets, "shop", "png", "Shop all deals", REEFMAS_SALE)}
-        <tr><td class="rm-footer" align="center" bgcolor="#093929" style="padding:27px 20px 31px;border-top:3px solid #ecc06a;color:#f4e9ca;font:12px/18px ${sans};background-image:linear-gradient(105deg,#0b3626,#06432d,#0b3626);">
-          <strong class="rm-name" style="display:block;font:700 20px/1.35 ${serif};letter-spacing:-.035em;margin-bottom:7px;">${e(organizationName)}</strong>
-          <a style="color:#f0dfbf;text-decoration:underline;text-underline-offset:3px;" href="https://coralsanonymous.com/">Visit our store</a>
-          <span style="color:#f2c068;">&nbsp; ✦ &nbsp;</span>
-          <a style="color:#f0dfbf;text-decoration:underline;text-underline-offset:3px;" href="${e(unsubscribe)}">Unsubscribe</a>
-          ${c.reefmas?.showPostalAddress && address ? `<div style="margin-top:7px;">${e(address)}</div>` : ""}
+        <tr><td class="rm-footer" align="center" bgcolor="#093929" style="background-color:#093929;padding:27px 20px 31px;border-top:3px solid #ecc06a;color:#f4e9ca;font:12px/18px ${sans};">
+          <strong class="rm-name" style="color:#f4e9ca;display:block;font:700 20px/1.35 ${serif};letter-spacing:-.035em;margin-bottom:7px;">${e(organizationName)}</strong>
+          <a class="rm-nav" style="color:#f0dfbf;text-decoration:underline;text-underline-offset:3px;" href="https://coralsanonymous.com/">Visit our store</a>
+          <span class="rm-star" style="color:#f2c068;">&nbsp; ✦ &nbsp;</span>
+          <a class="rm-nav" style="color:#f0dfbf;text-decoration:underline;text-underline-offset:3px;" href="${e(unsubscribe)}">Unsubscribe</a>
+          ${c.reefmas?.showPostalAddress && address ? `<div class="rm-address" style="color:#f4e9ca;margin-top:7px;">${e(address)}</div>` : ""}
         </td></tr>
       </table>
       <!--[if mso]></td></tr></table><![endif]-->

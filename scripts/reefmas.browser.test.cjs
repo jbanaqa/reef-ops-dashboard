@@ -81,6 +81,41 @@ const picks = require("../lib/marketing/reefmas-products.json");
     const preview = editor.frameLocator("iframe");
     const list = editor.getByRole("list", { name: "Selected products" });
     const currentTitles = () => list.locator(":scope > li > .mk-bf-product-info > div > strong").allTextContents();
+    async function verifyColors() {
+      const readColors = (simulateOutlook = false) => preview.locator("body").evaluate((body, outlook) => {
+        // Simulate inline recoloring both on the element and below a marked
+        // ancestor. Ordinary browser dark mode alone does not exercise Outlook.
+        const targets = [
+          [".rm-card", "background-color"], [".rm-copy", "background-color"],
+          [".rm-product", "color"], [".rm-variant", "color"], [".rm-price", "color"],
+          [".rm-original", "color"], [".rm-shop", "color"], [".rm-footer", "background-color"],
+          [".rm-name", "color"], [".rm-nav", "color"], [".rm-address", "color"],
+        ];
+        return targets.flatMap(([selector, prop]) => Array.from(body.querySelectorAll(selector), (el, i) => {
+          const before = el.style.cssText;
+          const marked = i % 2 ? el.parentElement : el;
+          const attr = prop === "color" ? "data-ogsc" : "data-ogsb";
+          if (outlook) {
+            marked.setAttribute(attr, getComputedStyle(el).getPropertyValue(prop));
+            el.style.setProperty(prop, "#333333");
+          }
+          const color = getComputedStyle(el).getPropertyValue(prop);
+          if (outlook) {
+            el.style.cssText = before;
+            marked.removeAttribute(attr);
+          }
+          return [selector, color];
+        }));
+      }, simulateOutlook);
+      await page.emulateMedia({ colorScheme: "light" });
+      const light = await readColors();
+      assert.equal(light.filter(([s]) => s === ".rm-product").length, 6);
+      assert.equal(light.filter(([s]) => s === ".rm-nav").length, 2);
+      assert.deepEqual(await readColors(true), light);
+      await page.emulateMedia({ colorScheme: "dark" });
+      assert.deepEqual(await readColors(), light);
+      await page.emulateMedia({ colorScheme: "light" });
+    }
     async function verifyGrid(width, columns, expected) {
       assert.equal(await editor.locator("iframe").evaluate(frame => frame.clientWidth), width);
       const rows = await preview.locator(".rm-column").evaluateAll(cards => cards.map(card => ({
@@ -95,6 +130,7 @@ const picks = require("../lib/marketing/reefmas-products.json");
       const active = await reward.evaluateAll(images => images.filter(item => getComputedStyle(item).display !== "none").map(item => item.src));
       assert.equal(active.length, 1);
       assert.ok(active[0].includes(columns === 3 ? "rewards-desktop-" : "rewards-mobile-"));
+      await verifyColors();
     }
     await openDraft("macroalgae-farms");
     assert.equal(await template.locator('option[value="corals-mega-reefmas"]').count(), 0);

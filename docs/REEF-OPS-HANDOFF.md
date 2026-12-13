@@ -2,6 +2,8 @@
 
 ### Corals Anonymous Mega Reefmas Sale — December 13, 2026
 
+Keep both lowercase light-only meta tags in the email head. The Reefmas renderer also restores product and footer colors in clients that support dark mode rules or use Outlook color attributes. Keep those styles separate from responsive layout rules. Test the email with its links and editable prices intact. Some clients can still recolor it. Browser comparisons at 680, 390 and 320 pixels matched in light, dark preference and Chromium auto dark modes with the same GIF frame.
+
 The built-in Mega Reefmas Sale preset is available under Corals Anonymous campaigns and reusable templates. Choose Products → Replace to swap any of the six manual picks or use the arrows to reorder. Each replacement uses an available Shopify variant with a photo and captures its label, link and prices when chosen. Recheck prices and stock before scheduling. The business address defaults on for this preset and the footer switch applies only to this email.
 
 The hero, reward tiers and bundle are fixed artwork. Keep the versioned public files available for previously sent messages. Both reward GIFs loop every 4.8 seconds and have a complete static first frame. Production email uses the dashboard APP_BASE_URL for the public artwork and product thumbnails. This template does not create discounts or issue gift cards. It does not seed a campaign, alter flow content or change sending settings. Deploy the dashboard and scheduled worker together. Run marketing:test and node scripts/reefmas.browser.test.cjs for the isolated preset, saved picks, brand boundaries and responsive layout checks.
