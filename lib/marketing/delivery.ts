@@ -19,7 +19,9 @@ import { currentMarketingBrand, marketingEnv } from "./context";
 import { marketingBrand } from "./brands";
 import { macroNewsletterText } from "./macro-newsletters";
 import { reefDesignDefaults, resolveReefSocialContent, type ReefDesign } from "./corals-reef";
-import { blackFridayCampaignBrand, blackFridayPlainText, validateBlackFridayCampaign, validateBlackFridayEmailSize } from "./black-friday";
+import { campaignDesignBrand, validateCampaignDesign, validateCampaignEmailSize } from "./campaign-designs";
+import { blackFridayPlainText } from "./black-friday";
+import { reefmasPlainText } from "./reefmas-email";
 import { macroBlackFridayPlainText } from "./macro-black-friday-email";
 
 function coralsReefText(c: Content, d: ReefDesign, unsubscribe: string, address: string, name: string | undefined, organizationName: string) {
@@ -85,9 +87,9 @@ export type Delivery = {
   /** Invoked after asynchronous preparation, immediately before contacting the provider. */
   beforeSend?: () => Promise<void>;
 };
-export function blackFridayDeliveryOrigin() {
+export function campaignDeliveryOrigin() {
   try { return new URL(safeUrl(marketingEnv("APP_BASE_URL"))).origin; }
-  catch { throw new Error("Set the public Reef Ops HTTPS URL before sending a Black Friday email."); }
+  catch { throw new Error("Set the public Reef Ops HTTPS URL before sending this campaign."); }
 }
 
 export function emailBody(
@@ -97,13 +99,13 @@ export function emailBody(
 ) {
   const effectiveContent = content(withBranding(m.content, m.branding));
   const reefDesign = effectiveContent.layout === "corals-reef" ? effectiveContent.reefDesign || reefDesignDefaults("message") : undefined;
-  const blackFridayBrand = blackFridayCampaignBrand(effectiveContent.layout);
-  if (blackFridayBrand) {
-    if (currentMarketingBrand() !== blackFridayBrand)
-      throw new Error(`The Black Friday template is for ${marketingBrand(blackFridayBrand).name}.`);
-    validateBlackFridayCampaign(effectiveContent);
+  const designBrand = campaignDesignBrand(effectiveContent.layout);
+  if (designBrand) {
+    if (currentMarketingBrand() !== designBrand)
+      throw new Error(`This campaign template is for ${marketingBrand(designBrand).name}.`);
+    validateCampaignDesign(effectiveContent);
   }
-  const attachOnlyRendered = !!blackFridayBrand || !!reefDesign || effectiveContent.layout === "macro-newsletter" && !!effectiveContent.macroNewsletter;
+  const attachOnlyRendered = !!designBrand || !!reefDesign || effectiveContent.layout === "macro-newsletter" && !!effectiveContent.macroNewsletter;
   let html = render(
     effectiveContent,
     m.unsubscribe,
@@ -111,9 +113,9 @@ export function emailBody(
     m.profileName,
     organizationName,
     m.branding,
-    blackFridayBrand ? blackFridayDeliveryOrigin() : undefined,
+    designBrand ? campaignDeliveryOrigin() : undefined,
   );
-  if (blackFridayBrand) validateBlackFridayEmailSize(html);
+  if (designBrand) validateCampaignEmailSize(html);
   const attachments: {
     filename: string;
     content: string;
@@ -166,7 +168,9 @@ export function emailBody(
   return {
     html,
     attachments: attachments.length ? attachments : undefined,
-    text: effectiveContent.layout === "macro-black-friday"
+    text: effectiveContent.layout === "reefmas"
+      ? reefmasPlainText(effectiveContent, m.unsubscribe, address, organizationName)
+      : effectiveContent.layout === "macro-black-friday"
       ? macroBlackFridayPlainText(effectiveContent, m.unsubscribe, m.branding?.showPostalAddress ? address : "", organizationName)
       : effectiveContent.layout === "black-friday"
       ? blackFridayPlainText(effectiveContent, m.unsubscribe, effectiveContent.showPostalAddress ? address : "", organizationName)

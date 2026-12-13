@@ -1,6 +1,6 @@
 import products from "./black-friday-products.json";
 import todayProducts from "./black-friday-today-products.json";
-import type { MarketingBrand } from "./brands";
+import { productCards, record, shopUrl, shortText } from "./corals-product-cards";
 import type { CampaignEmailProduct, Content } from "./rules";
 
 const storefront = "https://coralsanonymous.com";
@@ -9,11 +9,6 @@ export const BLACK_FRIDAY_MAX_SECTION_PRODUCTS = 8;
 export const BLACK_FRIDAY_DAILY_PRODUCTS = 3;
 export const BLACK_FRIDAY_TODAY_GRID_PRODUCTS = 4;
 export const BLACK_FRIDAY_TODAY_DEADLINE = "2026-11-28T08:00:00.000Z";
-
-export function blackFridayCampaignBrand(layout: unknown): MarketingBrand | undefined {
-  if (layout === "black-friday") return "corals-anonymous";
-  if (layout === "macro-black-friday") return "macroalgae-farms";
-}
 
 export type BlackFridayCollection = {
   id: string;
@@ -85,63 +80,6 @@ export const blackFridayTodayCampaignTemplate = {
   } satisfies Content,
 };
 
-function record(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" ? value as Record<string, unknown> : {};
-}
-
-function shortText(value: unknown, limit: number) {
-  return typeof value === "string" ? value.trim().slice(0, limit) : "";
-}
-
-function httpsUrl(value: unknown, message: string) {
-  const raw = shortText(value, 501);
-  let url: URL;
-  try { url = new URL(raw); }
-  catch { throw new Error(message); }
-  if (url.protocol !== "https:" || url.username || url.password || url.href.length > 500)
-    throw new Error(message);
-  return url;
-}
-
-function shopUrl(value: unknown, path?: RegExp) {
-  const message = path?.source.includes("collections")
-    ? "Use a Corals Anonymous collection URL for the section link."
-    : "Use a Corals Anonymous storefront URL.";
-  const url = httpsUrl(value, message);
-  if (!["coralsanonymous.com", "www.coralsanonymous.com"].includes(url.host) || (path && !path.test(url.pathname)))
-    throw new Error(message);
-  return url.href;
-}
-
-function productCards(value: unknown, limit: number) {
-  if (!Array.isArray(value)) return [];
-  if (value.length > limit) throw new Error(`Choose up to ${limit} products for this section.`);
-  const seen = new Set<string>();
-  const cards: CampaignEmailProduct[] = [];
-  for (const data of value) {
-    const item = record(data);
-    const title = shortText(item.title, 200);
-    if (!title) throw new Error("Every selected product needs a name.");
-    const url = shopUrl(item.url, /^\/products\/[a-z0-9-]+\/?$/i);
-    const handle = new URL(url).pathname.split("/")[2].toLowerCase();
-    if (seen.has(handle)) continue;
-    seen.add(handle);
-    cards.push({
-      id: shortText(item.id, 100) || handle,
-      title,
-      url,
-      ...(item.image ? { image: httpsUrl(item.image, "Use an HTTPS product image URL.").href } : {}),
-      ...(item.salePrice ? { salePrice: shortText(item.salePrice, 80) } : {}),
-      ...(item.compareAtPrice ? { compareAtPrice: shortText(item.compareAtPrice, 80) } : {}),
-      ...(item.button ? { button: shortText(item.button, 80) } : {}),
-      ...(item.showSalePrice === false ? { showSalePrice: false } : {}),
-      ...(item.showCompareAtPrice === false ? { showCompareAtPrice: false } : {}),
-      ...(item.showButton === false ? { showButton: false } : {}),
-    });
-  }
-  return cards;
-}
-
 export function normalizeBlackFriday(value: unknown): BlackFridayDesign {
   const design = record(value);
   const sections: unknown[] = Array.isArray(design.sections) ? design.sections : [];
@@ -188,12 +126,6 @@ export function validateBlackFridayCampaign(source: Content) {
     if (!!section.linkLabel !== !!section.linkUrl)
       throw new Error(`Add both the link text and collection URL for ${section.title}, or leave both blank.`);
   }
-}
-
-export function validateBlackFridayEmailSize(html: string) {
-  // Leave space for the sender's link rewriting below the inbox clipping limit.
-  if (new TextEncoder().encode(html).length > 90 * 1024)
-    throw new Error("This email is too long. Remove some products or collection sections before sending.");
 }
 
 export function blackFridaySalePrice(product: CampaignEmailProduct) {

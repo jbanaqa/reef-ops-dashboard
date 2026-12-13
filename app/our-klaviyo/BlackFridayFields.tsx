@@ -34,11 +34,12 @@ function ProductThumbnail({ product }: { product: CampaignEmailProduct }) {
   return <img className="mk-bf-product-photo" width={40} height={40} alt="" loading="lazy" src={product.image} />;
 }
 
-export function BlackFridayProductPicker({ products, limit, onChange, editVariantLabel = false }: {
+function ProductSearch({ products, limit, onPick, showVariant, reefmas }: {
   products: CampaignEmailProduct[];
   limit: number;
-  onChange: (products: CampaignEmailProduct[]) => void;
-  editVariantLabel?: boolean;
+  onPick: (product: CampaignEmailProduct) => void;
+  showVariant: boolean;
+  reefmas: boolean;
 }) {
   const request = useMarketingRequest();
   const searchVersion = useRef(0);
@@ -60,8 +61,9 @@ export function BlackFridayProductPicker({ products, limit, onChange, editVarian
     setResults([]);
     setError("");
     try {
+      const view = reefmas ? "reefmas-products" : "black-friday-products";
       const result = await request<{ products: CampaignEmailProduct[] }>(
-        `/api/marketing?view=black-friday-products&q=${encodeURIComponent(terms)}`,
+        `/api/marketing?view=${view}&q=${encodeURIComponent(terms)}`,
       );
       if (version !== searchVersion.current) return;
       setResults(result.products);
@@ -75,34 +77,10 @@ export function BlackFridayProductPicker({ products, limit, onChange, editVarian
     }
   }
 
-  return <div className="mk-bf-product-picker">
-    <div className="mk-bf-product-count"><strong>Selected products</strong><span>{products.length} / {limit}</span></div>
-    {products.length === 0 && <p>Search Shopify to add products to this section.</p>}
-    {products.length > 0 && <ul className="mk-bf-product-list" aria-label="Selected products">
-      {products.map((product, index) => <li key={product.id}>
-        <div className="mk-bf-product-info">
-          <ProductThumbnail product={product} />
-          <div><strong>{product.title}</strong>{product.salePrice && <span>{product.salePrice}</span>}</div>
-        </div>
-        {editVariantLabel && <label>Variant label
-          <input
-            aria-label={`Variant label for ${product.title}`}
-            value={product.variantLabel || ""}
-            maxLength={120}
-            onChange={event => onChange(products.map((current, itemIndex) =>
-              itemIndex === index ? { ...current, variantLabel: event.target.value } : current,
-            ))}
-          />
-        </label>}
-        <div className="mk-campaign-builder-actions">
-          <button type="button" aria-label={`Move ${product.title} up`} disabled={index === 0} onClick={() => onChange(move(products, index, -1))}>↑</button>
-          <button type="button" aria-label={`Move ${product.title} down`} disabled={index === products.length - 1} onClick={() => onChange(move(products, index, 1))}>↓</button>
-          <button type="button" aria-label={`Remove ${product.title}`} onClick={() => onChange(products.filter((_, itemIndex) => itemIndex !== index))}>Remove</button>
-        </div>
-      </li>)}
-    </ul>}
+  return <>
     <label>Find a Shopify product
       <input
+        autoFocus={reefmas}
         value={query}
         maxLength={120}
         placeholder="Search by name"
@@ -123,7 +101,7 @@ export function BlackFridayProductPicker({ products, limit, onChange, editVarian
       />
     </label>
     <button type="button" disabled={searching || !query.trim()} onClick={search}>{searching ? "Searching…" : "Search products"}</button>
-    {products.length === limit && <p>Remove a product to make room for another.</p>}
+    {!reefmas && products.length === limit && <p>Remove a product to make room for another.</p>}
     {error && <p role="alert" className="mk-editor-error">{error}</p>}
     {searched && !results.length && <p role="status">No matching available products. Try a shorter name.</p>}
     {results.length > 0 && <ul className="mk-bf-product-list" aria-label="Shopify search results">
@@ -132,17 +110,87 @@ export function BlackFridayProductPicker({ products, limit, onChange, editVarian
         return <li key={product.id}>
           <div className="mk-bf-product-info">
             <ProductThumbnail product={product} />
-            <div><strong>{product.title}</strong>{editVariantLabel && product.variantLabel && <span>{product.variantLabel}</span>}{product.salePrice && <span>{product.salePrice}</span>}</div>
+            <div><strong>{product.title}</strong>{showVariant && product.variantLabel && <span>{product.variantLabel}</span>}{product.salePrice && <span>{product.salePrice}</span>}</div>
           </div>
           <button
             type="button"
-            aria-label={selected ? `${product.title} is selected` : `Add ${product.title}`}
-            disabled={selected || products.length >= limit}
-            onClick={() => onChange([...products, editVariantLabel ? product : { ...product, button: "View deal" }])}
-          >{selected ? "Selected" : "Add"}</button>
+            aria-label={selected ? `${product.title} is selected` : `${reefmas ? "Choose" : "Add"} ${product.title}`}
+            disabled={selected || (!reefmas && products.length >= limit)}
+            onClick={() => onPick(product)}
+          >{selected ? "Selected" : reefmas ? "Choose" : "Add"}</button>
         </li>;
       })}
     </ul>}
+  </>;
+}
+
+export function BlackFridayProductPicker({ products, limit, onChange, editVariantLabel = false, reefmas = false }: {
+  products: CampaignEmailProduct[];
+  limit: number;
+  onChange: (products: CampaignEmailProduct[]) => void;
+  editVariantLabel?: boolean;
+  reefmas?: boolean;
+}) {
+  const [replacing, setReplacing] = useState<number | null>(null);
+  const replaceButton = useRef<HTMLButtonElement>(null);
+  return <div className="mk-bf-product-picker">
+    <div className="mk-bf-product-count"><strong>Selected products</strong><span>{products.length} / {limit}</span></div>
+    {products.length === 0 && !reefmas && <p>Search Shopify to add products to this section.</p>}
+    {products.length > 0 && <ul className="mk-bf-product-list" aria-label="Selected products">
+      {products.map((product, index) => <li key={reefmas ? index : product.id}>
+        <div className="mk-bf-product-info">
+          {reefmas && <strong>{index + 1}</strong>}
+          <ProductThumbnail product={product} />
+          <div>
+            <strong>{product.title}</strong>
+            {reefmas && product.variantLabel && <span>{product.variantLabel}</span>}
+            {product.salePrice && <span>{product.salePrice}</span>}
+          </div>
+        </div>
+        {editVariantLabel && <label>Variant label
+          <input
+            aria-label={`Variant label for ${product.title}`}
+            value={product.variantLabel || ""}
+            maxLength={120}
+            onChange={event => onChange(products.map((current, itemIndex) =>
+              itemIndex === index ? { ...current, variantLabel: event.target.value } : current,
+            ))}
+          />
+        </label>}
+        <div className="mk-campaign-builder-actions">
+          <button type="button" aria-label={`Move ${product.title} up`} disabled={replacing !== null || index === 0} onClick={() => onChange(move(products, index, -1))}>↑</button>
+          <button type="button" aria-label={`Move ${product.title} down`} disabled={replacing !== null || index === products.length - 1} onClick={() => onChange(move(products, index, 1))}>↓</button>
+          {reefmas ? (
+            <button type="button"
+              ref={replacing === index ? replaceButton : undefined}
+              aria-expanded={replacing === index}
+              aria-label={`${replacing === index ? "Cancel replacing" : "Replace"} ${product.title}`}
+              onClick={() => setReplacing(replacing === index ? null : index)}
+            >{replacing === index ? "Cancel" : "Replace"}</button>
+          ) : (
+            <button type="button" aria-label={`Remove ${product.title}`} onClick={() => onChange(products.filter((_, itemIndex) => itemIndex !== index))}>Remove</button>
+          )}
+        </div>
+        {replacing === index && <ProductSearch
+          reefmas
+          showVariant
+          products={products}
+          limit={limit}
+          onPick={next => {
+            onChange(products.map((current, position) => position === index ? next : current));
+            setReplacing(null);
+            replaceButton.current?.focus();
+          }}
+        />}
+      </li>)}
+    </ul>}
+    {!reefmas && <ProductSearch
+      reefmas={false}
+      showVariant={editVariantLabel}
+      products={products}
+      limit={limit}
+      onPick={product => onChange([...products, editVariantLabel ? product : { ...product, button: "View deal" }])}
+    />}
   </div>;
 }
 

@@ -5,10 +5,12 @@ export default function EmailPreview({
   html,
   mobile,
   mobileWidth = 375,
+  desktopWidth = 640,
 }: {
   html: string;
   mobile: boolean;
   mobileWidth?: number;
+  desktopWidth?: number;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const observer = useRef<ResizeObserver | null>(null);
@@ -38,7 +40,7 @@ export default function EmailPreview({
       sandbox="allow-same-origin"
       onLoad={measure}
       srcDoc={html}
-      style={{ width: mobile ? mobileWidth : 640, maxWidth: "100%", height }}
+      style={{ width: mobile ? mobileWidth : desktopWidth, maxWidth: "100%", height }}
     />
   );
 }

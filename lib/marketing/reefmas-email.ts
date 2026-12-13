@@ -1,0 +1,142 @@
+import { escapeHtml as e, type CampaignEmailProduct, type Content } from "./rules";
+import { REEFMAS_BUNDLE, REEFMAS_SALE } from "./reefmas";
+import { reefmasPhotoUrl } from "./reefmas-photo-url";
+
+type Options = { assetBaseUrl: string; unsubscribe: string; address: string; organizationName: string };
+const table = 'role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0"';
+const sans = "DM,Arial,sans-serif";
+const serif = "Fraunces,Georgia,serif";
+const gift = "A Reefmas gift for you. $50 gift card when you spend $500+ or $100 when you spend $1,000+. One gift card per order, for use on a future purchase.";
+const pack = "Reefmas exclusive bundle. Red Coral and Codium in one limited-time macroalgae pack. 2 colonies for $74.99, was $99.99. Extra 20% off macroalgae with code DECKMYTANK.";
+
+function prices(product: CampaignEmailProduct) {
+  const price = product.salePrice || "";
+  const compare = product.compareAtPrice || "";
+  const amount = (v: string) => /^\$[\d,]+(?:\.\d\d)?$/.test(v) ? Number(v.replace(/[$,]/g, "")) : 0;
+  const now = amount(price);
+  const was = amount(compare);
+  const cheaper = now > 0 && was > now;
+  return { price, original: cheaper ? compare : "", discount: cheaper ? Math.round(100 * (was - now) / was) : 0 };
+}
+
+export function reefmasPlainText(c: Content, unsubscribe: string, address: string, organizationName: string) {
+  return [
+    "Mega Reefmas Sale · Up to 75% off",
+    "Shop all deals: " + REEFMAS_SALE,
+    gift,
+    pack,
+    "Choose your pack: " + REEFMAS_BUNDLE,
+    "Reefmas picks",
+    ...(c.reefmas?.products ?? []).map(p => {
+      const { price, original } = prices(p);
+      return [p.title, p.variantLabel, price, original && "Was " + original, p.url].filter(Boolean).join(" · ");
+    }),
+    "Shop all deals: " + REEFMAS_SALE,
+    organizationName,
+    c.reefmas?.showPostalAddress && address,
+    "Unsubscribe: " + unsubscribe,
+  ].filter(Boolean).join("\n\n");
+}
+
+// Default to a complete, fluid desktop image when a mail app strips media queries.
+// Both versions of the rewards panel are original animated GIFs with a complete first frame.
+function artwork(base: string, section: string, extension: string, alt: string, url?: string) {
+  const image = (size: string) => e(base + section + "-" + size + "-v1." + extension);
+  const label = e(alt);
+  const images = `<img class="rm-desktop" src="${image("desktop")}" alt="${label}" width="680" style="display:block;width:100%;height:auto;border:0">
+    <!--[if !mso]><!--><img class="rm-mobile" src="${image("mobile")}" alt="${label}" width="390" style="display:none;mso-hide:all;width:100%;height:auto;max-height:0;overflow:hidden;border:0"><!--<![endif]-->`;
+  return `<tr><td style="font:15px/1.4 ${sans};text-align:center;color:#073e2e;">${url ? `<a href="${e(url)}" style="display:block;color:#073e2e;">${images}</a>` : images}</td></tr>`;
+}
+
+function pick(p: CampaignEmailProduct, index: number, base: string) {
+  const { price, original, discount } = prices(p);
+  const href = e(p.url);
+  const photo = p.image && reefmasPhotoUrl(base, p.image, discount, index % 2 === 1);
+  const label = discount ? p.title + " · " + discount + "% OFF" : p.title;
+  const sale = original ? `<s style="margin-left:3px;font-size:0.64em;font-weight:500;color:#806e5c;white-space:nowrap;letter-spacing:0;">${e(original)}</s>` : "";
+  return `<div class="rm-column" style="width:33.32%;display:inline-block;vertical-align:top;">
+    <table ${table} style="table-layout:fixed"><tr><td class="rm-gap${index >= 4 ? " rm-last" : ""}" style="padding:0 7px ${index >= 3 ? 0 : 19}px">
+      <table ${table} bgcolor="#fffdf4" style="border:1px solid #edd8b4;border-radius:13px;box-shadow:0 2px 0 #dfc99a,0 4px 12px #59331014;table-layout:fixed;">
+        <tr><td><a href="${href}" style="display:block;"><img class="rm-photo" src="${e(photo || p.image || "")}" alt="${e(label)}" width="195" style="border-radius:12px 12px 0 0;width:100%;height:auto;display:block;border:0;font:14px/18px ${sans};color:#163f30;"></a></td></tr>
+        <tr><td class="rm-copy" style="padding:11px 11px 12px;text-align:left;overflow-wrap:anywhere;word-break:break-word;">
+          <table ${table} style="table-layout:fixed;">
+            <tr><td class="rm-title" valign="top" height="39" style="font:765 17.5px/19px ${serif};letter-spacing:-.026em;"><a href="${href}" style="text-decoration:none;color:#163f30;">${e(p.title)}</a></td></tr>
+            <tr><td class="rm-variant" style="font:13px/16px ${sans};color:#716448;padding:4px 0 10px;">${p.variantLabel ? e(p.variantLabel) : "&nbsp;"}</td></tr>
+            <tr><td class="rm-price" style="font:850 21px/1.1 ${sans};letter-spacing:-.04em;color:#a10e26;padding-bottom:9px;">${e(price)} ${sale}</td></tr>
+            <tr><td class="rm-link" style="border-top:1px solid #e8d8ba;padding-top:8px;font:800 14px/18px ${sans};"><a href="${href}" style="display:block;text-decoration:none;color:#15533e;"><span style="float:right;font-size:17px;">⟶</span>Shop now</a></td></tr>
+          </table>
+        </td></tr>
+      </table>
+    </td></tr></table>
+  </div>`;
+}
+
+export function renderReefmasEmail(c: Content, options: Options) {
+  const { assetBaseUrl, unsubscribe, address, organizationName } = options;
+  const assets = assetBaseUrl + "/api/marketing/reefmas-assets/";
+  const grid = (c.reefmas?.products ?? []).map((product, index) => {
+    const start = index % 3 === 0 ? "<tr>" : "";
+    const end = index % 3 === 2 ? "</tr>" : "";
+    return `<!--[if mso]>${start}<td width="212" valign="top"><![endif]-->${pick(product, index, assetBaseUrl)}<!--[if mso]></td>${end}<![endif]-->`;
+  }).join("");
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light"><title>Mega Reefmas Sale</title>
+  <style>
+    @font-face{font-family:Fraunces;src:url('${e(assets)}fraunces-v1.woff2') format('woff2');font-weight:600 900}
+    @font-face{font-family:DM;src:url('${e(assets)}dm-sans-v1.woff2') format('woff2');font-weight:400 900}
+  </style>
+  <style>
+    table{border-spacing:0;mso-table-lspace:0;mso-table-rspace:0}
+    img{-ms-interpolation-mode:bicubic}
+    @media only screen and (min-width:561px) and (max-width:610px){
+      .rm-title{font-size:15px!important;line-height:17px!important;height:34px!important}
+      .rm-price{font-size:19px!important}
+    }
+    @media only screen and (max-width:560px){
+      .rm-desktop{display:none!important;max-height:0!important;overflow:hidden!important}
+      .rm-mobile{display:block!important;max-height:none!important}
+      .rm-grid{padding:0 2.7%!important}
+      .rm-column{width:49.99%!important}
+      .rm-gap{padding:0 6px 14px!important}
+      .rm-photo{aspect-ratio:1.12;object-fit:cover}
+      .rm-copy{padding:10px 10px 9px!important}
+      .rm-title{height:35px!important;font-size:16px!important;line-height:17.5px!important}
+      .rm-variant{font-size:12px!important;line-height:15px!important;padding:4px 0 8px!important}
+      .rm-price{font-size:20px!important;padding-bottom:8px!important}
+      .rm-link{font-size:13px!important;padding-top:7px!important}
+      .rm-footer{padding:21px 8px 23px!important}
+      .rm-name{font-size:18px!important}
+    }
+    @media only screen and (max-width:365px){
+      .rm-title{font-size:14px!important;line-height:16px!important;height:32px!important}
+      .rm-price{font-size:17px!important}
+      .rm-gap{padding:0 4px 12px!important}
+      .rm-copy{padding:8px!important}
+    }
+    .rm-last{padding-bottom:0!important}
+  </style></head>
+  <body style="margin:0;padding:0;background:#e7ede7;-webkit-text-size-adjust:100%;">
+    <div style="display:none;max-height:0;overflow:hidden;mso-hide:all">${e(c.preview || "")}</div>
+    <table ${table} bgcolor="#e7ede7"><tr><td align="center">
+      <!--[if mso]><table role="presentation" width="680" cellspacing="0" cellpadding="0"><tr><td><![endif]-->
+      <table ${table} bgcolor="#fff7e6" style="max-width:680px;table-layout:fixed;margin:auto">
+        ${artwork(assets, "hero", "jpg", "Corals Anonymous · Mega Reefmas Sale · Up to 75% off · Shop all deals", REEFMAS_SALE)}
+        ${artwork(assets, "rewards", "gif", gift, REEFMAS_SALE)}
+        ${artwork(assets, "bundle", "jpg", pack + " Choose your pack.", REEFMAS_BUNDLE)}
+        ${artwork(assets, "picks-heading", "png", "Reefmas picks")}
+        <tr><td class="rm-grid" align="center" bgcolor="#fff9eb" style="padding:0 3.25%;font-size:0;line-height:0;background-image:linear-gradient(#fff9eb,#fff6e0);">
+          <!--[if mso]><table role="presentation" width="636" border="0" cellspacing="0" cellpadding="0"><![endif]-->${grid}<!--[if mso]></table><![endif]-->
+        </td></tr>
+        ${artwork(assets, "shop", "png", "Shop all deals", REEFMAS_SALE)}
+        <tr><td class="rm-footer" align="center" bgcolor="#093929" style="padding:27px 20px 31px;border-top:3px solid #ecc06a;color:#f4e9ca;font:12px/18px ${sans};background-image:linear-gradient(105deg,#0b3626,#06432d,#0b3626);">
+          <strong class="rm-name" style="display:block;font:700 20px/1.35 ${serif};letter-spacing:-.035em;margin-bottom:7px;">${e(organizationName)}</strong>
+          <a style="color:#f0dfbf;text-decoration:underline;text-underline-offset:3px;" href="https://coralsanonymous.com/">Visit our store</a>
+          <span style="color:#f2c068;">&nbsp; ✦ &nbsp;</span>
+          <a style="color:#f0dfbf;text-decoration:underline;text-underline-offset:3px;" href="${e(unsubscribe)}">Unsubscribe</a>
+          ${c.reefmas?.showPostalAddress && address ? `<div style="margin-top:7px;">${e(address)}</div>` : ""}
+        </td></tr>
+      </table>
+      <!--[if mso]></td></tr></table><![endif]-->
+    </td></tr></table>
+  </body></html>`;
+}

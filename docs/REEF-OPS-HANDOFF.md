@@ -1,5 +1,11 @@
 # Reef Ops / Our Klaviyo — account-switch handoff
 
+### Corals Anonymous Mega Reefmas Sale — December 13, 2026
+
+The built-in Mega Reefmas Sale preset is available under Corals Anonymous campaigns and reusable templates. Choose Products → Replace to swap any of the six manual picks or use the arrows to reorder. Each replacement uses an available Shopify variant with a photo and captures its label, link and prices when chosen. Recheck prices and stock before scheduling. The business address defaults on for this preset and the footer switch applies only to this email.
+
+The hero, reward tiers and bundle are fixed artwork. Keep the versioned public files available for previously sent messages. Both reward GIFs loop every 4.8 seconds and have a complete static first frame. Production email uses the dashboard APP_BASE_URL for the public artwork and product thumbnails. This template does not create discounts or issue gift cards. It does not seed a campaign, alter flow content or change sending settings. Deploy the dashboard and scheduled worker together. Run marketing:test and node scripts/reefmas.browser.test.cjs for the isolated preset, saved picks, brand boundaries and responsive layout checks.
+
 ### Remove the Cart 15% final offer — November 19, 2026
 
 The user explicitly requested removing the new-customer 15% Abandoned Cart email. Optional cart.finalOfferEnabled=false removes it from active enrollment, map, flow templates and design previews while retaining the third saved step and sent reporting history. The first reminder remains three hours after verified abandonment; first-time buyers receive the 10% offer four hours after the actual first send. Returning customers still receive only the reminder. Consent, purchases, qualifying $100 merchandise, all-hours/independent Cart spacing, 72-hour recovery and seven-day 10% code lifetime stay unchanged. Saved three-step configs and sequenceVersion 2 remain backward compatible; no per-recipient configuration copies or migration are added.

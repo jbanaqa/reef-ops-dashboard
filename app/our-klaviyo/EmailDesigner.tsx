@@ -24,6 +24,7 @@ import MacroNewsletterFields from "./MacroNewsletterFields";
 import BlackFridayFields, { BlackFridayProductPicker } from "./BlackFridayFields";
 import { applyCoralsReefDesign, reefDesignDefaults } from "@/lib/marketing/corals-reef";
 import { MACRO_BLACK_FRIDAY_FEATURED_LIMIT, MACRO_BLACK_FRIDAY_GRID_LIMIT } from "@/lib/marketing/macro-black-friday";
+import { REEFMAS_PICK_COUNT } from "@/lib/marketing/reefmas";
 
 const emailLayoutNames: Record<EmailLayout, string> = {
   standard: "Standard",
@@ -36,6 +37,7 @@ const emailLayoutNames: Record<EmailLayout, string> = {
   "corals-reef": "Corals Anonymous · Reef cards",
   "black-friday": "Corals Anonymous · Black Friday Sale",
   "macro-black-friday": "Macroalgae Farms · Black Friday Sale",
+  reefmas: "Corals Anonymous · Mega Reefmas Sale",
 };
 
 export default function EmailDesigner({
@@ -106,6 +108,8 @@ export default function EmailDesigner({
   const isReef = visualLayout === "corals-reef" && !isMacro;
   const blackFriday = visualLayout === "black-friday" && !isMacro ? content.blackFriday : undefined;
   const macroBlackFriday = visualLayout === "macro-black-friday" && isMacro ? content.macroBlackFriday : undefined;
+  const reefmas = visualLayout === "reefmas" && !isMacro ? content.reefmas : undefined;
+  const isSalePreset = !!(blackFriday || macroBlackFriday || reefmas);
   const reef = content.reefDesign || (flowKey ? applyCoralsReefDesign(content, flowKey, flowStepIndex, flowBranch).reefDesign : undefined);
   const reefDefaults = reefDesignDefaults(reef?.variant || "cart");
   const cartCopy = content.template === "cart-recovery" || visualLayout === "cart-recovery";
@@ -115,7 +119,8 @@ export default function EmailDesigner({
     ...(content.productGridStyle || {}),
   };
   const [mobile, setMobile] = useState(false);
-  const [mobileWidth, setMobileWidth] = useState(375);
+  const desktopWidth = reefmas ? 680 : 640;
+  const [mobileWidth, setMobileWidth] = useState(reefmas ? 390 : 375);
   const [recipient, setRecipient] = useState("");
   const [work, setWork] = useState<"save" | "test" | null>(null);
   const working = work !== null;
@@ -211,7 +216,7 @@ export default function EmailDesigner({
   return (
     <dialog
       ref={dialog}
-      className={`mk-designer ${readOnly ? "is-read-only" : ""}`}
+      className={`mk-designer ${readOnly ? "is-read-only" : ""} ${reefmas ? "mk-reefmas-editor" : ""}`}
       aria-label="Email editor"
       onCancel={(e) => {
         e.preventDefault();
@@ -252,8 +257,8 @@ export default function EmailDesigner({
           <nav className="mk-designer-tabs" aria-label="Email editing sections">
             {(["content", "layout", "artwork", "footer", "test"] as const)
               .filter((tab) => tab !== "test" || !!onTest)
-              .filter((tab) => !blackFriday || tab !== "artwork")
-              .filter((tab) => !macroBlackFriday || (tab !== "artwork" && tab !== "footer"))
+              .filter((tab) => !isSalePreset || tab !== "artwork")
+              .filter((tab) => !macroBlackFriday || tab !== "footer")
               .map((tab) => (
                 <button
                   key={tab}
@@ -264,7 +269,7 @@ export default function EmailDesigner({
                    {tab === "content"
                       ? "Content"
                     : tab === "layout"
-                      ? macroBlackFriday ? "Products" : "Layout"
+                      ? macroBlackFriday || reefmas ? "Products" : "Layout"
                     : tab === "artwork"
                       ? "Artwork"
                       : tab === "footer"
@@ -282,13 +287,16 @@ export default function EmailDesigner({
               </section>
               <MacroNewsletterFields content={content} onChange={changeContent} panel="content" />
             </>}
-            {panel === "content" && (blackFriday || macroBlackFriday) && <section className="mk-editor-section">
+            {panel === "content" && isSalePreset && <section className="mk-editor-section">
               <h3>Inbox details</h3>
               <label>{subjectEditable ? "Subject" : "Preview subject"}<input readOnly={!subjectEditable} value={subject} onChange={event => onSubject(event.target.value)} /></label>
               <label>Preview text<input value={content.preview || ""} onChange={event => changeContent("preview", event.target.value)} /></label>
               {blackFriday && <button type="button" onClick={() => setPanel("layout")}>
                 {blackFriday.design === "today" ? "Edit products" : "Edit products and sections"}
               </button>}
+              {reefmas && <div className="mk-campaign-builder-actions">
+                <button type="button" onClick={() => setPanel("layout")}>Edit Reefmas picks</button>
+              </div>}
             </section>}
             {panel === "content" && macroBlackFriday && <section className="mk-editor-section">
               <h3>Sale message</h3>
@@ -297,7 +305,7 @@ export default function EmailDesigner({
               </label>
               <button type="button" onClick={() => setPanel("layout")}>Edit products</button>
             </section>}
-            {panel === "content" && !isNewsletter && !blackFriday && !macroBlackFriday &&
+            {panel === "content" && !isNewsletter && !isSalePreset &&
               (contentFields || (content.template === "campaign-sale" && visualLayout === "campaign-sale" ? (
                 <section className="mk-editor-section">
                   <h3>Inbox details</h3>
@@ -690,7 +698,7 @@ export default function EmailDesigner({
             {panel === "layout" && (
               <>
                 {isNewsletter && <section className="mk-editor-section"><h3>Newsletter layout</h3><p>Choose which sections to include. Remaining sections keep their approved layout. Edit their text in Content and pictures in Artwork.</p></section>}
-                {!isNewsletter && !blackFriday && !macroBlackFriday && <details className="mk-editor-section mk-editor-disclosure">
+                {!isNewsletter && !isSalePreset && <details className="mk-editor-section mk-editor-disclosure">
                   <summary><span>Email layout</span><small>{emailLayoutNames[visualLayout]}</small></summary>
                   <div className="mk-editor-disclosure-body">
                   <p>
@@ -1033,6 +1041,16 @@ export default function EmailDesigner({
                 )}
                 {isNewsletter && <MacroNewsletterFields content={content} onChange={changeContent} panel="products" />}
                 {blackFriday && <BlackFridayFields design={blackFriday} onChange={design => changeContent("blackFriday", design)} />}
+                {reefmas && <section className="mk-editor-section" aria-label="Reefmas picks">
+                  <h3>Reefmas picks</h3>
+                  <p>Replace a pick with a Shopify product or use the arrows to reorder the grid.</p>
+                  <BlackFridayProductPicker
+                    products={reefmas.products}
+                    limit={REEFMAS_PICK_COUNT}
+                    onChange={products => changeContent("reefmas", { ...reefmas, products })}
+                    reefmas
+                  />
+                </section>}
                 {macroBlackFriday && <>
                   <details className="mk-editor-section mk-editor-disclosure" open>
                     <summary><span>Featured products</span><small>{macroBlackFriday.featuredProducts.length} / {MACRO_BLACK_FRIDAY_FEATURED_LIMIT} products</small></summary>
@@ -1069,7 +1087,7 @@ export default function EmailDesigner({
               </>
             )}
             {panel === "artwork" && isNewsletter && <MacroNewsletterFields content={content} onChange={changeContent} panel="artwork" />}
-            {panel === "artwork" && !isNewsletter && !blackFriday && !macroBlackFriday && (
+            {panel === "artwork" && !isNewsletter && !isSalePreset && (
               <>
                 <div className="mk-editor-section">
                   <h3>Brand artwork</h3>
@@ -1119,13 +1137,20 @@ export default function EmailDesigner({
               </>
             )}
             {panel === "footer" && isNewsletter && <MacroNewsletterFields content={content} onChange={changeContent} panel="footer" />}
-            {panel === "footer" && blackFriday && <section className="mk-editor-section">
+            {panel === "footer" && (blackFriday || reefmas) && <section className="mk-editor-section">
               <h3>Footer details</h3>
               <p>The footer includes the store name and unsubscribe link. The mailing address follows your marketing settings.</p>
+              {reefmas && <label style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <input type="checkbox" style={{ width: "auto", margin: 0 }}
+                  checked={reefmas.showPostalAddress ?? true}
+                  onChange={event => changeContent("reefmas", { ...reefmas, showPostalAddress: event.target.checked })}
+                />
+                Show business address in this email
+              </label>}
               <label>Business mailing address<textarea readOnly rows={3} value={postalAddress} /></label>
               <p><a href={href("/our-klaviyo/settings")} target="_blank" rel="noreferrer">Open marketing settings</a></p>
             </section>}
-            {panel === "footer" && !isNewsletter && !blackFriday && !macroBlackFriday && (
+            {panel === "footer" && !isNewsletter && !isSalePreset && (
               <section className="mk-editor-section">
                 <h3>Footer content</h3>
                 {isReef ? <p>Closing and signature: Content → Flow design. Footer details use this brand&apos;s shared settings.</p> : <p>
@@ -1491,11 +1516,12 @@ export default function EmailDesigner({
                 >
                   <option value={320}>320 px · small</option>
                   <option value={375}>375 px · standard</option>
+                  {reefmas && <option value={390}>390 px · Reefmas</option>}
                   <option value={414}>414 px · large</option>
                 </select>
               </label>
             ) : (
-              <span>Desktop · up to 640 px</span>
+              <span>Desktop · up to {desktopWidth} px</span>
             )}
           </div>
           {notice && (
@@ -1511,7 +1537,7 @@ export default function EmailDesigner({
           <div className="mk-preview-scroll">
             <div
               className="mk-preview-envelope"
-              style={{ width: mobile ? mobileWidth : 640 }}
+              style={{ width: mobile ? mobileWidth : desktopWidth }}
             >
               <div className="mk-preview-inbox">
                 <span>Subject</span>
@@ -1525,6 +1551,7 @@ export default function EmailDesigner({
                   html={html}
                   mobile={mobile}
                   mobileWidth={mobileWidth}
+                  desktopWidth={desktopWidth}
                 />
               ) : (
                 <div className="mk-preview-empty">

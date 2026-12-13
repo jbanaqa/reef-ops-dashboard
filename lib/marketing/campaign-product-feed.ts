@@ -239,6 +239,24 @@ export async function manualNewsletterProducts(value: string): Promise<Newslette
   }));
 }
 
+export async function manualReefmasProducts(value: string): Promise<CampaignEmailProduct[]> {
+  if (currentMarketingBrand() !== "corals-anonymous") throw new Error("Choose Corals Anonymous to select Reefmas picks.");
+  return (await manualProductSearch(value)).flatMap(product => {
+    const [variant] = product.variants.nodes
+      .filter(v => v.availableForSale && (v.image?.url || product.featuredImage?.url))
+      .sort((a, b) => Number(a.price) - Number(b.price));
+    if (!variant) return [];
+    const card = emailProduct(product, variant);
+    const url = new URL("/products/" + product.handle, "https://coralsanonymous.com");
+    url.searchParams.set("variant", variant.id.split("/").at(-1)!);
+    return [{
+      ...card, url: url.href,
+      variantLabel: variant.title === "Default Title" ? undefined : variant.title?.trim(),
+      compareAtPrice: Number(variant.compareAtPrice) > Number(variant.price) ? card.compareAtPrice : undefined,
+    }];
+  });
+}
+
 export async function manualBlackFridayProducts(value: string): Promise<CampaignEmailProduct[]> {
   const macro = currentMarketingBrand() === "macroalgae-farms";
   return (await manualProductSearch(value)).map(product => {

@@ -46,6 +46,15 @@ button.mk-flow-node{font:inherit;text-align:left;cursor:pointer;color:inherit;wi
 .mk-bf-product-info{display:flex;align-items:center;gap:8px;min-width:0;font-size:13px;overflow-wrap:anywhere}
 .mk-bf-product-info span{display:block;margin-top:2px;color:var(--text-muted);font-size:12px}
 .mk-bf-product-photo{display:block;flex:none;object-fit:cover;border-radius:4px}
+.marketing .mk-reefmas-editor .mk-designer-tabs button[aria-pressed=true]{color:var(--on-brand,#fff)}
+.mk-reefmas-editor .mk-bf-product-picker{margin-top:10px;padding-top:10px}
+.mk-reefmas-editor .mk-bf-product-info>strong{flex:none;display:grid;place-items:center;width:21px;height:21px;border-radius:50%;background:var(--surface-muted);color:var(--brand);font-size:12px}
+.mk-reefmas-editor .mk-bf-product-info>div>strong{display:block}
+.mk-reefmas-editor .mk-bf-product-info span{display:inline-block}
+.mk-reefmas-editor .mk-bf-product-info span+span{margin-left:8px;color:var(--text-main);font-weight:600}
+.mk-reefmas-editor .mk-bf-product-list .mk-campaign-builder-actions{margin-top:6px}
+.mk-reefmas-editor .mk-bf-product-list .mk-campaign-builder-actions button:last-child{margin-left:auto}
+.mk-reefmas-editor .mk-bf-product-list>li:has(> .mk-campaign-builder-actions [aria-expanded=true]){border-color:var(--brand)}
 .marketing .mk-campaign-builder-actions button,.marketing .mk-campaign-add-row button{padding:7px 9px;font-size:12px}
 .mk-campaign-products{display:grid;gap:8px;margin-top:12px}
 .mk-campaign-feed-card{display:grid;gap:7px;padding:13px;border:1px solid var(--border);border-radius:8px;background:var(--surface)}

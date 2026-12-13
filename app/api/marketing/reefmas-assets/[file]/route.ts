@@ -1,0 +1,32 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+
+const mediaTypes = {
+  "hero-desktop-v1.jpg": "image/jpeg",
+  "hero-mobile-v1.jpg": "image/jpeg",
+  "rewards-desktop-v1.gif": "image/gif",
+  "rewards-mobile-v1.gif": "image/gif",
+  "bundle-desktop-v1.jpg": "image/jpeg",
+  "bundle-mobile-v1.jpg": "image/jpeg",
+  "picks-heading-desktop-v1.png": "image/png",
+  "picks-heading-mobile-v1.png": "image/png",
+  "shop-desktop-v1.png": "image/png",
+  "shop-mobile-v1.png": "image/png",
+  "fraunces-v1.woff2": "font/woff2",
+  "dm-sans-v1.woff2": "font/woff2",
+} as const;
+
+// Email clients need the original animated GIFs and artwork without dashboard login.
+export async function GET(_request: Request, context: { params: Promise<{ file: string }> }) {
+  const { file } = await context.params;
+  if (!Object.hasOwn(mediaTypes, file)) return new Response(null, { status: 404 });
+  const bytes = await readFile(join(process.cwd(), "public", "reefmas", file));
+  return new Response(new Uint8Array(bytes), {
+    headers: {
+      "Content-Type": mediaTypes[file as keyof typeof mediaTypes],
+      "Cache-Control": "public, max-age=31536000, immutable",
+      "Access-Control-Allow-Origin": "*",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+}

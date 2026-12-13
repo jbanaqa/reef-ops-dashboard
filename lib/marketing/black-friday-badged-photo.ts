@@ -1,24 +1,15 @@
 import sharp from "sharp";
-import badgeFont from "./black-friday-badge-glyphs.json";
+import { discountGlyphs } from "./deal-photo";
 
 const photoWidth = 360;
 const photoHeight = 312;
 const badgeWidth = 140;
 const badgeHeight = 50;
-const scale = 28 / badgeFont.unitsPerEm;
 
 function badgeArtwork(discount: number) {
-  // Outlines from the bundled SIL-OFL Barlow Black Italic font reproduce the
-  // same lettering on every server, independent of installed system fonts.
-  const glyphs = Array.from(`${discount}% OFF`, character =>
-    badgeFont.glyphs[character as keyof typeof badgeFont.glyphs]);
-  const textWidth = glyphs.reduce((width, glyph) => width + glyph.advance, 0) * scale;
-  let offset = 0;
-  const paths = glyphs.map(glyph => {
-    const path = glyph.path ? `<path d="${glyph.path}" transform="translate(${offset} 0)"/>` : "";
-    offset += glyph.advance;
-    return path;
-  }).join("");
+  const { paths, width, unitsPerEm } = discountGlyphs(discount);
+  const scale = 28 / unitsPerEm;
+  const textWidth = width * scale;
 
   return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${badgeWidth}" height="${badgeHeight}">
   <defs>

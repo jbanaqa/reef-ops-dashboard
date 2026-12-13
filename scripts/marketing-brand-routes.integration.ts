@@ -5,6 +5,7 @@ import type { Context } from "./cart-launch.integration";
 import { runWithMarketingBrand } from "../lib/marketing/context";
 import { defaultMacroCampaignContent } from "../lib/marketing/brands";
 import { blackFridayCampaignTemplate } from "../lib/marketing/black-friday";
+import { reefmasCampaignTemplate } from "../lib/marketing/reefmas";
 import { macroBlackFridayCampaignTemplate } from "../lib/marketing/macro-black-friday";
 import { defaultContent, withBranding } from "../lib/marketing/rules";
 import { newsletterTextDocument } from "../lib/marketing/newsletter-rich-text";
@@ -33,6 +34,38 @@ async function isolatedCampaigns(context: Context, work: (coralsShop: string, ma
 }
 
 export function registerMarketingBrandRouteTests(context: () => Context) {
+  test("Reefmas drafts, previews and reusable copies preserve manual picks in Corals only", async () => isolatedCampaigns(context(), async (coralsShop) => {
+    const { prisma } = context();
+    const api = await import("../app/api/marketing/route");
+    const source = structuredClone(reefmasCampaignTemplate.content);
+    source.reefmas.products.reverse();
+    source.reefmas.products[1] = { ...source.reefmas.products[1], title: "A new reef pick", id: "new", url: "https://coralsanonymous.com/products/new?variant=123" };
+    source.reefmas.showPostalAddress = false;
+    const draft = {
+      action: "save-campaign", name: "Reefmas draft", subject: reefmasCampaignTemplate.subject,
+      content: source, audience: { version: 2, includeKeys: [], excludeKeys: [] },
+    };
+    const template = { action: "save-resource", kind: "TEMPLATE", name: "My Reefmas", data: source };
+    const preview = { action: "preview", content: source };
+    for (const b of [draft, template, preview]) assert.equal((await api.POST(request("macroalgae-farms", b))).status, 400);
+    const response = await api.POST(request("corals-anonymous", draft));
+    assert.equal(response.status, 200);
+    const { id } = await response.json();
+    const saved = await prisma.marketingCampaign.findUniqueOrThrow({ where: { id } });
+    assert.equal(saved.shop, coralsShop);
+    assert.equal(saved.status, "DRAFT");
+    assert.deepEqual((saved.content as { reefmas?: unknown }).reefmas, source.reefmas);
+    assert.equal(await prisma.marketingMessage.count({ where: { campaignId: id } }), 0);
+    const copy = await api.POST(request("corals-anonymous", template));
+    assert.equal(copy.status, 200);
+    assert.deepEqual((await copy.json()).data.reefmas, source.reefmas);
+    const rendered = await api.POST(request("corals-anonymous", preview));
+    assert.equal(rendered.status, 200);
+    const { html } = await rendered.json();
+    assert.ok(html.includes("A new reef pick"));
+    assert.ok(html.includes("https://dashboard.example/api/marketing/reefmas-assets/rewards-mobile-v1.gif"));
+  }));
+
   test("Black Friday drafts and reusable copies persist edited sections in Corals Anonymous only", async () => isolatedCampaigns(context(), async (coralsShop) => {
     const { prisma } = context();
     const api = await import("../app/api/marketing/route");

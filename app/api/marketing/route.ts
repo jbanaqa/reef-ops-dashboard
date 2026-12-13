@@ -47,8 +47,8 @@ import {
   sharedEmailFooter,
   withBranding,
 } from "@/lib/marketing/rules";
-import { blackFridayDeliveryOrigin, resendProvider, setup } from "@/lib/marketing/delivery";
-import { blackFridayCampaignBrand, validateBlackFridayCampaign, validateBlackFridayEmailSize } from "@/lib/marketing/black-friday";
+import { campaignDeliveryOrigin, resendProvider, setup } from "@/lib/marketing/delivery";
+import { campaignDesignBrand, validateCampaignDesign, validateCampaignEmailSize } from "@/lib/marketing/campaign-designs";
 import { processMarketingInbox, inboxUnresolved, ingestionEnabled } from "@/lib/marketing/inbox";
 import { welcomeActivity } from "@/lib/marketing/welcome-activity";
 import { audienceDirectory, contactDetails } from "@/lib/marketing/audiences";
@@ -63,7 +63,7 @@ import { validateFlow } from "@/lib/marketing/flow-config";
 import { deliveryDateFromTags, deliveryUpsellDueAt } from "@/lib/marketing/delivery-upsell-config";
 import { enrollExistingWelcomeTest, removeProfileFromList } from "@/lib/marketing/profile-testing";
 import { shopifyGraphql } from "@/lib/marketing/shopify";
-import { manualBlackFridayProducts, manualNewsletterProducts, resolveCampaignProductFeeds, resolveWelcomeSocialProducts } from "@/lib/marketing/campaign-product-feed";
+import { manualBlackFridayProducts, manualReefmasProducts, manualNewsletterProducts, resolveCampaignProductFeeds, resolveWelcomeSocialProducts } from "@/lib/marketing/campaign-product-feed";
 import { inspectOrderIdentity } from "@/lib/marketing/identity-review";
 import { deliveryReviewConfig, orderUpdateSkipReason } from "@/lib/marketing/order-update-review";
 import { currentMarketingBrand, marketingEnv, runWithMarketingBrand } from "@/lib/marketing/context";
@@ -190,19 +190,19 @@ const campaignOptions = (body: Record<string, unknown>) => ({
 
 function campaignContent(value: unknown) {
   const normalized = content(value);
-  const blackFridayBrand = blackFridayCampaignBrand(normalized.layout);
-  if (blackFridayBrand && currentMarketingBrand() !== blackFridayBrand)
-    throw new Error(`The Black Friday template is for ${marketingBrand(blackFridayBrand).name}.`);
+  const designBrand = campaignDesignBrand(normalized.layout);
+  if (designBrand && currentMarketingBrand() !== designBrand)
+    throw new Error(`This campaign template is for ${marketingBrand(designBrand).name}.`);
   return normalized;
 }
 
-async function checkBlackFridaySend(value: unknown) {
-  if (!blackFridayCampaignBrand((value as { layout?: string } | null)?.layout)) return;
+async function checkCampaignDesignSend(value: unknown) {
+  if (!campaignDesignBrand((value as { layout?: string } | null)?.layout)) return;
   const source = campaignContent(value);
-  validateBlackFridayCampaign(source);
+  validateCampaignDesign(source);
   const settings = await loadMarketingSettings();
-  validateBlackFridayEmailSize(render(source, "#unsubscribe", settings.postalAddress, undefined,
-    settings.organizationName, settings.branding, blackFridayDeliveryOrigin()));
+  validateCampaignEmailSize(render(source, "#unsubscribe", settings.postalAddress, undefined,
+    settings.organizationName, settings.branding, campaignDeliveryOrigin()));
 }
 
 async function checkedCampaignAudience(value: unknown) {
@@ -220,7 +220,7 @@ async function scheduleCampaign(id: string, scheduledAt: Date) {
     where: { id, shop: shop(), status: "DRAFT" },
   });
   if (!campaign) throw new Error("Only drafts can be scheduled.");
-  await checkBlackFridaySend(campaign.content);
+  await checkCampaignDesignSend(campaign.content);
   const { resolved } = await checkedCampaignAudience(campaign.audience);
   if (campaign.recipientMode === "SCHEDULE_TIME") {
     const storedContent = await saveCampaignContent(prisma, shop(), campaign.content);
@@ -274,7 +274,7 @@ async function scheduleCampaignTest(id: string, to: string, scheduledAt: Date) {
   if (!original) throw new Error("Campaign not found.");
   if (original.channel !== "EMAIL")
     throw new Error("One-contact campaign tests currently support email only.");
-  await checkBlackFridaySend(original.content);
+  await checkCampaignDesignSend(original.content);
   const settings = await loadMarketingSettings();
   const readiness = setup(settings.operations, settings.postalAddress, settings.sender);
   if (!readiness.sendingEnabled || !readiness.emailReady || !readiness.migrationConfirmed)
@@ -706,6 +706,9 @@ async function getMarketing(request: Request) {
     if (view === "campaign-products") {
       return Response.json({ products: await manualNewsletterProducts(url.searchParams.get("q") || "") }, { headers: { "Cache-Control": "no-store" } });
     }
+    if (view === "reefmas-products") {
+      return Response.json({ products: await manualReefmasProducts(url.searchParams.get("q") || "") }, { headers: { "Cache-Control": "no-store" } });
+    }
     if (view === "black-friday-products") {
       return Response.json({ products: await manualBlackFridayProducts(url.searchParams.get("q") || "") }, { headers: { "Cache-Control": "no-store" } });
     }
@@ -1121,8 +1124,8 @@ async function postMarketing(request: Request) {
           s.postalAddress,
           undefined,
           s.organizationName,
-          previewContent.layout === "macro-black-friday" ? s.branding : undefined,
-          previewContent.layout === "macro-black-friday" ? new URL(request.url).origin : undefined,
+          previewContent.layout === "macro-black-friday" || previewContent.layout === "reefmas" ? s.branding : undefined,
+          previewContent.layout === "macro-black-friday" || previewContent.layout === "reefmas" ? new URL(request.url).origin : undefined,
         ),
       });
     }
@@ -1147,7 +1150,7 @@ async function postMarketing(request: Request) {
         campaignContent(b.content),
         `campaign-test:${id}`,
       );
-      const testBranding = testContent.layout === "macro-black-friday" ? s.branding : {
+      const testBranding = testContent.layout === "macro-black-friday" || testContent.layout === "reefmas" ? s.branding : {
         ...s.branding,
         ...sharedEmailFooter(testContent),
       };
@@ -1264,7 +1267,7 @@ async function postMarketing(request: Request) {
         audience: json(parsed),
         ...campaignOptions(b),
       };
-      if (!blackFridayCampaignBrand(source.layout)) await saveDiscoveredBranding(data.content, b.brandingSource);
+      if (!campaignDesignBrand(source.layout)) await saveDiscoveredBranding(data.content, b.brandingSource);
       if (b.id) {
         const result = await prisma.marketingCampaign.updateMany({
           where: { id: b.id, shop: shop(), status: "DRAFT" },
@@ -1438,7 +1441,7 @@ async function postMarketing(request: Request) {
         });
         return result;
       });
-      if (!blackFridayCampaignBrand((data as { layout?: string }).layout))
+      if (!campaignDesignBrand((data as { layout?: string }).layout))
         await saveDiscoveredBranding(data, b.brandingSource, { preserveExistingLogo: b.kind === "FLOW" });
       return Response.json(result);
     }

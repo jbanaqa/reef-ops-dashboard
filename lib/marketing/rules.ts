@@ -8,6 +8,8 @@ import { normalizeBlackFriday, type BlackFridayDesign } from "./black-friday";
 import { renderBlackFridayEmail } from "./black-friday-email";
 import { renderBlackFridayTodayEmail } from "./black-friday-today-email";
 import { normalizeMacroBlackFriday, type MacroBlackFridayDesign } from "./macro-black-friday";
+import { normalizeReefmas, type ReefmasDesign } from "./reefmas";
+import { renderReefmasEmail } from "./reefmas-email";
 import { renderMacroBlackFridayEmail } from "./macro-black-friday-email";
 import { DAILY_DEALS_COUNTDOWN_PATH } from "./daily-deals-countdown-config";
 export const channels = [
@@ -27,6 +29,7 @@ export const emailLayouts = [
   "corals-reef",
   "black-friday",
   "macro-black-friday",
+  "reefmas",
 ] as const;
 export type EmailLayout = (typeof emailLayouts)[number];
 export type CampaignEmailProduct = {
@@ -284,6 +287,7 @@ export type Content = {
   macroNewsletter?: MacroNewsletter;
   blackFriday?: BlackFridayDesign;
   macroBlackFriday?: MacroBlackFridayDesign;
+  reefmas?: ReefmasDesign;
 };
 export type MarketingOperations = {
   sendingEnabled: boolean;
@@ -784,6 +788,7 @@ export function content(value: unknown): Content {
   if (!value || typeof value !== "object")
     throw new Error("Message content is required.");
   const c = value as Content;
+  if (c.layout === "reefmas") return normalizeReefmas(c);
   if (c.layout === "macro-black-friday") return normalizeMacroBlackFriday(c);
   const macroNewsletter = normalizeMacroNewsletter(c.macroNewsletter);
   if (c.layout === "macro-newsletter" && !macroNewsletter) throw new Error("Select an approved newsletter template.");
@@ -1086,6 +1091,7 @@ export function content(value: unknown): Content {
   };
 }
 export function withBranding(c: Content, branding?: EmailBranding): Content {
+  if (c.layout === "reefmas") return c;
   const addressOverride = c.layout === "macro-newsletter" && typeof c.macroNewsletter?.showPostalAddress === "boolean"
     ? { showPostalAddress: c.macroNewsletter.showPostalAddress }
     : {};
@@ -1179,7 +1185,7 @@ export function extractEmailBranding(value: unknown): Partial<EmailBranding> {
     if (typeof v.facebookIcon === "string" && v.facebookIcon)
       found.facebookIcon = v.facebookIcon;
     for (const [key, child] of Object.entries(v)) {
-      if (key !== "macroNewsletter" && key !== "reefDesign" && key !== "blackFriday" && child && typeof child === "object") visit(child);
+      if (key !== "reefmas" && key !== "macroNewsletter" && key !== "reefDesign" && key !== "blackFriday" && child && typeof child === "object") visit(child);
     }
   };
   visit(value);
@@ -1592,6 +1598,9 @@ export function render(
   branding?: EmailBranding,
   assetBaseUrl = "",
 ) {
+  if (c.layout === "reefmas") {
+    return renderReefmasEmail(content(c), { assetBaseUrl, unsubscribe, address, organizationName });
+  }
   if (c.layout === "macro-black-friday") {
     return renderMacroBlackFridayEmail(content(c), {
       assetBaseUrl, unsubscribe,

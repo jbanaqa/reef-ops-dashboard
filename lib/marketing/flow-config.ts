@@ -8,7 +8,7 @@ import {
   type DeliveryUpsellConfig,
 } from "./delivery-upsell-config";
 import { channels, content, Content, email, flowDefaults } from "./rules";
-import { blackFridayCampaignBrand } from "./black-friday";
+import { campaignDesignBrand } from "./campaign-designs";
 
 export type FlowStep = {
   minutes: number;
@@ -55,8 +55,8 @@ const subject = (v: unknown) => {
 };
 function flowContent(value: unknown) {
   const normalized = content(value);
-  if (blackFridayCampaignBrand(normalized.layout))
-    throw new Error("The Black Friday template is available for campaigns.");
+  if (campaignDesignBrand(normalized.layout))
+    throw new Error("This template is available for campaigns only.");
   return normalized;
 }
 export function validateFlow(key: string, value: unknown): FlowConfig {
