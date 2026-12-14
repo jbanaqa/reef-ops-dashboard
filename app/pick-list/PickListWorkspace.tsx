@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import type { FormEvent } from "react";
 import type { PickListConflict, PickListResult } from "@/lib/pick-list/model";
 import { pickListCsv } from "./csv";
@@ -280,7 +280,11 @@ function ReviewedCard(props: ReviewCardProps) {
   );
 }
 
+const subscribeToHydration = () => () => {};
+
 export function PickListWorkspace() {
+  // The form only generates a report on the client. Don't accept input until its handlers are ready.
+  const hydrated = useSyncExternalStore(subscribeToHydration, () => true, () => false);
   const [date, setDate] = useState("");
   const [result, setResult] = useState<PickListResult | null>(null);
   const [error, setError] = useState("");
@@ -404,20 +408,20 @@ export function PickListWorkspace() {
       <div className={styles.controls}>
         <header className={styles.heading}>
           <h1>Pick list</h1>
-          <p>Choose the date orders are scheduled to arrive or be picked up.</p>
+          <p>Group orders by product for the day they arrive or are picked up.</p>
         </header>
         <div className={styles.toolbar}>
           <form onSubmit={generate}>
             <label htmlFor="pick-list-date">Delivery or pickup date</label>
             <div className={styles.toolbarButtons}>
-              <input type="date" id="pick-list-date" value={date} disabled={busy !== null} required
+              <input type="date" id="pick-list-date" value={date} disabled={!hydrated || busy !== null} required
                 onChange={event => {
                   setDate(event.currentTarget.value);
                   setResult(null);
                   setError("");
                   setNotice("");
                 }} />
-              <button className="button button-primary" type="submit" disabled={busy !== null}>
+              <button className="button button-primary" type="submit" disabled={!hydrated || busy !== null}>
                 {busy === "generate" ? "Generating…" : "Generate pick list"}
               </button>
             </div>
@@ -439,18 +443,31 @@ export function PickListWorkspace() {
         {error && <p role="alert" className={styles.error}>{error}</p>}
         {notice && <p role="status" className={styles.notice}>{notice}</p>}
         {busy === "generate" && <p role="status" className={styles.notice}>Loading orders for {pickDateLabel(date)}…</p>}
-        {!report && !busy && !error && <p className={styles.empty}>Generate a list to preview what your team needs to pick.</p>}
+        {!report && !busy && !error && (
+          <div className={styles.start}>
+            <svg width="78" height="76" viewBox="0 0 78 76" fill="none" aria-hidden="true">
+              <rect x="23" y="10" width="42" height="55" rx="7" transform="rotate(11 44 38)" fill="var(--brand-soft)" />
+              <g stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="13" y="9" width="43" height="55" rx="6" fill="var(--surface)" />
+                <rect x="25" y="5" width="19" height="9" rx="4" fill="var(--brand-soft)" />
+                <path d="m21 26 2 2 5-6m-7 15 2 2 5-6m-7 15 2 2 5-6M34 25h13m-13 11h13m-13 11h8" />
+              </g>
+            </svg>
+            <h2>Pick list preview</h2>
+            <p>Generate a list to review orders, then print by category or download a CSV.</p>
+          </div>
+        )}
         {report && (
           <>
             <dl className={styles.counts} aria-label="Pick list totals">
               <div><dt>Orders included</dt><dd>{prettyCount.format(report.orderCount)}</dd></div>
               <div><dt>Items to pick</dt><dd>{prettyCount.format(report.unitCount)}</dd></div>
-              <div><dt>Need review</dt><dd>{prettyCount.format(unresolved.length)}</dd></div>
+              <div className={unresolved.length ? styles.pending : undefined}><dt>Need review</dt><dd>{prettyCount.format(unresolved.length)}</dd></div>
             </dl>
             {unresolved.length > 0 && (
               <section className={styles.review} aria-labelledby="pick-list-review">
                 <h2 id="pick-list-review">Needs your review</h2>
-                <p>These orders are held off the pick list until reviewed. Your choices won’t change Shopify orders.</p>
+                <p>These orders aren’t counted yet. Your choices affect this list, not Shopify.</p>
                 {dateConflicts.length > 0 && (
                   <div className={styles.reviewGroup} data-review-group="dates">
                     <h3>Date conflicts</h3>
@@ -483,6 +500,14 @@ export function PickListWorkspace() {
             {report.unitCount === 0 && <p className={styles.empty}>{unresolved.length
               ? "No items are ready to pick until the held orders are reviewed."
               : "No items to pick for this date."}</p>}
+            {report.sections.length > 1 && (
+              <nav className={styles.jump} aria-label="Jump to a category">
+                <span>Jump to</span>
+                {report.sections.filter(section => section.products.length).map(section =>
+                  <a key={section.id} href={`#pick-sheet-${section.id}`}>{section.label}</a>
+                )}
+              </nav>
+            )}
           </>
         )}
       </div>

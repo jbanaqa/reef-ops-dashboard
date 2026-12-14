@@ -105,6 +105,7 @@ function productUrl(value: string | null) {
 export default function SkuSyncWorkspace() {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [query, setQuery] = useState("");
+  const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(true);
   const [fresh, setFresh] = useState(false);
   const [saving, setSaving] = useState<string | null>(null);
@@ -157,13 +158,14 @@ export default function SkuSyncWorkspace() {
   const mappings = useMemo(() => snapshot?.mappings ?? [], [snapshot]);
   const visible = useMemo(() => {
     const search = query.trim().toLocaleLowerCase();
-    if (!search) return mappings;
-    return mappings.filter(mapping => [
+    const pairs = status ? mappings.filter(mapping => mapping.status === status) : mappings;
+    if (!search) return pairs;
+    return pairs.filter(mapping => [
       mapping.name, mapping.category,
       mapping.storeA.title, mapping.storeA.variantTitle, mapping.storeA.sku,
       mapping.storeB.title, mapping.storeB.variantTitle, mapping.storeB.sku,
     ].some(value => value?.toLocaleLowerCase().includes(search)));
-  }, [mappings, query]);
+  }, [mappings, query, status]);
   const matching = mappings.filter(mapping => mapping.active && mapping.status === "matching").length;
   const needsAttention = mappings.filter(mapping => mapping.active && mapping.status === "sync-error").length;
   const blocked = loading || saving !== null || !fresh || !snapshot?.configured || snapshot.busy === true;
@@ -224,9 +226,8 @@ export default function SkuSyncWorkspace() {
   return <div className="page-stack sku-sync">
     <header className="sku-sync__heading">
       <div>
-        <p className="page-header-eyebrow">Inventory &amp; demand</p>
-        <h1 className="page-title">SKU Sync</h1>
-        <p className="page-description">Compare linked products in Corals Anonymous and Macroalgae Farms. If needed, choose which SKU to keep.</p>
+        <h1 className="page-title">SKU sync</h1>
+        <p className="page-description">Compare linked variants across both stores and choose which SKU to keep.</p>
       </div>
       <div className="sku-sync__refresh-control">
         <button className="button button-secondary sku-sync__refresh" type="button" disabled={loading || saving !== null}
@@ -235,13 +236,15 @@ export default function SkuSyncWorkspace() {
       </div>
     </header>
 
-    <div className="sku-sync__automatic">
-      <p className="sku-sync__automatic-time">{automaticTime && automaticAt
+    <details className="sku-sync__automatic">
+      <summary><span className="sku-sync__automatic-time">{automaticTime && automaticAt
         ? <>Last automatic check: <time dateTime={automaticAt}>{automaticTime}</time></>
         : automaticAt === null ? "No automatic check yet"
-          : loading ? "Loading automatic-check status…" : "Automatic-check status unavailable"}</p>
-      <p className="sku-sync__explanation">Checks automatically about every 5 minutes. Existing differences stay unchanged until you choose a SKU or one changes. Stock quantities are not changed by SKU Sync.</p>
-    </div>
+          : loading ? "Loading automatic-check status…" : "Automatic-check status unavailable"}</span>
+        <span className="sku-sync__how">How sync works</span>
+      </summary>
+      <p className="sku-sync__explanation">Checks run about every 5 minutes. Different SKUs stay as they are until you choose one or a SKU changes. Stock quantities stay the same.</p>
+    </details>
 
     {notice && <div className={`sku-sync__notice sku-sync__notice--${notice.kind}`} role={notice.kind === "error" ? "alert" : "status"}>{notice.text}</div>}
     {snapshot?.error && <div className="sku-sync__notice sku-sync__notice--error" role="alert">{snapshot.error}</div>}
@@ -256,16 +259,24 @@ export default function SkuSyncWorkspace() {
           <strong>{mappings.length} {mappings.length === 1 ? "product pair" : "product pairs"}</strong>
           <span>{matching} matching{needsAttention > 0 && <> · <span className="sku-sync__attention-count">{needsAttention} {needsAttention === 1 ? "needs" : "need"} attention</span></>}</span>
         </div>
-        <label className="sku-sync__search"><span>Search products or SKUs</span>
-          <input type="search" placeholder="Product name or SKU" value={query} onChange={event => setQuery(event.target.value)} />
-        </label>
+        <div className="sku-sync__filters">
+          <label>Search products or SKUs
+            <input type="search" placeholder="Product name or SKU" value={query} onChange={event => setQuery(event.target.value)} />
+          </label>
+          <label>Status
+            <select value={status} onChange={event => setStatus(event.target.value)}>
+              <option value="">All statuses</option>
+              {Object.entries(statusNames).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+            </select>
+          </label>
+        </div>
       </div>
-      <div className="sku-sync__list-meta"><span>{query.trim() ? `${visible.length} of ${mappings.length} pairs` : "Linked through your inventory mappings"}</span><span>{checkedLabel(snapshot?.checkedAt ?? null, true)}</span></div>
+      <div className="sku-sync__list-meta"><span aria-live="polite">{query.trim() || status ? `${visible.length} of ${mappings.length} pairs` : "Linked through your inventory mappings"}</span><span>{checkedLabel(snapshot?.checkedAt ?? null, true)}</span></div>
 
       {loading && !snapshot ? <p className="sku-sync__empty" role="status">Loading product pairs…</p>
         : !snapshot ? <div className="sku-sync__empty"><h2>Could not load product pairs</h2><p>Use Refresh to try again.</p></div>
           : !mappings.length ? <div className="sku-sync__empty"><h2>No linked products yet</h2><p>New inventory mappings appear here automatically on the next check.</p></div>
-            : !visible.length ? <div className="sku-sync__empty"><h2>No matching product pairs</h2><p>Try another product name or SKU.</p></div>
+            : !visible.length ? <div className="sku-sync__empty"><h2>No matching product pairs</h2><button className="button button-secondary" onClick={() => { setStatus(""); setQuery(""); }}>Clear filters</button></div>
               : <div className="sku-sync__rows">{visible.map(mapping => <article className={`sku-sync__pair${!mapping.active ? " sku-sync__pair--inactive" : ""}`} key={mapping.id}>
                 <header className="sku-sync__pair-heading"><div><h2>{mapping.name}</h2>{mapping.category && <span className="sku-sync__category">{mapping.category}</span>}</div>
                   <span className={`sku-sync__badge sku-sync__badge--${mapping.status}`}>{statusNames[mapping.status]}</span>
@@ -275,14 +286,16 @@ export default function SkuSyncWorkspace() {
                   const url = productUrl(variant.url);
                   const canChoose = mapping.active && mapping.canResolve && mapping.status !== "matching" && typeof mapping.storeA.sku === "string" && typeof mapping.storeB.sku === "string";
                   return <section className="sku-sync__store" key={store} aria-label={`${mapping.name} in ${storeNames[store]}`}>
-                    <p className="sku-sync__store-name">{storeNames[store]}</p>
+                    <p className="sku-sync__store-name"><span aria-hidden="true">{store === "A" ? "CA" : "MF"}</span>{storeNames[store]}</p>
                     <div className="sku-sync__product">{url ? <a href={url} target="_blank" rel="noopener noreferrer">{variant.title || "Product unavailable"}<span aria-hidden="true"> ↗</span></a> : <strong>{variant.title || "Product unavailable"}</strong>}
                       {variant.variantTitle && variant.variantTitle !== "Default Title" && <small>{variant.variantTitle}</small>}
                     </div>
+                    <div className="sku-sync__decision">
                     <div className={`sku-sync__value${variant.sku === "" || variant.sku === null ? " sku-sync__value--empty" : ""}`}><span>SKU</span><code>{skuLabel(variant.sku)}</code></div>
                     {mapping.status !== "matching" && mapping.active && <button className="button button-secondary sku-sync__choose" type="button" disabled={blocked || !canChoose}
                       aria-label={`Use ${storeNames[store]} SKU for ${mapping.name}`}
-                      onClick={event => choose(mapping, store, event.currentTarget)}>Use this SKU<ReefIcon name="arrow" size={16} /></button>}
+                      onClick={event => choose(mapping, store, event.currentTarget)}>Use this SKU</button>}
+                    </div>
                   </section>;
                 })}</div>
                 {(mapping.error || mapping.status === "sync-error" || mapping.status === "conflict" || !mapping.active) && <p className={`sku-sync__pair-note${mapping.status === "sync-error" ? " sku-sync__pair-note--attention" : ""}`}>

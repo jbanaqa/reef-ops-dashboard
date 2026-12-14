@@ -589,16 +589,29 @@ export default function MarketingDashboard({ tab }: { tab: string }) {
         />
       )}
       <header className="mk-header">
-        <div>
-          <p className="mk-eyebrow">{brand.name.toUpperCase()} / MARKETING</p>
+        <div className="mk-page-heading">
           <h1>{title(tab)}</h1>
-          <p>{isMacro ? "Your subscribers, campaigns, and results for Macroalgae Farms." : "Your audience, campaigns, and customer journeys in Reef Ops."}</p>
+          {data && <span className={`mk-status ${data.setup.sendingEnabled ? "live" : ""}`}>
+            {data.setup.sendingEnabled ? "Sending enabled" : "Sending disabled"}
+          </span>}
         </div>
-        <span
-          className={`mk-status ${data?.setup.sendingEnabled ? "live" : ""}`}
-        >
-          {data?.setup.sendingEnabled ? "Sending enabled" : "Sending disabled"}
-        </span>
+        {data && tab === "campaigns" && (
+          campaignOpen ? <button onClick={() => setCampaignOpen(false)}>Back to campaigns</button> : (
+            <button
+              className="mk-campaign-primary"
+              onClick={() => {
+                changeCampaignView("current");
+                setCampaign(newCampaign());
+                setAt("");
+                setAudienceCount(null);
+                setCampaignOpen(true);
+                setCampaignStep(0);
+              }}
+            >
+              Create campaign
+            </button>
+          )
+        )}
       </header>
       {error && (
         <div className="mk-alert" role="alert">
@@ -646,7 +659,7 @@ export default function MarketingDashboard({ tab }: { tab: string }) {
                   </article>
                 ))}
               </div>
-              <div className="mk-columns">
+              <div className="mk-columns mk-overview">
                 <article className="mk-panel">
                   <h2>Delivery activity</h2>
                   {data.messageCounts.length ? (
@@ -675,7 +688,7 @@ export default function MarketingDashboard({ tab }: { tab: string }) {
                                   "Form"}
                               </small>
                             </td>
-                            <td>{m.status}</td>
+                            <td><span className="mk-delivery-state" data-status={m.status}>{m.status}</span></td>
                             <td>{m._count}</td>
                           </tr>
                         ))}
@@ -714,47 +727,19 @@ export default function MarketingDashboard({ tab }: { tab: string }) {
           {tab === "analytics" && <AnalyticsWorkspace />}
           {tab === "campaigns" && (
             <div className={`mk-campaign-workspace ${campaignOpen ? "is-editing" : "is-browsing"}`}>
-              <div className="mk-campaign-intro">
-                <div>
-                  <p className="mk-eyebrow">ONE-TIME EMAIL CAMPAIGNS</p>
-                  <h2>{campaignOpen ? campaign.name || "New campaign" : "Your campaigns"}</h2>
-                  <p>
-                    {campaignOpen ? "Choose your audience, design your email, then review the send time." : "Manage sale emails, new arrivals, and announcements in one place."}
-                  </p>
-                </div>
-                {campaignOpen ? <button onClick={() => setCampaignOpen(false)}>Back to campaigns</button> : (
-                  <button
-                    onClick={() => {
-                      changeCampaignView("current");
-                      setCampaign(newCampaign());
-                      setAt("");
-                      setAudienceCount(null);
-                      setCampaignOpen(true);
-                      setCampaignStep(0);
-                    }}
-                  >
-                    Create campaign
-                  </button>
-                )}
-              </div>
               <div className="mk-campaign-layout">
                 {campaignOpen && <article className="mk-panel mk-campaign-composer">
+                  <div className="mk-campaign-composer-heading">
+                    <h2>{campaign.name || "New campaign"}</h2>
+                    <span className="mk-status">
+                      {campaign.id ? "Saved draft" : "New draft"}
+                    </span>
+                  </div>
                   <nav className="mk-campaign-steps" aria-label="Campaign setup">
                     {["Audience", "Email", "Review & schedule"].map((label, index) => (
                       <button key={label} aria-current={campaignStep === index ? "step" : undefined} onClick={() => setCampaignStep(index)}>{index + 1}. {label}</button>
                     ))}
                   </nav>
-                  <div className="mk-campaign-composer-heading">
-                    <div>
-                      <p className="mk-eyebrow">CAMPAIGN DRAFT</p>
-                      <h2>
-                        {campaign.id ? "Edit campaign draft" : "Create campaign"}
-                      </h2>
-                    </div>
-                    <span className="mk-status">
-                      {campaign.id ? "Saved draft" : "New draft"}
-                    </span>
-                  </div>
                   <section className="mk-campaign-section" hidden={campaignStep !== 0}>
                     <div className="mk-campaign-section-heading">
                       <span>1</span>
@@ -1086,16 +1071,20 @@ export default function MarketingDashboard({ tab }: { tab: string }) {
                 </article>}
                 {!campaignOpen && <aside className="mk-campaign-library">
                   <div className="mk-campaign-library-heading">
-                    <div>
-                      <p className="mk-eyebrow">CAMPAIGN LIBRARY</p>
-                      <h2>{archivedCampaignView ? "Archived campaigns" : "Your campaigns"}</h2>
-                    </div>
                     <div className="mk-campaign-view" role="group" aria-label="Campaign view">
                       <button type="button" aria-pressed={!archivedCampaignView} disabled={busy} onClick={() => changeCampaignView("current")}>Current</button>
                       <button type="button" aria-pressed={archivedCampaignView} disabled={busy} onClick={() => changeCampaignView("archived")}>Archived ({data.archivedCampaignCount || 0})</button>
                     </div>
+                    {campaignViewReady && !!data.campaigns.length && (
+                      <label className="mk-campaign-search">
+                        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+                          <circle cx="10" cy="10" r="7" /><path d="m15 15 6 6" />
+                        </svg>
+                        <input aria-label="Search campaigns" type="search" placeholder="Search by name or subject" value={campaignSearch} onChange={(event) => setCampaignSearch(event.target.value)} />
+                      </label>
+                    )}
                   </div>
-                  <p className="mk-campaign-archive-hint">Archive to hide a campaign from Current. Email history and analytics stay available; archiving does not stop delivery.</p>
+                  <p className="mk-campaign-archive-hint">Archiving keeps history and results. It doesn’t stop delivery.</p>
                   {campaignReport && (
                     <section className="mk-campaign-report" aria-label={`${campaignReport.campaign.name} results`}>
                       <div className="mk-campaign-report-heading">
@@ -1138,7 +1127,6 @@ export default function MarketingDashboard({ tab }: { tab: string }) {
                       {error ? <><strong>Campaigns could not be loaded</strong><button disabled={busy} onClick={() => run(() => load(), "Campaigns loaded")}>Try again</button></> : "Loading campaigns…"}
                     </div>
                   ) : <>
-                  {!!data.campaigns.length && <label>Search campaigns<input type="search" placeholder="Search by campaign name or subject" value={campaignSearch} onChange={(event) => setCampaignSearch(event.target.value)} /></label>}
                   {!data.campaigns.length ? (
                     <div className="mk-campaign-empty">
                       <strong>{archivedCampaignView ? "No archived campaigns" : data.archivedCampaignCount ? "No current campaigns" : "No campaigns yet"}</strong>
@@ -1244,6 +1232,7 @@ export default function MarketingDashboard({ tab }: { tab: string }) {
                               )}
                               {["DRAFT", "SCHEDULED", "SENDING"].includes(item.status) && (
                                 <button
+                                  className="mk-cancel-campaign"
                                   disabled={busy}
                                   onClick={() =>
                                     run(
@@ -1447,22 +1436,24 @@ export default function MarketingDashboard({ tab }: { tab: string }) {
             </div>
           )}
           {tab === "forms" && !isMacro && (
-            <article className="mk-panel">
-              <h2>Storefront email signup</h2>
-              <p>
-                Control when the storefront popup appears on desktop and mobile.
-                Submitted visitors and recognized profiles are suppressed.
-              </p>
-              <p>
-                The updated welcome flow uses single opt-in: agreeing to email
-                marketing starts the series without a confirmation email. SMS
-                signup is not part of this sequence. Save and review the welcome
-                flow before replacing the existing Klaviyo popup.
-              </p>
-              <p>
-                Form enabled: <b>{data.setup.formEnabled ? "Yes" : "No"}</b> ·
-                Discounts: <b>Managed in the welcome flow</b>
-              </p>
+            <article className="mk-panel mk-signup-settings">
+              <div>
+                <h2>Storefront email signup</h2>
+                <p>
+                  Control when the storefront popup appears on desktop and mobile.
+                  Submitted visitors and recognized profiles are suppressed.
+                </p>
+                <p>
+                  The updated welcome flow uses single opt-in: agreeing to email
+                  marketing starts the series without a confirmation email. SMS
+                  signup is not part of this sequence. Save and review the welcome
+                  flow before replacing the existing Klaviyo popup.
+                </p>
+                <dl className="mk-signup-facts">
+                  <div><dt>Form enabled</dt><dd>{data.setup.formEnabled ? "Yes" : "No"}</dd></div>
+                  <div><dt>Discounts</dt><dd>Managed in the welcome flow</dd></div>
+                </dl>
+              </div>
               <div className="mk-form-setting">
                 <label>
                   Time before popup appears (seconds)
@@ -1518,19 +1509,21 @@ export default function MarketingDashboard({ tab }: { tab: string }) {
                   {busy ? "Saving…" : "Save popup setting"}
                 </button>
               </div>
-              <p>
-                Install the storefront script and configure the permitted
-                storefront origin after testing the signup journey. Instructions
-                are in docs/our-klaviyo.md.
-              </p>
-              <h3>Form activity</h3>
-              {data.eventCounts
-                .filter((e) => e.type.startsWith("FORM"))
-                .map((e) => (
-                  <p key={e.type}>
-                    {e.type}: {e._count}
-                  </p>
-                ))}
+              <div className="mk-signup-activity">
+                <p>
+                  Install the storefront script and configure the permitted
+                  storefront origin after testing the signup journey. Instructions
+                  are in docs/our-klaviyo.md.
+                </p>
+                <h3>Form activity</h3>
+                {data.eventCounts
+                  .filter((e) => e.type.startsWith("FORM"))
+                  .map((e) => (
+                    <p key={e.type}>
+                      {e.type}: {e._count}
+                    </p>
+                  ))}
+              </div>
             </article>
           )}
           {tab === "settings" && (

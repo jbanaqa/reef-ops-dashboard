@@ -1,0 +1,131 @@
+.ops-home {
+  display: grid;
+  gap: 22px;
+}
+.ops-banner {
+  padding: 28px 32px 30px;
+  background: url(/reef-cove.svg) no-repeat right center / auto 100%, #e2f5f5;
+  border: 1px solid #cce8e8;
+  border-radius: 18px;
+}
+.ops-banner p {
+  margin: 0 0 4px;
+  font-size: 14px;
+  color: #326365;
+  font-weight: 535;
+}
+.ops-banner h1 {
+  font-size: clamp(30px, 2.55vw, 44px);
+  font-weight: 685;
+  letter-spacing: -.045em;
+  margin: 0;
+  color: #102f40;
+}
+.ops-actions { display: flex; gap: 11px; margin-top: 22px }
+.ops-actions a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 16px;
+  font-size: 14px;
+  font-weight: 590;
+  color: var(--text-main);
+  text-decoration: none;
+  background: white;
+  border: 1px solid #c2dce0;
+  box-shadow: 0 2px 3px #16405208;
+  border-radius: 9px;
+  min-height: 43px;
+}
+.ops-actions a:first-child { color: #fff; background: var(--brand); border-color: var(--brand) }
+.ops-actions a:hover { border-color: var(--brand) }
+.ops-actions a:first-child:hover { background: var(--brand-dark) }
+.ops-metrics, .ops-tools { display: grid; gap: 18px; grid-template-columns: repeat(3,minmax(0,1fr)) }
+.ops-metric, .ops-group {
+  border-radius: 15px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+.ops-metric {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 13px 11px;
+  padding: 19px 21px;
+  color: var(--text-main);
+  text-decoration: none;
+  transition: border-color .15s;
+}
+.ops-icon { width: 37px; height: 37px; display: grid; place-items: center; border-radius: 10px; color: var(--brand); background: var(--brand-soft) }
+.ops-metric[data-kind=rotation] .ops-icon, .ops-group:nth-child(2) .ops-icon { background: #e9f1ff; color: #3568b2 }
+.ops-metric[data-kind=links] .ops-icon { background: #fff2df; color: #b36516 }
+.ops-group:nth-child(3) .ops-icon { background: #f3eeff; color: #7154b3 }
+.ops-metric-label { font-size: 14.5px; font-weight: 590 }
+.ops-metric>svg, .ops-tool>svg { color: var(--text-soft) }
+.ops-metric strong { grid-row: 2; font-size: 31px; line-height: 1.1; letter-spacing: -.045em; font-weight: 670; font-variant-numeric: tabular-nums }
+.ops-metric small { grid-column: 2/-1; color: var(--text-muted); font-size: 13px; line-height: 1.35 }
+.ops-metric:hover { border-color: #84bcb7 }
+.ops-group { padding: 0 7px 8px }
+.ops-group h2 { font-size: 18px; letter-spacing: -.025em; margin: 0 12px; padding: 20px 0 17px; border-bottom: 1px solid var(--border) }
+.ops-tool {
+  padding: 16px 12px;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 12px;
+  border-radius: 9px;
+  text-decoration: none;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+.ops-tool small { display: block; color: var(--text-muted); font-size: 12.5px; font-weight: 435; margin-top: 2px; line-height: 1.45 }
+.ops-tool:hover { background: var(--surface-muted) }
+.ops-tool:hover>svg, .ops-metric:hover>svg { color: var(--brand) }
+
+@media (max-width: 1250px) {
+  .ops-tools, .ops-metrics { gap: 12px }
+  .ops-group h2 { margin-inline: 8px }
+  .ops-tool { gap: 9px; padding: 14px 7px; grid-template-columns: auto 1fr }
+  .ops-tool>svg { display: none }
+  .ops-metric { padding: 16px; gap: 12px 8px }
+  .ops-icon { width: 33px; height: 33px }
+  .ops-metric-label { font-size: 14px }
+}
+@media (max-width: 1060px) {
+  .ops-metric { padding: 14px }
+  .ops-metric>svg { display: none }
+  .ops-metric-label { grid-column: 2/-1 }
+  .ops-banner { padding: 24px }
+}
+@media (max-width: 760px) {
+  .ops-home { gap: 15px }
+  .ops-tools { grid-template-columns: 1fr }
+  .ops-group { padding: 0 10px 6px }
+  .ops-group h2 { font-size: 17px; padding: 15px 0 12px }
+  .ops-tool { grid-template-columns: auto 1fr auto; gap: 12px; padding: 13px 8px }
+  .ops-tool>svg { display: block }
+  .ops-metrics { gap: 8px }
+  .ops-metric { padding: 13px; grid-template-columns: 1fr; gap: 7px }
+  .ops-metric .ops-icon, .ops-metric small { display: none }
+  .ops-metric strong { grid-row: 1; font-size: 25px }
+  .ops-metric-label { grid-column: 1; align-self: start; line-height: 1.3; font-size: 13px; color: var(--text-muted) }
+  .ops-banner h1 { max-width: 9em; font-size: 29px; line-height: 1.1 }
+  .ops-banner p { font-size: 12px; margin-bottom: 10px }
+  .ops-banner { padding: 20px; background-position: 68% center }
+}
+@media (max-width: 540px) {
+  .ops-banner { background-position: 58% center; padding: 18px 14px }
+  .ops-banner h1 { font-size: 27px }
+  .ops-actions { margin-top: 18px; gap: 8px }
+  .ops-actions a { text-align: center; line-height: 1.3; font-size: 13px; flex: 1; padding: 9px 4px }
+  .ops-actions svg { display: none }
+  .ops-metric { gap: 5px; padding: 13px 10px; align-content: start }
+  .ops-metric-label { font-size: 12px }
+}
+@media (max-width: 360px) {
+  .ops-metric { padding: 10px 7px }
+  .ops-actions a { font-size: 12px }
+}

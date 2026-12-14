@@ -360,14 +360,7 @@ export default function LowStockEditor({
     <article className="mk-panel stock-editor stock-schematic">
       <div className="mk-flow-editor-heading">
         <h2>Edit {resource.name}</h2>
-        <span className="mk-flow-editor-hint">Click any step to edit it</span>
-      </div>
-      <div className="mk-flow-note">
-        <strong>How this works</strong>
-        <span>
-          Follow the timeline from top to bottom. Click a block to view or edit
-          its settings.
-        </span>
+        <span className="mk-flow-editor-hint">Select a step to view or edit its settings.</span>
       </div>
       <FlowMap
         resource={resource}

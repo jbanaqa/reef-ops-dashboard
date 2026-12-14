@@ -1,0 +1,37 @@
+.mentions-header { display: flex; align-items: center; justify-content: space-between; gap: 16px }
+.mentions-header h1 { margin: 0 0 7px }
+.mentions-header button { gap: 9px; flex-shrink: 0 }
+.mentions-setup summary {
+  display: grid;
+  grid-template-columns: auto auto 1fr auto;
+  gap: 10px;
+  align-items: center;
+  padding: 17px 21px;
+  font-weight: 615;
+  list-style: none;
+}
+.mentions-setup summary::-webkit-details-marker { display: none }
+.mentions-setup summary>svg { color: var(--brand) }
+.mentions-setup[open] summary>svg:last-child { transform: rotate(180deg) }
+.mentions-setup small, .mentions-setup p, .mentions-fields label span {
+  font-size: 13px;
+  color: var(--text-muted);
+  font-weight: 425;
+}
+.mentions-setup p { margin: 0; padding: 0 21px 20px }
+.mentions-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 20px; padding: 0 21px 14px }
+.mentions-fields label { display: flex; flex-direction: column; gap: 6px; margin: 0 }
+.mentions-fields textarea { margin-top: auto; font-weight: 425; line-height: 1.6 }
+.mentions .feedback-table-card { overflow: hidden }
+.mentions .scan-action-bar[hidden] { display: none }
+.mentions .monitoring-result-content { overflow-wrap: anywhere }
+.mentions .empty-state { border: none; border-radius: 0 }
+@media (max-width: 760px) {
+  .mentions-header { align-items: start; flex-direction: column }
+  .mentions-setup summary { grid-template-columns: auto 1fr auto }
+  .mentions-setup small { grid-column: 1/-1; grid-row: 2 }
+  .mentions-fields { grid-template-columns: 1fr }
+  .mentions-fields textarea { font-size: 16px }
+  .mentions .scan-action-buttons { display: grid; grid-template-columns: repeat(2,1fr) }
+  .mentions .scan-action-buttons .button { padding: 9px; font-size: 13px }
+}

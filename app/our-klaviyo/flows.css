@@ -1,6 +1,6 @@
 /* Reef Ops workspace theme. Interaction geometry and responsive behavior retained. */
 .fw-workspace {
-  --fw-accent: var(--brand);
+  --fw-accent: var(--mk-action);
   --fw-line: var(--border);
   --fw-muted: var(--text-muted);
   font-size: 14px;
@@ -49,11 +49,11 @@
   display: flex;
   justify-content: space-between;
   gap: 24px;
-  align-items: flex-start;
-  margin-bottom: 26px;
+  align-items: center;
+  margin-bottom: 12px;
 }
 .fw-intro h2 {
-  font-size: 27px;
+  font-size: 20px;
   letter-spacing: -0.6px;
   margin: 6px 0 10px;
 }
@@ -71,19 +71,25 @@
   margin: 0 0 6px;
 }
 .fw-stats {
-  display: flex;
-  gap: 40px;
-  margin: 0 0 25px;
-  padding: 0 0 22px;
-  border-bottom: 1px solid var(--fw-line);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0 0 14px;
 }
 .fw-stats > div {
   display: flex;
-  gap: 12px;
   align-items: center;
+  gap: 12px;
+  border: 1px solid var(--fw-line);
+  border-radius: 14px;
+  padding: 14px 18px;
+  background: var(--surface);
+  box-shadow: var(--mk-elevation);
 }
 .fw-stats strong {
-  font-size: 28px;
+  font-size: 26px;
+  letter-spacing: -.03em;
+  line-height: 1.2;
   font-weight: 650;
 }
 .fw-stats span {
@@ -96,10 +102,14 @@
   gap: 14px;
   border: 1px solid var(--fw-line);
   border-radius: 10px;
-  padding: 16px 20px;
+  padding: 14px 18px;
   background: var(--surface);
-  margin-bottom: 24px;
+  margin-bottom: 16px;
 }
+.fw-sending-note[data-state=ready] { background: #edf9f4; border-color: #c9e9d9; }
+.fw-sending-note[data-state=ready] .fw-note-dot { background: #20815a; }
+.fw-sending-note[data-state=review] { background: #fff6e8; border-color: #efdac0; }
+.fw-sending-note[data-state=review] .fw-note-dot { background: #a66a1b; }
 .fw-sending-note strong {
   font-size: 14px;
 }
@@ -119,13 +129,14 @@
 .fw-note-dot {
   height: 9px;
   width: 9px;
-  background: var(--surface-muted);
+  background: var(--fw-muted);
   border-radius: 50%;
   flex: 0 0 9px;
 }
 .fw-directory {
   border: 1px solid var(--fw-line);
-  border-radius: 10px;
+  box-shadow: var(--mk-elevation);
+  border-radius: 14px;
   background: var(--surface);
   overflow: hidden;
 }
@@ -133,7 +144,7 @@
   display: flex;
   gap: 16px;
   align-items: flex-end;
-  padding: 22px;
+  padding: 18px 20px;
 }
 .marketing .fw-toolbar label {
   margin: 0;
@@ -148,7 +159,7 @@
 .fw-list-caption {
   display: flex;
   justify-content: space-between;
-  padding: 12px 22px;
+  padding: 10px 20px;
   border-top: 1px solid var(--fw-line);
   background: var(--surface-muted);
   color: var(--fw-muted);
@@ -156,10 +167,10 @@
 }
 .fw-row {
   display: grid;
-  grid-template-columns: 46px minmax(0, 1fr) 140px auto;
+  grid-template-columns: 46px minmax(0, 1fr) 175px auto;
   align-items: center;
   gap: 18px;
-  padding: 24px 22px;
+  padding: 18px 20px;
   border-top: 1px solid var(--fw-line);
 }
 .fw-flow-icon {
@@ -174,9 +185,9 @@
   font-size: 18px;
   font-weight: 650;
 }
-.fw-row:first-child .fw-flow-icon {
-  background: var(--surface-muted);
-  border-color: var(--border);
+.fw-row:has(.fw-badge.enabled) .fw-flow-icon {
+  background: var(--mk-active);
+  border-color: #cae7e3;
 }
 .fw-name-line {
   display: flex;
@@ -194,7 +205,7 @@
   display: inline-block;
   padding: 4px 8px;
   border: 1px solid var(--fw-line);
-  border-radius: 5px;
+  border-radius: 99px;
   font-size: 12px;
   font-weight: 650;
   white-space: nowrap;
@@ -202,14 +213,14 @@
   color: var(--fw-muted);
 }
 .fw-badge.enabled {
-  background: var(--success-soft);
-  color: var(--success);
-  border-color: var(--success);
+  background: var(--success-soft, #e4f5ec);
+  color: var(--success, #176549);
+  border-color: #c9e9d9;
 }
 .fw-badge.review {
-  background: var(--surface-muted);
-  color: var(--text-main);
-  border-color: var(--border);
+  background: #fff6e8;
+  color: #89500d;
+  border-color: #efdac0;
 }
 .fw-flow-info > p {
   font-size: 14px;
@@ -236,7 +247,7 @@
 }
 .fw-activity dt {
   color: var(--fw-muted);
-  font-size: 14px;
+  font-size: 13px;
   margin-bottom: 8px;
 }
 .fw-activity dd {
@@ -245,7 +256,9 @@
   margin: 0;
 }
 .marketing .fw-open {
-  background: var(--surface);
+  background: var(--mk-active);
+  border-color: #bee6df;
+  color: var(--mk-hover);
   padding: 10px 12px;
   white-space: nowrap;
   font-weight: 650;
@@ -309,7 +322,8 @@
   flex: 1;
 }
 .fw-detail-header h2 {
-  font-size: 25px;
+  font-size: 22px;
+  letter-spacing: -.025em;
   margin: 5px 0 10px;
   scroll-margin-top: 24px;
 }
@@ -326,7 +340,7 @@
 .fw-workspace input:focus-visible,
 .fw-workspace select:focus-visible,
 .fw-workspace a:focus-visible {
-  outline: 3px solid var(--border);
+  outline: 2px solid var(--fw-accent);
   outline-offset: 3px;
 }
 .fw-workspace button:disabled {
@@ -368,19 +382,21 @@
     gap: 14px;
   }
   .fw-intro h2 {
-    font-size: 23px;
+    font-size: 18px;
   }
   .fw-stats {
-    gap: 18px;
-    justify-content: space-between;
+    gap: 6px;
   }
   .fw-stats > div {
     display: block;
+    padding: 10px;
+    border-radius: 10px;
   }
   .fw-stats span {
     display: block;
     margin-top: 4px;
-    font-size: 14px;
+    font-size: 12px;
+    overflow-wrap: anywhere;
   }
   .fw-stats strong {
     font-size: 24px;
@@ -770,4 +786,20 @@
 .fw-test-source button { min-width: 0; }
 @media (max-width: 480px) {
   .fw-test-choice button { flex: 1 1 100%; }
+}
+
+/* Keep the vertical path easy to trace, including across the cart and welcome forks. */
+.marketing .mk-flow-node { border-radius: 12px; box-shadow: var(--mk-elevation); }
+.marketing .mk-flow-trigger { background: var(--mk-active); border-color: #bee6df; }
+.marketing .mk-flow-trigger strong { color: var(--mk-hover); }
+.marketing .mk-flow-condition { background: #f0f6fe; border-color: #cbdff2; }
+.marketing .mk-flow-wait, .marketing .mk-flow-end { background: var(--surface-muted); }
+.marketing button.mk-flow-node:hover { border-color: var(--mk-action); }
+.marketing .mk-flow-line, .mk-welcome-fork::before, .mk-welcome-fork > div::after { background: var(--border-strong, #b4c6d2); }
+.mk-cart-connector { color: var(--mk-action); }
+.marketing .mk-flow-line::after { border-top-color: var(--border-strong, #b4c6d2); }
+.marketing .mk-flow-controls > button { color: white; background: var(--mk-action); border-color: var(--mk-action); }
+.marketing .mk-flow-controls > button:not(:disabled):hover { background: var(--mk-hover); }
+@media (max-width: 700px) {
+  .marketing .mk-flow-controls > button { width: 100%; }
 }

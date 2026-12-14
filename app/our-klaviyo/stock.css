@@ -173,7 +173,7 @@
   width: min(100%, 330px);
 }
 .stock-schematic .mk-flow-map {
-  margin: 28px 0;
+  margin: 18px 0;
 }
 .stock-diagram-tools {
   display: flex;
@@ -191,10 +191,10 @@
   max-height: calc(100dvh - 40px);
   padding: 0;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 14px;
   background: var(--surface);
   color: var(--text-main);
-  box-shadow: none;
+  box-shadow: 0 16px 56px #132e4233;
 }
 .stock-dialog::backdrop {
   background: rgba(16,43,54,.48);
@@ -256,16 +256,6 @@
   .stock-flow-controls button {
     margin-left: 0;
   }
-}
-
-.stock-schematic .mk-flow-line {
-  background: var(--surface-muted);
-}
-.stock-schematic .mk-flow-line:after {
-  border-top-color: var(--border-strong, var(--border));
-}
-.marketing .stock-schematic .mk-flow-trigger {
-  border-color: var(--border);
 }
 
 .stock-schematic .mk-flow-line {

@@ -319,12 +319,7 @@ export default function FlowsWorkspace({
         <>
           <div className="fw-intro">
             <div>
-              <p className="fw-eyebrow">CUSTOMER JOURNEYS</p>
-              <h2>The right message, at the right moment</h2>
-              <p>
-                Manage the workflows that welcome customers, follow up, and keep
-                your team informed.
-              </p>
+              <h2>Automated workflows</h2>
             </div>
             <button disabled={busy} onClick={() => void refresh()}>
               {busy ? "Refreshing…" : "Refresh status"}
@@ -344,7 +339,7 @@ export default function FlowsWorkspace({
               <span>Need review</span>
             </div>
           </div>
-          <div className="fw-sending-note">
+          <div className="fw-sending-note" data-state={!setup.sendingEnabled ? "paused" : waitingForSetup || unresolved ? "review" : "ready"}>
             <span className="fw-note-dot" aria-hidden="true" />
             <div>
               <strong>

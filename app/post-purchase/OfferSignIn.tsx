@@ -14,7 +14,13 @@ export default function OfferSignIn({ signIn }: { signIn: OfferSignInAction }) {
 
   return (
     <section className={`card ${styles.panel}`} aria-labelledby="offer-sign-in">
-      <h2 className="card-title" id="offer-sign-in">Sign in to manage offer controls</h2>
+      <span className={styles.lock} aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+          <rect x="4" y="10" width="16" height="11" rx="3" />
+          <path d="M7 10V8a5 5 0 0 1 10 0v2M12 14v3" />
+        </svg>
+      </span>
+      <h1 id="offer-sign-in">Sign in to manage offer controls</h1>
       <p>Use your Reef Ops username and password.</p>
       <form action={submit} aria-labelledby="offer-sign-in" aria-describedby={error ? errorId : undefined}>
         <div className={styles.fields}>
@@ -42,6 +48,7 @@ export default function OfferSignIn({ signIn }: { signIn: OfferSignInAction }) {
         <span className="sr-only" role="status">{pending && "Signing in"}</span>
         {error && <p className={styles.error} id={errorId} role="alert">{error}</p>}
       </form>
+      <a className={styles.back} href="/post-purchase">Back to post-purchase offers</a>
     </section>
   );
 }

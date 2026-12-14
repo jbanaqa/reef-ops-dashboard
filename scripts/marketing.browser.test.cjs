@@ -202,7 +202,7 @@ const { chromium } = require("playwright");
     );
     await page.getByRole("button", { name: "Send test", exact: true }).click();
     await page
-      .getByLabel("Internal test recipient", { exact: true })
+      .getByLabel("Test recipient", { exact: true })
       .fill("tester@example.com");
     await page
       .getByRole("button", { name: "Send test email", exact: true })

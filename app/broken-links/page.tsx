@@ -47,10 +47,12 @@ export default async function BrokenLinksPage() {
 
   return (
     <div className={`page-stack ${styles.workspace}`}>
-      <header className="page-header">
-        <p className="page-header-eyebrow">Corals Anonymous · Storefront SEO</p>
-        <h1 className="page-title">Broken links</h1>
-        <p className="page-description">Find missing storefront pages and see which pages link to them. This report is read-only; it never edits links or redirects.</p>
+      <header className={`page-header ${styles.heading}`}>
+        <div>
+          <h1 className="page-title">Broken links</h1>
+          <p className="page-description">Find missing destinations and the storefront pages that link to them.</p>
+        </div>
+        <span className={styles.readOnly}>Read-only report</span>
       </header>
 
       {failed ? (
@@ -65,16 +67,16 @@ export default async function BrokenLinksPage() {
         </section>
       ) : (
         <>
-          <section aria-labelledby="broken-links-coverage">
+          <section className={styles.scan} aria-labelledby="broken-links-coverage">
             <div className={styles.sectionHeading}>
               <h2 id="broken-links-coverage" className="card-title">Latest scan</h2>
               <p className={styles.scanTime}>Finished <time dateTime={report.finishedAt}>{dateFormat.format(new Date(report.finishedAt))}</time></p>
             </div>
-            <dl className={styles.metrics}>
-              <Summary label="Pages scanned" count={report.pagesScanned} />
-              <Summary label="Links verified" count={report.linksChecked} />
+            <dl className={styles.metrics} data-issues={report.issues.length > 0}>
               <Summary label="Broken destinations" count={report.issues.length} />
               <Summary label="Couldn’t verify" count={report.unverified} />
+              <Summary label="Links verified" count={report.linksChecked} />
+              <Summary label="Pages scanned" count={report.pagesScanned} />
             </dl>
             {report.incomplete && <p className={styles.notice}><strong>Partial scan.</strong> Some pages or links were outside this sample or could not be verified. Only confirmed results are shown below.</p>}
             {report.unverified > 0 && <p className={styles.detailNote}>Unverified destinations are kept separate, not counted as broken.</p>}
@@ -83,7 +85,7 @@ export default async function BrokenLinksPage() {
           <section className={`card ${styles.panel}`} aria-labelledby="broken-links-issues">
             <div className={styles.panelHeader}>
               <h2 id="broken-links-issues" className="card-title">Missing destinations</h2>
-              <p className="card-description">These links returned a 404 (not found) or 410 (gone).</p>
+              <p className="card-description">Open a source page to find the link. This report never changes links or redirects.</p>
             </div>
             {report.issues.length === 0 ? (
               <div className={styles.empty}>
@@ -117,7 +119,10 @@ export default async function BrokenLinksPage() {
         </>
       )}
 
-      <p className={styles.scope}><strong>Scope:</strong> Internal links found on a sample of public Corals Anonymous pages, up to {BROKEN_LINK_DAILY_SAMPLE.maxPages} source pages and {BROKEN_LINK_DAILY_SAMPLE.maxTargets} destinations per scan. It does not check external links, links added by scripts, or missing URLs seen only in visitor traffic.</p>
+      <details className={styles.scope}>
+        <summary>What does the scan cover?</summary>
+        <p>Internal links found on a sample of public Corals Anonymous pages, up to {BROKEN_LINK_DAILY_SAMPLE.maxPages} source pages and {BROKEN_LINK_DAILY_SAMPLE.maxTargets} destinations per scan. It does not check external links, links added by scripts, or missing URLs seen only in visitor traffic.</p>
+      </details>
     </div>
   );
 }

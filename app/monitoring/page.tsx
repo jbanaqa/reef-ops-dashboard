@@ -1,5 +1,7 @@
 "use client";
 
+import { ReefIcon } from "../ReefIcon";
+import "./monitoring.css";
 import { useEffect, useMemo, useState } from "react";
 export const dynamic = "force-dynamic";
 
@@ -203,104 +205,50 @@ export default function MonitoringPage() {
   }
 
   return (
-    <div className="page-stack">
-      <section>
-        <p className="page-header-eyebrow">Monitoring</p>
-        <h2 className="page-title">Brand Monitoring</h2>
-        <p className="page-description">
-          Run manual scans for public company mentions across the web. New URLs
-          are stored as scan results so staff can save useful items or ignore
-          noise without seeing the same results every time.
-        </p>
-      </section>
+    <div className="page-stack mentions">
+      <header className="mentions-header">
+        <div>
+          <h1 className="page-title">Brand monitoring</h1>
+          <p className="page-description">Check the web for new mentions of Corals Anonymous and Macroalgae Farms.</p>
+        </div>
+        <button type="button" onClick={handleRunScan} disabled={isScanning || isUpdating}
+          className="button button-primary">
+          <ReefIcon name="search" size={17} />{isScanning ? "Scanning…" : "Run Brave scan"}
+        </button>
+      </header>
 
-      <div className="two-column-grid">
-        <section className="card card-padded">
-          <h3 className="card-title">Search Queries</h3>
-          <p className="card-description">
-            Each line is one query. Use quotes for exact company names and
-            site-specific searches for forums or communities.
-          </p>
+      <details className="card mentions-setup">
+        <summary>
+          <ReefIcon name="settings" size={19} />
+          <span>Scan settings</span>
+          <small>{queryText.split("\n").filter(line => line.trim()).length} searches · {excludedDomainText.split("\n").filter(line => line.trim()).length} excluded domains</small>
+          <ReefIcon name="down" size={16} />
+        </summary>
+        <div className="mentions-fields">
+          <label className="form-label">
+            Search queries
+            <span>One per line. Use quotes for exact matches or site: to target a forum.</span>
+            <textarea value={queryText} onChange={event => setQueryText(event.target.value)}
+              rows={9} className="form-textarea" />
+          </label>
+          <label className="form-label">
+            Excluded domains
+            <span>One per line. Skip your own websites, Shopify stores and social pages.</span>
+            <textarea value={excludedDomainText} onChange={event => setExcludedDomainText(event.target.value)}
+              rows={9} className="form-textarea" />
+          </label>
+        </div>
+        <p>Scans run only when you choose Run Brave scan. Duplicate links and previously reviewed results are skipped.</p>
+      </details>
 
-          <div className="form-stack">
-            <div>
-              <label className="form-label">Queries</label>
-              <textarea
-                value={queryText}
-                onChange={(event) => setQueryText(event.target.value)}
-                rows={10}
-                className="form-textarea"
-              />
-            </div>
-
-            <div>
-              <label className="form-label">Excluded Domains</label>
-              <textarea
-                value={excludedDomainText}
-                onChange={(event) => setExcludedDomainText(event.target.value)}
-                rows={8}
-                className="form-textarea"
-              />
-              <p className="field-help-text">
-                Results from these domains will be filtered out. Use this for
-                your own websites, Shopify domains, and official social media
-                pages.
-              </p>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleRunScan}
-              disabled={isScanning || isUpdating}
-              className="button button-primary"
-            >
-              {isScanning ? "Scanning..." : "Run Brave Scan"}
-            </button>
-
-            {errorMessage ? (
-              <p className="error-message">{errorMessage}</p>
-            ) : null}
-
-            {lastScanSummary ? (
-              <p className="success-message">{lastScanSummary}</p>
-            ) : null}
-          </div>
-        </section>
-
-        <section className="card card-padded">
-          <h3 className="card-title">How This Works</h3>
-          <p className="card-description">
-            This scan calls Brave Search from a backend route, deduplicates by
-            URL, filters out owned domains, stores new URLs, and hides already
-            reviewed results from future scans.
-          </p>
-
-          <div className="analysis-stack">
-            <div className="analysis-summary-box">
-              <p className="analysis-label">Current Mode</p>
-              <p className="analysis-text">
-                Manual scan. Staff chooses when to run it.
-              </p>
-            </div>
-
-            <div className="analysis-summary-box">
-              <p className="analysis-label">Result Lifecycle</p>
-              <p className="analysis-text">
-                Save results for later or ignore them to keep them out of future scans.
-              </p>
-            </div>
-          </div>
-        </section>
-      </div>
+      {errorMessage && <p role="alert" className="error-message">{errorMessage}</p>}
+      {lastScanSummary && <p role="status" className="success-message">{lastScanSummary}</p>}
 
       <section className="card feedback-table-card">
         <div className="feedback-table-header">
           <div>
-            <h3 className="card-title">Pending Scan Results</h3>
-            <p className="card-description">
-              Review new results, expand details, then save useful items or
-              ignore noise.
-            </p>
+            <h2 className="card-title">Mentions to review</h2>
+            <p className="card-description">Save useful links or ignore them. Both actions remove them from this list.</p>
           </div>
 
           <p className="feedback-count">
@@ -308,7 +256,7 @@ export default function MonitoringPage() {
           </p>
         </div>
 
-        <div className="scan-action-bar">
+        <div className="scan-action-bar" hidden={!results.length}>
           <p className="scan-selection-count">
             {selectedCount} selected
           </p>
@@ -320,7 +268,7 @@ export default function MonitoringPage() {
               disabled={results.length === 0 || allVisibleSelected || isUpdating}
               className="button button-secondary"
             >
-              Select All
+              Select all
             </button>
 
             <button
@@ -329,7 +277,7 @@ export default function MonitoringPage() {
               disabled={selectedCount === 0 || isUpdating}
               className="button button-secondary"
             >
-              Clear Selection
+              Clear selection
             </button>
 
             <button
@@ -338,7 +286,7 @@ export default function MonitoringPage() {
               disabled={selectedCount === 0 || isUpdating}
               className="button button-primary"
             >
-              Save Selected
+              Save selected
             </button>
 
             <button
@@ -347,16 +295,16 @@ export default function MonitoringPage() {
               disabled={selectedCount === 0 || isUpdating}
               className="button button-secondary"
             >
-              Ignore Selected
+              Ignore selected
             </button>
           </div>
         </div>
 
         {results.length === 0 ? (
           <div className="empty-state">
-            <h3 className="empty-state-title">No pending scan results</h3>
+            <h3 className="empty-state-title">No mentions to review</h3>
             <p className="empty-state-text">
-              Run a scan to discover new third-party public mentions.
+              Run a scan to check for new results.
             </p>
           </div>
         ) : (
@@ -378,6 +326,7 @@ export default function MonitoringPage() {
                       type="checkbox"
                       checked={isSelected}
                       onChange={() => toggleSelection(resultKey)}
+                      aria-label={"Select " + result.title}
                       className="scan-checkbox"
                     />
 
@@ -403,6 +352,7 @@ export default function MonitoringPage() {
 
                       <button
                         type="button"
+                        aria-expanded={isExpanded}
                         onClick={() => toggleExpanded(resultKey)}
                         className="text-button"
                       >

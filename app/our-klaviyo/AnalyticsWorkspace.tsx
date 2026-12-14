@@ -73,7 +73,6 @@ function PerformanceTable({
     <section className="mk-analytics-table mk-panel">
       <div className="mk-analytics-section-heading">
         <div>
-          <p className="mk-eyebrow">PERFORMANCE</p>
           <h2>{heading}</h2>
         </div>
         <span className="mk-status">{rows.length}</span>
@@ -202,7 +201,6 @@ export default function AnalyticsWorkspace() {
     <div className="mk-analytics-workspace">
       <header className="mk-analytics-heading">
         <div>
-          <p className="mk-eyebrow">MARKETING RESULTS</p>
           <h2>Revenue and engagement</h2>
           <p>
             {isMacro ? "Track attributed sales and engagement from Macroalgae Farms campaigns." : "Compare attributed sales from automated flows and one-time campaigns."}

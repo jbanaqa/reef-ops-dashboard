@@ -1,9 +1,9 @@
 /* Reef Ops workspace theme. Interaction geometry and responsive behavior retained. */
 .sw-workspace {
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
-  gap: 32px;
-  --sw-accent: var(--brand);
+  grid-template-columns: 235px minmax(0, 1fr);
+  gap: 20px;
+  --sw-accent: var(--mk-action);
   --sw-line: var(--border);
   --sw-muted: var(--text-muted);
   font-size: 14px;
@@ -11,14 +11,19 @@
 }
 .sw-nav {
   position: sticky;
-  top: 24px;
+  top: 80px;
   display: grid;
-  gap: 6px;
+  gap: 4px;
+  padding: 7px;
+  border: 1px solid var(--sw-line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--mk-elevation);
 }
 .marketing .sw-nav button {
   display: block;
   text-align: left;
-  padding: 15px 16px;
+  padding: 12px;
   border: 1px solid transparent;
   background: transparent;
   font-size: 14px;
@@ -34,10 +39,9 @@
   font-size: 12px;
 }
 .marketing .sw-nav button[aria-current] {
-  background: var(--surface);
-  border-color: var(--sw-line);
-  box-shadow: none;
-  color: var(--sw-accent);
+  background: var(--mk-active);
+  border-color: #c0e6df;
+  color: var(--mk-hover);
 }
 .sw-nav i {
   color: var(--text-main);
@@ -60,8 +64,8 @@
   margin-bottom: 24px;
 }
 .sw-heading h2 {
-  font-size: 27px;
-  margin: 6px 0 10px;
+  font-size: 21px;
+  margin: 5px 0 6px;
   letter-spacing: -0.5px;
 }
 .sw-heading p {
@@ -73,18 +77,20 @@
 .sw-eyebrow {
   font-size: 12px !important;
   font-weight: 600;
-  letter-spacing: 1.6px;
+  letter-spacing: .08em;
 }
 .sw-card {
   border: 1px solid var(--sw-line);
-  border-radius: 10px;
+  border-radius: 14px;
   background: var(--surface);
-  padding: 26px;
-  margin-bottom: 20px;
+  padding: 22px;
+  box-shadow: var(--mk-elevation);
+  margin-bottom: 16px;
   min-width: 0;
 }
 .sw-card h3 {
-  font-size: 18px;
+  font-size: 17px;
+  letter-spacing: -.02em;
   margin: 0 0 10px;
 }
 .sw-card h4 {
@@ -96,15 +102,6 @@
   line-height: 1.65;
   color: var(--sw-muted);
 }
-.marketing .sw-primary {
-  background: var(--brand);
-  border-color: var(--sw-accent);
-  color: var(--on-brand);
-  font-weight: 650;
-}
-.marketing .sw-primary:hover {
-  background: var(--surface-muted);
-}
 .sw-status-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -114,8 +111,9 @@
 .sw-status-grid article {
   background: var(--surface);
   border: 1px solid var(--sw-line);
-  border-radius: 5px;
-  padding: 19px;
+  border-radius: 14px;
+  box-shadow: var(--mk-elevation);
+  padding: 18px;
 }
 .sw-status-grid article > span:first-child {
   display: block;
@@ -133,17 +131,17 @@
   display: inline-block;
   padding: 5px 9px;
   border: 1px solid var(--sw-line);
-  border-radius: 10px;
-  font-size: 14px;
-  font-weight: 650;
+  border-radius: 99px;
+  font-size: 12px;
+  font-weight: 600;
   white-space: nowrap;
   background: var(--surface-muted);
   color: var(--sw-muted);
 }
 .sw-tag.active {
-  background: var(--brand-soft);
-  color: var(--text-main);
-  border-color: var(--border);
+  background: #e4f5ec;
+  color: #176549;
+  border-color: #c4e5d3;
 }
 .sw-sync-action {
   display: flex;
@@ -177,7 +175,8 @@
   margin-bottom: 6px;
 }
 .sw-stat-line strong {
-  font-size: 14px;
+  letter-spacing: -.02em;
+  font-size: 17px;
   font-weight: 600;
 }
 .sw-hint {
@@ -213,10 +212,10 @@
   width: 42px;
   height: 24px;
   flex: 0 0 42px;
-  border-radius: 7px;
+  border-radius: 99px;
   padding: 0;
   cursor: pointer;
-  background: var(--surface-muted);
+  background: #708393;
   border: 0;
 }
 .sw-toggle-row input:after {
@@ -231,7 +230,7 @@
   transition: transform 0.15s;
 }
 .marketing .sw-toggle-row input:checked {
-  background: var(--brand-soft);
+  background: var(--sw-accent);
 }
 .sw-toggle-row input:checked:after {
   transform: translateX(18px);
@@ -268,7 +267,7 @@
 .sw-warning {
   padding: 12px 14px;
   border-left: 3px solid var(--warning);
-  background: var(--surface-muted);
+  background: var(--warning-soft, #fff6e8);
   color: var(--warning) !important;
   border-radius: 10px;
 }
@@ -552,7 +551,7 @@
     padding: 12px;
     font-size: 14px;
   }
-  .sw-nav small,
+  .marketing .sw-nav button small,
   .sw-nav > p {
     display: none;
   }
@@ -560,13 +559,13 @@
     flex-wrap: wrap;
   }
   .sw-heading h2 {
-    font-size: 24px;
+    font-size: 19px;
   }
   .sw-card {
-    padding: 20px;
+    padding: 16px;
   }
   .sw-save-row {
-    align-items: flex-start;
+    align-items: stretch;
     flex-direction: column;
   }
   .sw-stat-line {

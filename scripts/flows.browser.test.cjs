@@ -293,27 +293,38 @@ const { chromium } = require("playwright");
             ignored: 0,
           },
         });
-      if (request.url().includes("view=cart-report"))
+      if (request.url().includes("view=flow-report")) {
+        const query = new URL(request.url()).searchParams;
+        assert.equal(query.get("key"), "abandoned-cart");
+        const totals = {
+          sent: 4, recipients: 4, delivered: 4, opened: 2, clicked: 1,
+          bounced: 0, complained: 0, unsubscribed: 0, waiting: 2,
+          stopped: 0, needsAttention: 0, orders: 1, convertedRecipients: 1,
+          revenue: { USD: 25 },
+        };
         return route.fulfill({
           json: {
-            rows: [
-              {
-                key: "first",
-                label: "Email #1 · Soft push",
-                waiting: 2,
-                sent: 4,
-                delivered: 4,
-                opened: 2,
-                clicked: 1,
-                orders: 1,
-                revenue: { USD: 25 },
-                stopped: 0,
-                needsAttention: 0,
-              },
-            ],
+            flowKey: "abandoned-cart", name: "Abandoned Cart", days: Number(query.get("days")),
+            since: "2026-09-19T17:00:00.000Z", generatedAt: "2026-10-19T17:00:00.000Z",
+            attribution: { emailClickDays: 5, emailOpenDays: 1 },
+            paymentVerification: { unverifiedOrders: 0, staleOrders: 0 },
+            totals,
+            steps: [{ ...totals, key: "first", label: "Email #1 · Soft push" }],
+            orders: [{
+              id: "order-1", label: "#1001", shopifyUrl: "https://admin.shopify.com/store/test/orders/1001",
+              profileId: "profile-1", email: "customer@example.test",
+              placedAt: "2026-10-19T17:00:00.000Z", sentAt: "2026-10-19T15:00:00.000Z",
+              subject: "Cart reminder", step: "Email #1 · Soft push", amount: 25, currency: "USD",
+              interaction: "CLICKED", interactedAt: "2026-10-19T16:00:00.000Z",
+              checkoutMatch: true, discountCodes: [],
+            }],
+            ordersPage: { page: 1, pageSize: 10, total: 1, pages: 1 },
+            evidence: { matchingCheckoutOrders: 1, discountOrders: 0, missingCheckoutDetails: 0 },
+            activity: [],
             reasons: [],
           },
         });
+      }
       if (request.method() === "GET")
         return route.fulfill({ json: { status: null } });
       const body = request.postDataJSON();
@@ -676,8 +687,10 @@ const { chromium } = require("playwright");
       await page
         .getByRole("button", { name: "View flow results", exact: true })
         .click();
-      await page
-        .getByText("Attributed sales: USD 25.00", { exact: true })
+      await page.getByRole("dialog")
+        .getByRole("article")
+        .filter({ hasText: "Attributed paid revenue" })
+        .getByText("USD 25.00", { exact: true })
         .waitFor();
       assert.ok(
         await page

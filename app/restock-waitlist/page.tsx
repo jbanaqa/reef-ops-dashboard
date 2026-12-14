@@ -142,33 +142,32 @@ export default async function RestockWaitlistPage({ searchParams }:PageProps) {
   const currentParams:SearchParams = { filter, q:query || undefined, sort, dir, page:String(page), pageSize:String(pageSize) };
 
   const cards = [
-    { key:"waiting", label:"Waiting", value:waitingCount, note:"Needs attention", tone:"mint", icon:"◷" },
-    { key:"notified", label:"Notified", value:notifiedCount, note:"Restock emails sent", tone:"blue", icon:"✓" },
-    { key:"handled", label:"Handled", value:handledCount, note:"Completed manually", tone:"gold", icon:"◇" },
-    { key:"canceled", label:"Canceled", value:canceledCount, note:"Customer opted out", tone:"slate", icon:"×" },
+    { key:"waiting", label:"Waiting", value:waitingCount, note:"Awaiting a restock" },
+    { key:"notified", label:"Notified", value:notifiedCount, note:"Email sent" },
+    { key:"handled", label:"Handled", value:handledCount, note:"Completed manually" },
+    { key:"canceled", label:"Canceled", value:canceledCount, note:"Customer opted out" },
+    { key:"all", label:"All records", value:totalCount, note:"Lifetime signups" },
   ] as const;
 
   return <div className={styles.page}>
-    <section className={styles.hero}>
+    <header className={styles.hero}>
+      <h1>Restock alerts</h1>
+      <p>Review customer requests, send restock emails or print a follow-up sheet.</p>
+    </header>
 
-      <div className={styles.heroCopy}>
-        <p className={styles.eyebrow}><span/> CUSTOMER DEMAND</p>
-        <h1>Restock alerts</h1>
-        <p>Review who’s waiting, send restock updates, and prepare a follow-up sheet.</p>
-        <div className={styles.heroMeta}><span><i/> Live queue</span><span>{totalCount} lifetime signups</span><span>Pacific Time</span></div>
-      </div>
-    </section>
-
-    <section className={styles.metricGrid} aria-label="Waitlist summary">
-      {cards.map((card) => <Link key={card.key} href={hrefFor(currentParams,{ filter:card.key, page:1 })} className={`${styles.metricCard} ${styles[card.tone]} ${filter === card.key ? styles.metricActive : ""}`}>
-        <div><span className={styles.metricIcon}>{card.icon}</span><span className={styles.metricLabel}>{card.label}</span></div>
-        <strong>{card.value}</strong><p>{card.note}</p>
+    <nav className={styles.metricGrid} aria-label="Filter waitlist by status">
+      {cards.map((card) => <Link key={card.key}
+        href={hrefFor(currentParams,{ filter:card.key, page:1 })}
+        scroll={false} aria-current={filter === card.key ? "page" : undefined}
+        className={styles.metricCard}>
+        <span>{card.label}</span>
+        <strong>{card.value.toLocaleString("en-US")}</strong>
+        <small>{card.note}</small>
       </Link>)}
-    </section>
+    </nav>
 
     <RestockWaitlistWorkspace
       entries={entries.map((entry) => ({ ...entry, subscribedAt:entry.subscribedAt.toISOString(), notifiedAt:entry.notifiedAt?.toISOString() || null }))}
-      counts={{ all:totalCount, waiting:waitingCount, notified:notifiedCount, handled:handledCount, canceled:canceledCount }}
       state={{ filter, query, sort, dir, page, pageSize, pageCount, filteredCount }}
       message={raw.message ? { type:raw.result === "success" ? "success" : "error", text:raw.message } : null}
       sendAction={sendWaitlistEmail}

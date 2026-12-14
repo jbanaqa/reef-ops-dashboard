@@ -1,12 +1,16 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import {
   STRATEGY_LABELS,
   STRATEGY_PRESETS,
   type RotationStrategy,
 } from "@/lib/collection-rotation-scoring";
+
+function sourceLabel(source: string) {
+  return source === "SHOPIFY_REPORTS" ? "Shopify reports" : source.replaceAll("_", " ");
+}
 
 type CollectionOption = {
   id: string;
@@ -254,7 +258,7 @@ function ScoreBreakdown({
         <p className="rotation-score-detail-note">
           Sources:{" "}
           {score.metrics.sources.length > 0
-            ? score.metrics.sources.join(", ")
+            ? score.metrics.sources.map(sourceLabel).join(", ")
             : "none yet (cold start)"}{" "}
           · Last synced: {formatSyncedAt(score.metrics.newestSyncAt)}
         </p>
@@ -355,7 +359,7 @@ export default function CollectionStrategyPanel({
     analyticsLookbackDays: 30,
     ...presetWeights("BALANCED"),
   });
-  const [scores, setScores] = useState<PreviewScore[]>([]);
+  const [scores, setPreviewScores] = useState<PreviewScore[]>([]);
   const [previewMeta, setPreviewMeta] = useState<{
     seed: string;
     confidence: string;
@@ -371,6 +375,10 @@ export default function CollectionStrategyPanel({
   const [viewAllProducts, setViewAllProducts] = useState(false);
   const [productSearch, setProductSearch] = useState("");
   const [productPage, setProductPage] = useState(0);
+  const setScores = useCallback((next: PreviewScore[]) => {
+    setPreviewScores(next);
+    setProductPage(0);
+  }, []);
   const [availability, setAvailability] = useState({
     shopifyReports: true,
     ga4: false,
@@ -536,7 +544,7 @@ export default function CollectionStrategyPanel({
     return () => {
       cancelled = true;
     };
-  }, [activeCollectionId]);
+  }, [activeCollectionId, onPreviewSeedChange, setScores]);
 
   const weightTotal =
     settings.performanceWeight +
@@ -563,13 +571,6 @@ export default function CollectionStrategyPanel({
         safeProductPage * PRODUCTS_PER_PAGE + PRODUCTS_PER_PAGE,
       )
     : scores.slice(0, 12);
-
-  // Whenever the underlying score set, the search filter, or the view mode
-  // changes, the previously-selected page number may no longer be valid (or
-  // may no longer be what the person is looking at) - snap back to page 1.
-  useEffect(() => {
-    setProductPage(0);
-  }, [scores, normalizedProductSearch, viewAllProducts]);
 
   function chooseStrategy(strategy: Strategy) {
     setSettings((current) => ({
@@ -695,7 +696,7 @@ export default function CollectionStrategyPanel({
       );
       setMessage(
         `Analytics refreshed: ${data.results
-          .map((result) => `${result.source} ${result.rowCount} products`)
+          .map((result) => `${sourceLabel(result.source)} ${result.rowCount} products`)
           .join(" · ")}.`,
       );
       setScores([]);
@@ -719,21 +720,14 @@ export default function CollectionStrategyPanel({
     <section className="card card-padded rotation-strategy">
       <div className="rotation-section-heading">
         <div>
-          <p className="page-header-eyebrow">Arrange your collection</p>
-          <h3 className="card-title">Choose what leads</h3>
+          <h3 className="card-title">
+            {collections.find((c) => c.id === activeCollectionId)?.title || "Ranking strategy"}
+          </h3>
           <p className="card-description">
-            Choose a ranking mix, then preview the order before applying it.
-            Fixed top and bottom positions take priority.
+            Choose a strategy, then preview the order. Fixed positions take priority.
           </p>
         </div>
-        {requestedCollectionId ? (
-          <div className="cr-editing-collection">
-            <small>EDITING</small>
-            <strong>
-              {collections.find((c) => c.id === activeCollectionId)?.title}
-            </strong>
-          </div>
-        ) : (
+        {!requestedCollectionId && (
           <label className="rotation-strategy-collection">
             <span className="form-label">Collection to tune</span>
             <select
@@ -1001,14 +995,22 @@ export default function CollectionStrategyPanel({
               <button
                 type="button"
                 className={`rotation-score-view-option${viewAllProducts ? "" : " is-active"}`}
-                onClick={() => setViewAllProducts(false)}
+                aria-pressed={!viewAllProducts}
+                onClick={() => {
+                  if (viewAllProducts) setProductPage(0);
+                  setViewAllProducts(false);
+                }}
               >
                 Top 12
               </button>
               <button
                 type="button"
                 className={`rotation-score-view-option${viewAllProducts ? " is-active" : ""}`}
-                onClick={() => setViewAllProducts(true)}
+                aria-pressed={viewAllProducts}
+                onClick={() => {
+                  if (!viewAllProducts) setProductPage(0);
+                  setViewAllProducts(true);
+                }}
               >
                 View all products
               </button>
@@ -1019,7 +1021,11 @@ export default function CollectionStrategyPanel({
                 className="form-input rotation-score-search"
                 value={productSearch}
                 aria-label="Search preview products"
-                onChange={(event) => setProductSearch(event.target.value)}
+                onChange={(event) => {
+                  const query = event.target.value;
+                  if (query.trim().toLowerCase() !== normalizedProductSearch) setProductPage(0);
+                  setProductSearch(query);
+                }}
                 placeholder="Search by product title"
               />
             ) : null}
@@ -1062,7 +1068,7 @@ export default function CollectionStrategyPanel({
                   <summary>
                     Why this position? ·{" "}
                     {score.metrics.sources.length
-                      ? score.metrics.sources.join(", ")
+                      ? score.metrics.sources.map(sourceLabel).join(", ")
                       : "No analytics data"}
                   </summary>
                   <ScoreBreakdown score={score} weights={settings} />
@@ -1109,13 +1115,9 @@ export default function CollectionStrategyPanel({
           ) : null}
 
           <p className="rotation-score-note">
-            Exposure looks at the last 3 days of rotations for this collection (
-            {previewMeta?.runHistoryCount ?? 0} saved rotation
-            {previewMeta?.runHistoryCount === 1 ? "" : "s"} in that window) -
-            recent history, not a lifetime average, so it keeps reflecting who's
-            been under-exposed lately. It measures position opportunity across
-            the collection, with extra importance on the first 12—not page
-            views.
+            Exposure reflects product positions, not page views. It gives extra
+            weight to the first 12 spots across the last 3 days
+            ({previewMeta?.runHistoryCount ?? 0} saved rotation{previewMeta?.runHistoryCount === 1 ? "" : "s"}).
           </p>
         </div>
       ) : null}

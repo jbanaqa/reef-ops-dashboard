@@ -35,6 +35,7 @@
     "marketing:flow-results:browser:test": "node scripts/flow-results.browser.test.cjs"
   },
   "dependencies": {
+    "@fontsource-variable/geist": "5.3.1",
     "@prisma/adapter-pg": "^7.8.0",
     "@prisma/client": "^7.8.0",
     "@tiptap/core": "3.32.2",
@@ -45,6 +46,7 @@
     "@tiptap/starter-kit": "3.32.2",
     "gifenc": "1.0.3",
     "he": "^1.2.0",
+    "lucide-react": "0.544.0",
     "next": "16.3.4",
     "parse5": "8.0.1",
     "pg": "^8.16.3",

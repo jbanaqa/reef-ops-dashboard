@@ -1,5 +1,31 @@
 .workspace {
-  max-width: 1060px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.workspace .heading {
+  max-width: none;
+  display: flex;
+  gap: 14px 28px;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.heading > div {
+  flex: 1 1 420px;
+  min-width: 0;
+}
+
+.heading > a {
+  text-align: center;
+}
+
+.workspace .store,
+.workspace .rules {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
 }
 
 .stores {
@@ -29,6 +55,8 @@
 
 .storeHeading {
   justify-content: space-between;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
 }
 
 .storeHeading h2 {
@@ -36,9 +64,24 @@
   font-size: 18px;
 }
 
-.status {
+.store .status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
   background: var(--surface-muted);
   color: var(--text-muted);
+}
+
+.status::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
 }
 
 .status[data-status="active"] {
@@ -59,7 +102,21 @@
 
 .actions {
   margin: auto 0 0;
-  padding-top: 18px;
+  padding-top: 12px;
+  gap: 4px 18px;
+}
+
+.actions > button {
+  margin: 4px 0;
+}
+
+.shopifyLink::after {
+  content: "";
+  width: 12px;
+  height: 12px;
+  margin-left: 6px;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' stroke='black' stroke-width='1.8' viewBox='0 0 16 16'%3E%3Cpath d='M3 13 13 3M4 3h9v9'/%3E%3C/svg%3E") center/contain no-repeat;
 }
 
 .shopifyLink {
@@ -69,7 +126,7 @@
   color: var(--brand-dark);
   font-size: 13px;
   font-weight: 600;
-  text-decoration: underline;
+  text-decoration: none;
   text-underline-offset: 3px;
 }
 
@@ -92,12 +149,31 @@
   color: var(--danger);
 }
 
-.rules h2 {
-  margin-bottom: 0;
+.shopifyLink:hover {
+  text-decoration: underline;
+}
+
+.workspace .rules {
+  padding: 0;
+}
+
+.rules summary {
+  padding: 15px 22px;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.rules[open] summary {
+  border-bottom: 1px solid var(--border);
+}
+
+.rules summary::marker {
+  color: var(--brand);
 }
 
 .rules dl {
-  margin: 8px 0 0;
+  padding: 4px 22px 20px;
+  margin: 0;
 }
 
 .rules dl > div {
@@ -127,7 +203,7 @@
   color: var(--text-muted);
 }
 
-@media (max-width: 900px) {
+@media (max-width: 990px) {
   .stores {
     grid-template-columns: 1fr;
   }
@@ -135,8 +211,18 @@
 
 @media (max-width: 480px) {
   .store,
-  .rules {
-    padding: 17px;
+  .rules summary {
+    padding: 16px;
+  }
+
+  .rules dl {
+    padding-inline: 16px;
+  }
+
+  .actions > button,
+  .heading > a {
+    width: 100%;
+    justify-content: center;
   }
 
   .rules dl > div {

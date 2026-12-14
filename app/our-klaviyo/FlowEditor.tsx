@@ -486,14 +486,7 @@ function FlowEditorState({
             ? "Recover an unfinished checkout with two emails. Stop automatically after a purchase."
             : flow.description}</p>
         </div>
-        <span className="mk-flow-editor-hint">Click any step to edit it</span>
-      </div>
-      <div className="mk-flow-note">
-        <strong>How this works</strong>
-        <span>
-          Follow the timeline from top to bottom. Click a block to view or edit
-          its settings.
-        </span>
+        <span className="mk-flow-editor-hint">Select a step to view or edit its settings.</span>
       </div>
       <FlowMap
         resource={{

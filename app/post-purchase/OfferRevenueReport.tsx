@@ -84,7 +84,7 @@ function OfferRevenueDates({ range, limits, rangeError }: {
             </label>
           </>
         )}
-        <button type="submit" className="button button-secondary">Apply</button>
+        <button type="submit" className="button button-primary">Apply</button>
       </div>
       {rangeError && <p className={styles.dateError} role="alert">{rangeError}</p>}
       <p className={styles.dateSummary} id="offer-revenue-dates">{displayDates} · Pacific time</p>
@@ -144,9 +144,10 @@ export default function OfferRevenueReport({ stores, range, limits, rangeError }
                     </th>
                     {row ? (
                       <>
-                        <td>{countFormat.format(row.orders)}</td>
-                        <td>{countFormat.format(row.items)}</td>
+                        <td><span className={styles.mobileLabel} aria-hidden="true">Orders</span>{countFormat.format(row.orders)}</td>
+                        <td><span className={styles.mobileLabel} aria-hidden="true">Items</span>{countFormat.format(row.items)}</td>
                         <td>
+                          <span className={styles.mobileLabel} aria-hidden="true">Revenue</span>
                           {row.revenue.length ? row.revenue.map(value => (
                             <span className={styles.money} key={value.currency}>{formatRevenue(value)}</span>
                           )) : "0"}

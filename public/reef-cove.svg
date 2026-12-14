@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="770" height="220" viewBox="0 0 770 220" fill="none">
+  <defs>
+    <linearGradient id="water" x1=".34" y1="0" x2=".8" y2="1">
+      <stop stop-color="#cef4f5"/><stop offset=".43" stop-color="#91e3df"/><stop offset="1" stop-color="#38b2b9"/>
+    </linearGradient>
+    <linearGradient id="shore">
+      <stop stop-color="#e2f5f5"/><stop offset=".22" stop-color="#e2f5f5" stop-opacity=".91"/>
+      <stop offset=".62" stop-color="#e2f5f5" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="light" x2="0" y2="1">
+      <stop stop-color="white" stop-opacity=".45"/><stop offset="1" stop-color="#ceffff" stop-opacity="0"/>
+    </linearGradient>
+    <path id="fish" d="M0 0Q8-12 24-3L33-9Q31-1 34 7L24 3Q10 11 0 0Z"/>
+    <g id="branch" stroke="currentColor" stroke-linecap="round">
+      <path d="M-3 78Q-1 62 1 52T-2 26L-3 12M0 61Q3 49 15 43T29 20M-2 48C-7 34-25 41-25 14" stroke-width="8"/>
+      <path d="M2 46Q0 36 12 26T18 2M-4 29Q-14 24-12 6M-23 26Q-33 24-35 12M-20 33Q-15 32-16 24M8 30Q10 26 8 15M15 43Q34 42 38 29M28 23Q24 21 25 15M21 37L19 30" stroke-width="4.6"/>
+      <path d="M-12 13L-18 8M-35 17L-41 13M17 15L12 7M18 9L25 4M28 29Q35 25 34 18M30 37L31 31M8 18L4 15M-3 21L2 16" stroke-width="3"/>
+    </g>
+    <g id="fan" stroke="currentColor" stroke-linecap="round" stroke-width="5.5">
+      <path d="M0 84Q-4 67-10 55C-18 40-34 47-37 20M-4 70Q-2 34 7 29T16 3M-7 59Q-22 55-20 24M-3 58Q-9 34-5 8M-2 69Q21 52 26 41T36 25M2 45Q23 37 25 18"/>
+      <path d="M-7 31Q-20 24-19 8M-27 41L-28 19M-14 47L-12 36M9 28L5 12M-4 21L1 6M15 13L22 5M18 36L15 24M24 44L37 37M16 52L20 44" stroke-width="3"/>
+    </g>
+    <path id="leaf" d="M0 0C-11-15-12-43 4-65C16-41 11-25 0 0" fill="currentColor"/>
+    <g id="leaves">
+      <use xlink:href="#leaf" transform="rotate(-57) scale(.77)"/>
+      <use xlink:href="#leaf" transform="rotate(-27) scale(.93)"/>
+      <use xlink:href="#leaf" transform="rotate(7)"/>
+      <use xlink:href="#leaf" transform="rotate(38) scale(.63)"/>
+    </g>
+  </defs>
+  <path fill="url(#water)" d="M0 0H770V220H0Z"/>
+  <path fill="url(#light)" d="M390 0H490L264 213H62ZM520 0H554L334 214H287ZM590 0H652L489 207H371ZM694 0H720L552 192H523Z"/>
+  <g fill="#167384" opacity=".48">
+    <use xlink:href="#fish" transform="translate(388 96) scale(.53)"/>
+    <use xlink:href="#fish" transform="translate(403 117) scale(.32)"/>
+    <use xlink:href="#fish" transform="translate(428 99) scale(.33)"/>
+    <use xlink:href="#fish" transform="translate(594 41) scale(.53)"/>
+    <use xlink:href="#fish" transform="translate(617 55) scale(.37)"/>
+    <use xlink:href="#fish" transform="translate(644 35) scale(.44)"/>
+  </g>
+  <path d="M0 180C157 109 257 148 329 171S495 144 560 161S710 70 770 69V220H0" fill="#36b5b5" opacity=".42"/>
+  <g color="#249797" opacity=".6">
+    <use xlink:href="#fan" transform="translate(422 154) rotate(15) scale(.7)"/>
+    <use xlink:href="#leaves" transform="translate(557 196) scale(.8)"/>
+    <use xlink:href="#fan" transform="translate(759 18) rotate(7) scale(1.27)"/>
+  </g>
+  <path d="M0 200Q236 151 324 183C398 210 429 146 507 175C551 190 623 113 661 132Q746 123 770 106V220H0" fill="#28969f"/>
+  <g color="#116678">
+    <use xlink:href="#branch" transform="translate(585 111) rotate(-20) scale(1.15)"/>
+    <use xlink:href="#leaves" transform="translate(688 144) rotate(-22) scale(1.4)"/>
+    <use xlink:href="#leaves" transform="translate(552 213) scale(.85)"/>
+  </g>
+  <use xlink:href="#fan" transform="translate(484 143) rotate(-9) scale(.83)" color="#43d1bb"/>
+  <use xlink:href="#branch" transform="translate(684 42) rotate(-9) scale(1.58)" color="#ffa181"/>
+  <use xlink:href="#fan" transform="translate(762 61) rotate(19) scale(1.38)" color="#125267"/>
+  <path d="M279 220C381 182 442 230 497 195C546 161 576 196 620 165S666 162 704 137Q745 108 770 126V220Z" fill="#104e61"/>
+  <use xlink:href="#leaves" transform="translate(667 190) rotate(33) scale(1.04)" color="#25ae9d"/>
+  <use xlink:href="#fan" transform="translate(579 136) rotate(13) scale(1.08)" color="#ffb274"/>
+  <use xlink:href="#branch" transform="translate(410 151) rotate(-14) scale(.84)" color="#13707a"/>
+  <path d="M330 220Q436 197 481 206Q535 186 594 193T699 170Q731 154 770 160V220Z" fill="#123e55"/>
+  <g transform="translate(483 78) rotate(-10)">
+    <path d="M29-11C43-32 61-15 64-4L51 8L41 19L29 13Z" fill="#164659"/>
+    <path d="M60 0L80-12Q76 1 81 12L59 6Z" fill="#123f56"/>
+    <path d="M60 1L77-8L76 8L59 5Z" fill="#ff955b"/>
+    <path d="M0 1Q22-23 47-10L66 1L62 7Q46 8 36 16Q11 20 0 1Z" fill="#ff975b"/>
+    <path d="M17-10Q11-3 17 13L24 16Q17 3 26-13ZM42-12Q34-4 40 14L47 11Q40 1 50-8ZM59-3L57 8L61 7L64 0Z" fill="white" stroke="#19485b" stroke-width="2.1"/>
+    <circle cx="9" cy="0" r="2.8" fill="#103b4c"/>
+    <path d="M25 3Q40 1 34 12Q27 10 25 3Z" fill="#eb6c49"/>
+  </g>
+  <g stroke="#fff" opacity=".75" stroke-width="1.5">
+    <circle cx="469" cy="60" r="3"/><circle cx="478" cy="40" r="5"/><circle cx="465" cy="26" r="2"/>
+    <circle cx="637" cy="112" r="3"/><circle cx="632" cy="99" r="2"/>
+  </g>
+  <path fill="url(#shore)" d="M-3 0H770V220H-3Z"/>
+  <path fill="#e2f5f5" d="M-2 0H3V220H-2Z"/>
+</svg>

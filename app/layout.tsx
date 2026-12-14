@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import "@fontsource-variable/geist";
 import "./globals.css";
+import "./workspace-shell.css";
 import { AppShell } from "./AppShell";
 
 export const metadata: Metadata = {

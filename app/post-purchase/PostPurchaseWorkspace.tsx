@@ -100,12 +100,14 @@ interface PostPurchaseWorkspaceProps {
 export default function PostPurchaseWorkspace({ shops, canManage, updateOffers, signOut }: PostPurchaseWorkspaceProps) {
   return (
     <div className={`page-stack ${styles.workspace}`}>
-      <header className="page-header">
-        <h1 className="page-title">Post-purchase offers</h1>
-        <p className="page-description">
-          Pause or resume Reef Ops offers by store. Pausing stops new offers. Shoppers who already see an offer can still complete it.
-        </p>
-        {!canManage && <a className={styles.shopifyLink} href="/post-purchase?controls=1">Manage Reef Ops offer controls</a>}
+      <header className={`page-header ${styles.heading}`}>
+        <div>
+          <h1 className="page-title">Post-purchase offers</h1>
+          <p className="page-description">
+            Pausing stops new offers at that store. Shoppers can still complete offers they’ve already seen.
+          </p>
+        </div>
+        {!canManage && <a className="button button-primary" href="/post-purchase?controls=1">Manage Reef Ops offer controls</a>}
         {signOut && (
           <form action={signOut}>
             <button type="submit" className="button button-secondary">Sign out</button>
@@ -117,8 +119,8 @@ export default function PostPurchaseWorkspace({ shops, canManage, updateOffers, 
         {shops.map(shop => <StoreControl key={shop.shop} shop={shop} canManage={canManage} updateOffers={updateOffers} />)}
       </section>
 
-      <section className={`card ${styles.rules}`} aria-labelledby="post-purchase-rules">
-        <h2 id="post-purchase-rules" className="card-title">How offers work</h2>
+      <details className={`card ${styles.rules}`}>
+        <summary id="post-purchase-rules">How offers work</summary>
         <dl>
           <div>
             <dt>Order history</dt>
@@ -133,7 +135,7 @@ export default function PostPurchaseWorkspace({ shops, canManage, updateOffers, 
             <dd>Shopify calculates the total before payment and adds purchased items to the original order.</dd>
           </div>
         </dl>
-      </section>
+      </details>
     </div>
   );
 }

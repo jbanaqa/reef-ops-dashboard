@@ -319,8 +319,6 @@ export default function CollectionAutomationPanel({
     <section className="rotation-automation-card">
       <div className="rotation-automation-top">
         <div>
-          <p className="page-header-eyebrow">Automatic collection rotation</p>
-
           <h2 className="rotation-automation-heading">
             Next automatic shuffle
           </h2>
@@ -502,8 +500,7 @@ export default function CollectionAutomationPanel({
       ) : null}
 
       <p className="rotation-automation-note">
-        You can also rotate collections from the collection library. Manual
-        rotations do not reset or delay the automatic schedule.
+        Manual rotations do not change the automatic schedule.
       </p>
     </section>
   );

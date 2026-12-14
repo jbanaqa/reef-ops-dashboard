@@ -3,11 +3,17 @@ import "./sale-rotation.css";
 
 export default function SaleRotationPage() {
   return <div className="page-stack sale-rotation-page">
-    <section>
-      <p className="page-header-eyebrow">Merchandising</p>
-      <h2 className="page-title">Sale Rotation</h2>
-      <p className="page-description">Rotate Macroalgae Farms products through tiered discounts while keeping Shopify pricing and Sale collection membership synchronized.</p>
-    </section>
+    <header className="page-header sale-page-header">
+      <div>
+        <h1 className="page-title">Sale rotation</h1>
+        <p className="page-description">Manage discounts and the Sale collection at Macroalgae Farms.</p>
+      </div>
+      <nav aria-label="Sale sections">
+        <a href="#next-rotation">Next rotation</a>
+        <a href="#product-pool">Product pool</a>
+        <a href="#sale-history">History</a>
+      </nav>
+    </header>
     <SaleRotationManager />
   </div>;
 }

@@ -93,13 +93,19 @@ export default function MarketingBrandWorkspace({ tab, initialBrand, children }:
     setSelected(next);
   }
   const tabs = [
-    ["campaigns", "Campaigns"], ["audiences", "Audiences"], ["templates", "Templates"], ["analytics", "Analytics"],
+    ["overview", "Overview"], ["campaigns", "Campaigns"],
     ...(selected === "corals-anonymous" ? [["flows", "Flows"], ["forms", "Forms"]] : []),
-    ["settings", "Settings"],
+    ["audiences", "Audiences"], ["templates", "Templates"], ["analytics", "Analytics"], ["settings", "Settings"],
   ];
   return <section className="marketing-brand-workspace" data-brand={selected || "loading"} style={scope ? { "--brand": scope.brand.accent } as CSSProperties : undefined}>
     <header className="mk-brand-bar">
-      <div><span className="mk-brand-label">MARKETING BRAND</span><strong>{scope?.brand.name || "Choose your brand"}</strong>{scope && <small>{scope.brand.storefrontOrigin.replace("https://", "")}</small>}</div>
+      <div className="mk-brand-identity">
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round">
+          <path d="M4 11v10h16V11M2 8l2-5h16l2 5a3.33 3.33 0 0 1-6.67 0 3.33 3.33 0 0 1-6.66 0A3.33 3.33 0 0 1 2 8ZM9 21v-6h6v6" />
+        </svg>
+        <strong>{scope?.brand.name || "Choose your brand"}</strong>
+        {scope && <small>{scope.brand.storefrontOrigin.replace("https://", "")}</small>}
+      </div>
       <div className="mk-brand-choices" role="group" aria-label="Marketing brand">
         {marketingBrands.map(brand => <button type="button" key={brand.id} aria-pressed={selected === brand.id} onClick={() => selectBrand(brand.id)} data-brand={brand.id}>
           <span aria-hidden="true" style={{ background: brand.accent }} />{brand.name}

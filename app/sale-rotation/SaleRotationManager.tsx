@@ -331,7 +331,16 @@ export default function SaleRotationManager() {
   }
 
   if (!settings) {
-    return <section className="card sale-loading" aria-live="polite"><span className="sale-spinner" />Loading Sale Rotation…</section>;
+    if (message?.kind === "error") {
+      return <section className="sale-alert sale-alert-error" role="alert">
+        <p>{message.text}</p>
+        <button type="button" onClick={() => {
+          setMessage(null);
+          load().catch((error) => setMessage({ kind: "error", text: error.message }));
+        }}>Retry</button>
+      </section>;
+    }
+    return <section className="card sale-loading" aria-live="polite"><span className="sale-spinner" />Loading sale rotation…</section>;
   }
 
   return <>
@@ -339,13 +348,14 @@ export default function SaleRotationManager() {
 
     <section className="card sale-command" aria-labelledby="sale-command-title">
       <div className="sale-command-main">
-        <span className={`sale-status-pill ${settings.enabled ? "is-live" : "is-paused"}`}><i />{settings.enabled ? "Automation on" : "Automation paused"}</span>
-        <h3 id="sale-command-title">{settings.enabled ? "Your weekly sale is running automatically" : "Automatic rotations are paused"}</h3>
-        <p>{settings.enabled
-          ? `The next rotation is due ${formatDate(nextRotationAt)}. Previewing is always safe and will not change Shopify.`
-          : "You can still preview or run a rotation manually. Turn automation back on in settings when you are ready."}</p>
+        <div className="sale-schedule">
+          <h2 id="sale-command-title">
+            {!settings.enabled ? "Manual rotation" : nextRotationAt ? `Next run: ${formatDate(nextRotationAt)}` : "Awaiting first rotation"}
+          </h2>
+          <span className={`sale-status-pill ${settings.enabled ? "is-live" : "is-paused"}`}><i />{settings.enabled ? "Automation on" : "Automation paused"}</span>
+          {settingsDirty ? <span className="sale-unsaved">Unsaved changes</span> : null}
+        </div>
         <div className="sale-command-actions">
-          <button type="button" className="button button-primary" onClick={loadPreview} disabled={Boolean(busy)}>{busy === "preview" ? "Building preview…" : "Preview next rotation"}</button>
           <button type="button" className="button button-secondary" onClick={() => setSettingsOpen((open) => !open)} aria-expanded={settingsOpen}>{settingsOpen ? "Close settings" : "Edit settings"}</button>
         </div>
       </div>
@@ -365,7 +375,7 @@ export default function SaleRotationManager() {
 
     {settingsOpen ? <form className="card sale-settings" onSubmit={saveSettings}>
       <div className="sale-section-heading">
-        <div><span className="sale-kicker">Configuration</span><h3>Rotation settings</h3><p>Controls when the automation runs and how 60 sale slots are allocated.</p></div>
+        <div><h2>Rotation settings</h2><p>Choose a schedule, write mode and discount mix for the 60 regular slots.</p></div>
         {settingsDirty ? <span className="sale-unsaved">Unsaved changes</span> : null}
       </div>
 
@@ -415,10 +425,13 @@ export default function SaleRotationManager() {
 
     <section className="card sale-next" id="next-rotation" aria-labelledby="sale-next-title">
       <div className="sale-section-heading">
-        <div><span className="sale-kicker">Review and run</span><h3 id="sale-next-title">Next rotation</h3><p>Review the exact changes before you choose to run them.</p></div>
+        <div>
+          <h2 id="sale-next-title">Next rotation</h2>
+          <p>{preview ? "Review the proposed prices and collection changes." : "Preview prices and collection changes without updating Shopify."}</p>
+        </div>
         <div className="sale-actions">
-          <button type="button" className="button button-secondary" onClick={loadPreview} disabled={Boolean(busy)}>{busy === "preview" ? "Refreshing…" : preview ? "Refresh preview" : "Generate preview"}</button>
-          <button type="button" className="button button-primary" onClick={runRotation} disabled={Boolean(busy)}>{busy === "run" ? "Running…" : settings.dryRun ? "Run dry rotation" : "Run live rotation now"}</button>
+          <button type="button" className="button button-primary" onClick={loadPreview} disabled={Boolean(busy)}>{busy === "preview" ? "Building preview…" : preview ? "Refresh preview" : "Generate preview"}</button>
+          <button type="button" className={`button button-secondary ${settings.dryRun ? "" : "sale-live-action"}`} onClick={runRotation} disabled={Boolean(busy)}>{busy === "run" ? "Running…" : settings.dryRun ? "Run dry rotation" : "Run live rotation now"}</button>
         </div>
       </div>
 
@@ -452,12 +465,12 @@ export default function SaleRotationManager() {
           </article>)}
         </div>
         <Pagination page={previewPage} pages={previewPages} onPage={setPreviewPage} label="preview changes" />
-      </> : <div className="sale-empty-state"><span aria-hidden="true">↻</span><h4>See the next sale before it runs</h4><p>A preview calculates the selection and price changes without changing Shopify.</p><button type="button" className="button button-secondary" onClick={loadPreview} disabled={Boolean(busy)}>{busy === "preview" ? "Building preview…" : "Generate preview"}</button></div>}
+      </> : null}
     </section>
 
     <section className="card sale-pool" id="product-pool" aria-labelledby="sale-pool-title">
       <div className="sale-section-heading">
-        <div><span className="sale-kicker">Product selection</span><h3 id="sale-pool-title">Product pool</h3><p>Only active, in-stock products qualify. Each rotation pins the fixed 40% picks above the 60 regular sale slots.</p></div>
+        <div><h2 id="sale-pool-title">Product pool</h2><p>Only active, in-stock products qualify. Fixed 40% picks appear above the 60 regular slots.</p></div>
         <button type="button" className="button button-secondary" onClick={() => setImportOpen((open) => !open)} aria-expanded={importOpen}>{importOpen ? "Close Shopify search" : "Add Shopify products"}</button>
       </div>
 
@@ -515,9 +528,9 @@ export default function SaleRotationManager() {
       <Pagination page={productPage} pages={productPages} onPage={setProductPage} label="product pool" />
     </section>
 
-    <section className="card sale-history" aria-labelledby="sale-history-title">
+    <section className="card sale-history" id="sale-history" aria-labelledby="sale-history-title">
       <div className="sale-section-heading">
-        <div><span className="sale-kicker">Audit trail</span><h3 id="sale-history-title">Recent rotations</h3><p>See what ran, when it ran, and whether it changed Shopify.</p></div>
+        <div><h2 id="sale-history-title">Recent rotations</h2></div>
         {runs.length > 5 ? <button type="button" className="sale-text-button" onClick={() => setHistoryOpen((open) => !open)}>{historyOpen ? "Show latest 5" : `View all ${runs.length}`}</button> : null}
       </div>
       <div className="sale-run-list">{runs.slice(0, historyOpen ? runs.length : 5).map((run) => <article key={run.id}>

@@ -197,6 +197,10 @@ export default function CollectionRotationManager() {
     seed: string;
   } | null>(null);
 
+  const updatePreviewSeed = useCallback((collectionId: string, seed: string | null) => {
+    setPreviewSeed(seed ? { collectionId, seed } : null);
+  }, []);
+
   const loadCollections = useCallback(async () => {
     setIsLoadingCollections(true);
     setErrorMessage("");
@@ -1042,8 +1046,7 @@ export default function CollectionRotationManager() {
 
         {count === 0 ? (
           <div className="rotation-control-empty">
-            This collection is fully random. Increase the controlled count to
-            assign products.
+            Increase the number of {title.toLowerCase()} to pin a product here.
           </div>
         ) : (
           <div className="rotation-position-list">
@@ -1149,40 +1152,22 @@ export default function CollectionRotationManager() {
 
   return (
     <div className="rotation-workspace">
-      <div className="cr-command-header">
+      <header className="page-header cr-command-header">
         <div>
-          <p className="cr-kicker">YOUR STOREFRONT, CURATED</p>
-          <h3>Make every collection count.</h3>
-          <p>
-            Choose a collection to shape its product order, or select several to
-            update their strategy together.
-          </p>
+          <h1 className="page-title">Collection rotation</h1>
+          <p className="page-description">Preview the order of one collection, or select several to rotate them together.</p>
         </div>
         <button
-          className="button button-secondary"
+          className="button button-primary"
           onClick={() => setWorkspace("automation")}
         >
-          <span aria-hidden="true">◷</span> Schedule & automation
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" stroke="currentColor" fill="none" strokeWidth="1.8" strokeLinecap="round">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 7v5l3 2" />
+          </svg>
+          Schedule & automation
         </button>
-      </div>
-      <div className="cr-summary-strip">
-        <span>
-          <strong>{isLoadingCollections ? "—" : collections.length}</strong>{" "}
-          collections
-        </span>
-        <span>
-          <i className="cr-dot" />
-          <strong>{collections.filter((c) => c.isEnabled).length}</strong> in
-          automatic rotation
-        </span>
-        <span>
-          <strong>{collections.filter((c) => c.isStarred).length}</strong>{" "}
-          favorites
-        </span>
-        <span className="cr-summary-hint">
-          Select → Set strategy → Preview → Rotate
-        </span>
-      </div>
+      </header>
       <RotationDrawer
         open={workspace === "automation"}
         title="Schedule & automation"
@@ -1209,9 +1194,7 @@ export default function CollectionRotationManager() {
           collections={collections}
           requestedCollectionId={editingCollectionId}
           active={workspace === "strategy"}
-          onPreviewSeedChange={(collectionId, seed) =>
-            setPreviewSeed(seed ? { collectionId, seed } : null)
-          }
+          onPreviewSeedChange={updatePreviewSeed}
         />
       </RotationDrawer>
       <RotationDrawer
@@ -1230,27 +1213,20 @@ export default function CollectionRotationManager() {
           />
         )}
       </RotationDrawer>
-      <section className="card card-padded cr-library">
-        <div className="rotation-section-heading">
-          <div>
-            <h3 className="card-title">Collection library</h3>
-
-            <p className="card-description">
-              Find a collection, see how it is arranged, and choose what to do
-              next.
-            </p>
-          </div>
-
+      <section className="cr-library" aria-label="Collection library">
+        <div className="cr-summary-strip">
+          <span><strong>{isLoadingCollections ? "—" : collections.length}</strong> collections</span>
+          <span><i className="cr-dot" /><strong>{collections.filter(c => c.isEnabled).length}</strong> automatic</span>
+          <span><strong>{collections.filter(c => c.isStarred).length}</strong> starred</span>
           <button
             type="button"
-            className="button button-secondary"
+            className="rotation-text-button"
             onClick={() => void loadCollections()}
             disabled={isBusy}
           >
-            {isLoadingCollections ? "Loading..." : "Refresh Collections"}
+            {isLoadingCollections ? "Loading…" : "Refresh collections"}
           </button>
         </div>
-
         {errorMessage ? (
           <p className="rotation-alert rotation-alert-error">{errorMessage}</p>
         ) : null}
@@ -1313,9 +1289,9 @@ export default function CollectionRotationManager() {
               value={sortMode}
               onChange={(event) => setSortMode(event.target.value as SortMode)}
             >
-              <option value="count-desc">Product count: high to low</option>
+              <option value="count-desc">Most products</option>
 
-              <option value="count-asc">Product count: low to high</option>
+              <option value="count-asc">Fewest products</option>
 
               <option value="alphabetical">Alphabetical</option>
 
@@ -1410,7 +1386,7 @@ export default function CollectionRotationManager() {
                       onChange={() => toggleCollectionSelection(collection.id)}
                       disabled={isBusy || collection.productsCount < 2}
                     />
-                    <span>{collection.productsCount} products</span>
+                    <span>{collection.productsCount} {collection.productsCount === 1 ? "product" : "products"}</span>
                   </label>
                   <button
                     className="cr-favorite"
@@ -1444,10 +1420,10 @@ export default function CollectionRotationManager() {
                   }}
                 >
                   <span>
-                    <small>RANKING STRATEGY</small>
+                    <small>Ranking strategy</small>
                     <strong>{strategyLabel(collection.strategy)}</strong>
                   </span>
-                  <span aria-hidden="true">↗</span>
+                  <span aria-hidden="true">›</span>
                 </button>
                 <button
                   className="cr-position-link"
@@ -1466,10 +1442,10 @@ export default function CollectionRotationManager() {
                           "/" +
                           collection.controlledBottomCount +
                           " bottom assigned"
-                        : "No fixed products · all products can rotate"}
+                        : "No products pinned"}
                     </small>
                   </span>
-                  <span aria-hidden="true">→</span>
+                  <span aria-hidden="true">›</span>
                 </button>
                 <div className="cr-last-run">
                   <span>{collection.lastStatus || "No rotations yet"}</span>
@@ -1519,12 +1495,12 @@ export default function CollectionRotationManager() {
           }
         >
           <div>
-            <strong>{selectedCollectionIds.length} collections selected</strong>
+            <strong>{selectedCollectionIds.length} {selectedCollectionIds.length === 1 ? "collection" : "collections"} selected</strong>
             <p>
               {selectedCollectionIds.length
                 ? selectedCollectionIds.length > 1
-                  ? "Rotate with each collection’s saved strategy, or intentionally give all selected collections the same strategy."
-                  : "This collection will rotate using the strategy and fixed positions shown on its card."
+                  ? "Use each collection’s strategy or set one for all."
+                  : "Uses the saved strategy and fixed positions."
                 : "Select collection cards to rotate them using their saved strategies."}
             </p>
           </div>
@@ -1641,8 +1617,7 @@ export default function CollectionRotationManager() {
                 </h3>
 
                 <p className="card-description">
-                  Assign exact products to exact positions. Empty positions are
-                  filled randomly.
+                  Choose how many positions to pin, then assign a product to each. Empty positions rotate normally.
                 </p>
               </div>
 
@@ -1656,10 +1631,10 @@ export default function CollectionRotationManager() {
               </button>
             </div>
 
-            <div className="rotation-control-count-row">
-              <div>
+            <div className="cr-position-counts">
+              <div className="rotation-control-count-row">
                 <label className="form-label" htmlFor="controlled-top-count">
-                  Number of controlled top positions
+                  Top positions
                 </label>
 
                 <input
@@ -1677,17 +1652,9 @@ export default function CollectionRotationManager() {
                   }
                 />
               </div>
-
-              <p className="rotation-control-explanation">
-                Positions below this number are shuffled normally. Blank
-                controlled positions are also randomly filled.
-              </p>
-            </div>
-
-            <div className="rotation-control-count-row">
-              <div>
+              <div className="rotation-control-count-row">
                 <label className="form-label" htmlFor="controlled-bottom-count">
-                  Number of controlled bottom positions
+                  Bottom positions
                 </label>
 
                 <input
@@ -1705,11 +1672,6 @@ export default function CollectionRotationManager() {
                   }
                 />
               </div>
-
-              <p className="rotation-control-explanation">
-                Counted from the end of the collection - bottom position 1 is
-                the very last item, position 2 is second-to-last, and so on.
-              </p>
             </div>
 
             <div className="rotation-control-editor-grid">
@@ -1747,6 +1709,7 @@ export default function CollectionRotationManager() {
                       className="form-input"
                       value={productSearch}
                       onChange={(event) => setProductSearch(event.target.value)}
+                      aria-label="Search products in this collection"
                       placeholder="Search products in this collection"
                     />
 
@@ -1781,7 +1744,7 @@ export default function CollectionRotationManager() {
                   </>
                 ) : (
                   <div className="rotation-control-empty">
-                    Select a position on the left.
+                    Select a top or bottom position first.
                   </div>
                 )}
               </div>

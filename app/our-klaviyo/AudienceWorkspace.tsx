@@ -1268,7 +1268,6 @@ export default function AudienceWorkspace({
         <section className="aw-directory">
           <div className="aw-directory-heading">
             <div>
-              <p className="aw-eyebrow">YOUR CUSTOMER DIRECTORY</p>
               <h2>{group ? group.name : "All contacts"}</h2>
               <p>
                 {group
@@ -1468,7 +1467,6 @@ export default function AudienceWorkspace({
         <section className="aw-groups">
           <div className="aw-directory-heading">
             <div>
-              <p className="aw-eyebrow">REUSABLE CAMPAIGN AUDIENCES</p>
               <h2>Lists & segments</h2>
               <p>
                 Lists contain explicit Klaviyo memberships. Segments recalculate
@@ -1536,7 +1534,6 @@ export default function AudienceWorkspace({
         <section className="aw-directory aw-pending-directory">
           <div className="aw-directory-heading">
             <div>
-              <p className="aw-eyebrow">ACTIVE AUTOMATIONS</p>
               <h2>Profiles with pending flows</h2>
               <p>
                 See who has an upcoming flow message, what comes next, and

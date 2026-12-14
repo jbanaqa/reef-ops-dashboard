@@ -33,7 +33,9 @@
 .mk-fr-error { padding: 18px; border: 1px solid var(--danger, #b13b33); border-radius: 10px; color: var(--danger, #b13b33); }
 .mk-fr-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 24px 0 16px; }
 .mk-fr-summary article { display: grid; align-content: start; gap: 9px; padding: 18px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-muted, #f4f8f8); }
-.mk-fr-summary article:first-child { background: var(--brand-soft, #e4f2ef); }
+.mk-fr-summary article:first-child { background: var(--mk-active); border-color: #bee6df; }
+.mk-fr-summary article:first-child strong { color: var(--mk-hover); }
+.mk-fr-toolbar button { color: var(--mk-hover); font-weight: 600; }
 .mk-fr-summary article > span { font-size: 13px; color: var(--text-muted); }
 .mk-fr-summary article > strong { font-size: 23px; line-height: 1.25; font-variant-numeric: tabular-nums; }
 .mk-fr-summary small { line-height: 1.5; }
@@ -102,7 +104,7 @@
   .mk-fr-summary { gap: 8px; }
   .mk-fr-summary article { padding: 13px; }
   .mk-fr-summary article > strong { font-size: 20px; }
-  .mk-fr-toolbar { align-items: stretch; }
+  .mk-fr-toolbar { align-items: end; }
   .marketing .mk-fr-toolbar label { flex: 1; min-width: 150px; }
   .mk-fr-delivery { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .mk-fr-timeline { grid-template-columns: 1fr; gap: 10px; }
