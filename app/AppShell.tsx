@@ -9,29 +9,24 @@ const navigation = [
   { label: "Inventory & demand", items: [
     { href: "/receive-shipment", label: "Receive shipment", icon: "shipment" },
     { href: "/pick-list", label: "Pick list", icon: "shipment" },
-    { href: "/inventory-monitor", label: "Inventory monitor", icon: "inventory" },
     { href: "/sku-sync", label: "SKU sync", icon: "inventory" },
     { href: "/restock-waitlist", label: "Restock alerts", icon: "restock" },
-    { href: "/reorder-planner", label: "Reorder planner", icon: "reorder" },
   ] },
   { label: "Merchandising", items: [
     { href: "/collection-rotation", label: "Collection rotation", icon: "rotation" },
     { href: "/sale-rotation", label: "Sale rotation", icon: "sale" },
     { href: "/post-purchase", label: "Post-purchase offers", icon: "shop" },
-    { href: "/species-library", label: "Species library", icon: "species" },
     { href: "/broken-links", label: "Broken links", icon: "shop" },
   ] },
-  { label: "Customer insights", items: [{ href: "/feedback", label: "Customer intelligence", icon: "intelligence" }] },
 ];
 const marketingSections = ["campaigns", "flows", "forms", "audiences", "analytics", "settings"];
 const pageTitles: Record<string, string> = {
-  "/": "Overview", "/receive-shipment": "Receive shipment", "/inventory-monitor": "Inventory monitor", "/restock-waitlist": "Restock alerts",
-  "/reorder-planner": "Reorder planner", "/reorder-planner/upload": "Upload supplier inventory",
-  "/reorder-planner/mappings": "Product mappings", "/collection-rotation": "Collection rotation",
+  "/": "Overview", "/receive-shipment": "Receive shipment", "/restock-waitlist": "Restock alerts",
+  "/collection-rotation": "Collection rotation",
   "/sale-rotation": "Sale rotation", "/post-purchase": "Post-purchase offers", "/pick-list": "Pick list",
   "/broken-links": "Broken links",
   "/sku-sync": "SKU sync",
-  "/species-library": "Species library", "/feedback": "Customer intelligence", "/feedback/new": "Add customer signal", "/monitoring": "Brand monitoring",
+  "/monitoring": "Brand monitoring",
 };
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();

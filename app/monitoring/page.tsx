@@ -63,29 +63,22 @@ export default function MonitoringPage() {
   }, [results, selectedIds]);
 
   useEffect(() => {
-    loadPendingResults();
+    const controller = new AbortController();
+    fetch("/api/monitoring/results", { signal: controller.signal })
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Failed to load scan results.");
+        setResults(data.results || []);
+        setSelectedIds([]);
+        setExpandedIds([]);
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) {
+          setErrorMessage(error instanceof Error ? error.message : "Something went wrong.");
+        }
+      });
+    return () => controller.abort();
   }, []);
-
-  async function loadPendingResults() {
-    setErrorMessage("");
-
-    try {
-      const response = await fetch("/api/monitoring/results");
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error || "Failed to load scan results.");
-      }
-
-      setResults(data.results || []);
-      setSelectedIds([]);
-      setExpandedIds([]);
-    } catch (error) {
-      const message =
-        error instanceof Error ? error.message : "Something went wrong.";
-      setErrorMessage(message);
-    }
-  }
 
   async function handleRunScan() {
     const queries = queryText
@@ -293,16 +286,7 @@ export default function MonitoringPage() {
             <div className="analysis-summary-box">
               <p className="analysis-label">Result Lifecycle</p>
               <p className="analysis-text">
-                New results can be saved for later AI analysis or ignored so
-                they do not keep appearing.
-              </p>
-            </div>
-
-            <div className="analysis-summary-box">
-              <p className="analysis-label">Next Upgrade</p>
-              <p className="analysis-text">
-                Convert saved scan results into Feedback Inbox items with AI
-                sentiment, severity, summary, and suggested action.
+                Save results for later or ignore them to keep them out of future scans.
               </p>
             </div>
           </div>

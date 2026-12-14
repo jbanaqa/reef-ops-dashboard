@@ -147,6 +147,15 @@ async function runScheduledRotations() {
 
   try {
 
+  // The retired Inventory Monitor page used to settle stock changes on load.
+  // Run one bounded batch per claimed cycle, not on every scheduler tick.
+  try {
+    const { finalizeReadyInventoryWindows } = await import("../lib/finalize-inventory-windows");
+    await finalizeReadyInventoryWindows();
+  } catch (error) {
+    console.error("[collection-rotation] Inventory reconciliation failed; continuing with existing history:", error);
+  }
+
   let analyticsRefresh: Record<string, unknown>;
 
   try {

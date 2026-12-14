@@ -174,11 +174,6 @@ body {
   font-weight: 600;
 }
 
-.optional-text {
-  color: var(--text-soft);
-  font-weight: 500;
-}
-
 .form-input,
 .form-select,
 .form-textarea {
@@ -211,16 +206,6 @@ body {
   font-weight: 600;
 }
 
-.analysis-placeholder {
-  margin-top: 24px;
-  padding: 24px;
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--radius-sm);
-  text-align: center;
-  color: var(--text-muted);
-  font-size: 14px;
-}
-
 .analysis-stack {
   margin-top: 24px;
   display: flex;
@@ -248,23 +233,6 @@ body {
   font-size: 14px;
   line-height: 1.6;
   color: var(--text-main);
-}
-
-.analysis-grid {
-  display: grid;
-  gap: 12px;
-}
-
-.analysis-mini-card {
-  padding: 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-}
-
-.analysis-mini-value {
-  margin: 8px 0 0;
-  font-size: 14px;
-  font-weight: 600;
 }
 
 .feedback-table-card {
@@ -347,22 +315,6 @@ body {
   font-weight: 600;
   text-transform: capitalize;
   white-space: nowrap;
-}
-
-.badge-low {
-  background: var(--surface-muted);
-  color: var(--success);
-}
-
-.badge-medium {
-  background: var(--warning-soft);
-  color: var(--warning);
-}
-
-.badge-high,
-.badge-urgent {
-  background: var(--danger-soft);
-  color: var(--danger);
 }
 
 .badge-status {
@@ -529,12 +481,6 @@ body {
   }
 }
 
-.inventory-monitor-page {
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-}
-
 .page-header {
   max-width: 900px;
 }
@@ -563,61 +509,6 @@ body {
   line-height: 1.6;
 }
 
-.monitor-summary-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
-}
-
-.summary-card {
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface);
-  padding: 18px;
-  box-shadow: none;
-}
-
-.summary-label {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.summary-card h3 {
-  margin: 10px 0 4px;
-  font-size: 30px;
-  color: var(--text-main);
-}
-
-.summary-text {
-  margin: 0;
-  color: var(--text-main);
-  font-size: 14px;
-}
-
-.content-card {
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface);
-  padding: 22px;
-  box-shadow: none;
-}
-
-.section-heading-row {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 18px;
-}
-
-.section-heading-row h3 {
-  margin: 0;
-  color: var(--text-main);
-  font-size: 20px;
-}
-
 .empty-state {
   border: 1px dashed var(--border);
   border-radius: 10px;
@@ -640,200 +531,6 @@ body {
   line-height: 1.6;
 }
 
-.inventory-table-wrap {
-  width: 100%;
-  overflow-x: auto;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface);
-}
-
-.inventory-table {
-  width: 100%;
-  min-width: 980px;
-  border-collapse: collapse;
-  font-size: 14px;
-}
-
-.inventory-table thead {
-  background: var(--surface-muted);
-}
-
-.inventory-table th {
-  padding: 14px 16px;
-  text-align: left;
-  color: var(--text-muted);
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  border-bottom: 1px solid var(--border);
-  white-space: nowrap;
-}
-
-.inventory-table td {
-  padding: 15px 16px;
-  color: var(--text-main);
-  border-bottom: 1px solid var(--border);
-  vertical-align: middle;
-  white-space: nowrap;
-}
-
-.inventory-table tbody tr:last-child td {
-  border-bottom: none;
-}
-
-.inventory-table tbody tr:hover {
-  background: var(--surface-muted);
-}
-
-.inventory-product-cell {
-  min-width: 220px;
-}
-
-.inventory-product-title {
-  margin: 0;
-  font-weight: 600;
-  color: var(--text-main);
-}
-
-
-
-.inventory-muted {
-  color: var(--text-main);
-}
-
-.qty-change-cell {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-weight: 600;
-}
-
-.negative-delta {
-  display: inline-flex;
-  align-items: center;
-  border-radius: 10px;
-  background: var(--surface-muted);
-  color: var(--danger);
-  padding: 3px 8px;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-
-.status-pill {
-  display: inline-flex;
-  align-items: center;
-  border-radius: 5px;
-  padding: 5px 10px;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.status-unreviewed {
-  background: var(--surface-muted);
-  color: var(--text-main);
-}
-
-.inventory-table-empty-space {
-  padding: 20px;
-}
-
-.bulk-action-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 14px;
-  padding: 14px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface-muted);
-}
-
-.bulk-action-title {
-  margin: 0;
-  color: var(--text-main);
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.bulk-action-help {
-  margin: 4px 0 0;
-  color: var(--text-main);
-  font-size: 14px;
-}
-
-.bulk-action-buttons {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.bulk-action-button {
-  border-radius: 7px;
-  padding: 10px 14px;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-  border: 1px solid transparent;
-  box-shadow: none;
-  transition:
-    transform 0.15s ease,
-    box-shadow 0.15s ease,
-    background 0.15s ease,
-    border-color 0.15s ease;
-}
-
-.bulk-action-button:hover {
-  box-shadow: none;
-}
-
-.bulk-action-button:active {
-  transform: translateY(0);
-  box-shadow: none;
-}
-
-.bulk-action-button:focus-visible {
-  outline: 3px solid var(--border);
-  outline-offset: 2px;
-}
-
-.bulk-action-primary {
-  background: var(--brand);
-  border-color: var(--border);
-  color: var(--on-brand);
-}
-
-.bulk-action-primary:hover {
-  background: var(--surface-muted);
-  border-color: var(--border);
-}
-
-.bulk-action-danger {
-  background: var(--surface);
-  border-color: var(--danger);
-  color: var(--danger);
-}
-
-.bulk-action-danger:hover {
-  background: var(--surface-muted);
-  border-color: var(--danger);
-}
-
-.checkbox-column {
-  width: 44px;
-  text-align: center;
-}
-
-.inventory-row-checkbox {
-  width: 16px;
-  height: 16px;
-  cursor: pointer;
-  accent-color: #0f766e;
-}
-
 .sr-only {
   position: absolute;
   width: 1px;
@@ -843,84 +540,6 @@ body {
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border: 0;
-}
-
-.inventory-view-tabs {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 16px;
-  padding: 6px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface-muted);
-  width: fit-content;
-}
-
-.inventory-view-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  border-radius: 10px;
-  padding: 9px 12px;
-  color: var(--text-main);
-  font-size: 14px;
-  font-weight: 600;
-  text-decoration: none;
-  transition:
-    background 0.15s ease,
-    color 0.15s ease,
-    box-shadow 0.15s ease;
-}
-
-.inventory-view-tab span {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 22px;
-  height: 22px;
-  border-radius: 10px;
-  background: var(--surface-muted);
-  color: var(--text-main);
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.inventory-view-tab:hover {
-  background: var(--surface);
-  color: var(--text-main);
-}
-
-.inventory-view-tab-active {
-  background: var(--brand-soft);
-  color: var(--text-main);
-  box-shadow: none;
-}
-
-.inventory-view-tab-active span {
-  background: var(--brand-soft);
-  color: var(--text-main);
-}
-
-.bulk-action-secondary {
-  background: var(--surface);
-  border-color: var(--border);
-  color: var(--text-main);
-}
-
-.bulk-action-secondary:hover {
-  background: var(--surface-muted);
-  border-color: var(--border);
-}
-
-.status-reviewed {
-  background: var(--surface-muted);
-  color: var(--text-main);
-}
-
-.status-removed {
-  background: var(--danger-soft);
-  color: var(--danger);
 }
 
 .rotation-section-heading {
@@ -2385,26 +2004,7 @@ body {
   }
 }
 
-@media (max-width: 760px) {
-  .bulk-action-bar {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .bulk-action-buttons {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .bulk-action-button {
-    width: 100%;
-  }
-}
 @media (max-width: 900px) {
-  .monitor-summary-grid {
-    grid-template-columns: 1fr;
-  }
-
   .page-header h2 {
     font-size: 26px;
   }
@@ -2414,10 +2014,6 @@ body {
 
   .stats-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-
-  .analysis-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -2974,36 +2570,3 @@ body{background:var(--surface)!important;color:var(--text-main)!important}.reef-
     min-width: 0;
   }
 }
-.species-safety-banner{display:flex;justify-content:space-between;gap:24px;padding:18px 20px;border:1px solid var(--border);border-radius:10px;background:var(--surface-muted)}
-.species-safety-banner div{display:flex;align-items:center;gap:10px;color:var(--text-main)}.species-safety-banner p{margin:0;color:var(--text-main);font-size:14px;text-align:right}
-.species-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}.species-metrics article{padding:20px;border:1px solid var(--border);border-radius:10px;background:var(--surface-muted)}
-.species-metrics span{display:block;color:var(--text-main);font-size:14px;font-weight:600;text-transform:uppercase;letter-spacing:.08em}.species-metrics strong{display:block;margin:8px 0 4px;color:var(--text-main);font-size:30px}.species-metrics p{margin:0;color:var(--text-main);font-size:14px;line-height:1.5}
-.species-view-tabs{position:sticky;top:10px;z-index:20;display:flex;gap:8px;padding:8px;border:1px solid var(--border);border-radius:10px;background:var(--surface-muted)}.species-view-tabs a{display:flex;align-items:center;gap:7px;padding:10px 14px;border-radius:10px;color:var(--text-main);font-size:14px;font-weight:600;text-decoration:none}.species-view-tabs a.active{background:var(--brand-soft);color:var(--text-main)}.species-view-tabs span{padding:2px 6px;border-radius:10px;background:var(--surface-muted);font-size:14px}
-.species-toast-stack,.species-toast{position:fixed;z-index:1000;top:20px;right:20px;width:min(440px,calc(100vw - 40px));display:grid;gap:8px;padding:14px;border:1px solid var(--border);border-radius:10px;background:var(--surface-muted);box-shadow:none}.species-toast-stack:empty{display:none}.species-toast-stack .species-review-error,.species-toast-stack .species-publication-message{margin:0!important}@media(max-width:680px){.species-view-tabs{top:6px;overflow-x:auto}.species-view-tabs a{white-space:nowrap}}
-.species-panel{padding:24px;border:1px solid var(--border);border-radius:10px;background:var(--surface-muted)}.species-panel-heading{display:flex;align-items:center;justify-content:space-between;gap:20px}.species-panel-heading h3{margin:4px 0 0;color:var(--text-main);font-size:20px}
-.species-status-pill{padding:7px 11px;border:1px solid var(--border);border-radius:5px;background:var(--surface-muted);color:var(--text-main);font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.08em}
-.species-flow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:22px}.species-flow article{display:flex;gap:12px;padding:16px;border:1px solid var(--border);border-radius:10px;background:var(--surface-muted)}.species-flow i{display:grid;flex:0 0 28px;width:28px;height:28px;place-items:center;border-radius:50%;background:var(--surface-muted);color:var(--text-main);font-style:normal;font-weight:600}.species-flow strong{color:var(--text-main);font-size:14px}.species-flow p{margin:5px 0 0;color:var(--text-main);font-size:14px;line-height:1.55}
-@media(max-width:1000px){.species-metrics,.species-flow{grid-template-columns:repeat(2,1fr)}}
-@media(max-width:680px){.species-safety-banner{align-items:flex-start;flex-direction:column}.species-safety-banner p{text-align:left}.species-metrics,.species-flow{grid-template-columns:1fr}}
-.species-empty-queue{margin-top:22px;padding:28px;border:1px dashed var(--border);border-radius:10px;text-align:center}.species-empty-queue strong{color:var(--text-main)}.species-empty-queue p{margin:6px 0 0;color:var(--text-main);font-size:14px}
-.species-queue-list{display:grid;gap:9px;margin-top:22px}.species-queue-list article{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:14px 16px;border:1px solid var(--border);border-radius:10px;background:var(--surface-muted)}.species-queue-list div:first-child{display:grid;gap:3px}.species-queue-list strong{color:var(--text-main);font-size:14px}.species-queue-list div:first-child span{color:var(--text-main);font-size:14px;text-transform:uppercase}.species-queue-status{display:flex;align-items:center;gap:8px}.species-queue-status span,.species-queue-status small{padding:5px 8px;border-radius:5px;background:var(--surface-muted);color:var(--text-muted);font-size:12px;font-weight:600}
-@media(max-width:680px){.species-queue-list article,.species-queue-status{align-items:flex-start;flex-direction:column}.species-queue-status{gap:5px}}
-.species-review-workspace{display:grid;gap:14px;margin-top:22px}.species-review-card{padding:18px;border:1px solid var(--border);border-radius:10px;background:var(--surface-muted)}.species-review-card header,.species-review-card footer{display:flex;align-items:center;justify-content:space-between;gap:12px}.species-review-card header>div:first-child{display:grid;gap:3px}.species-review-card header strong{color:var(--text-main)}.species-review-card header>div:first-child span{color:var(--text-main);font-size:14px;text-transform:uppercase}.species-review-card footer{justify-content:flex-end;margin-top:16px}.species-review-card button{padding:8px 12px;border-radius:7px;font-size:14px}
-.species-candidate{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:5px 14px;margin-top:14px;padding:14px;border-radius:10px;background:var(--surface-muted)}.species-candidate span{grid-column:1/-1;color:var(--text-muted);font-size:14px;font-weight:600;text-transform:uppercase}.species-candidate strong{color:var(--text-muted)}.species-candidate em{color:var(--text-muted);font-size:14px}.species-candidate small{color:var(--text-muted);font-size:12px}
-.species-json-editor{display:grid;gap:7px;margin-top:14px}.species-json-editor span{color:var(--text-main);font-size:14px;font-weight:600;text-transform:uppercase}.species-json-editor textarea{min-height:240px;padding:12px;border-radius:7px;font-family:inherit;font-size:14px;line-height:1.5;resize:vertical}
-.species-review-error{padding:11px 13px;border:1px solid var(--danger);border-radius:10px;background:var(--surface-muted);color:var(--danger);font-size:14px}
-@media(max-width:680px){.species-review-card header,.species-review-card footer{align-items:flex-start;flex-direction:column}.species-candidate{grid-template-columns:1fr}.species-review-card footer button{width:100%}}
-.species-queue-filters{display:grid;grid-template-columns:minmax(220px,1.5fr) repeat(2,minmax(150px,1fr)) auto auto;align-items:end;gap:10px;margin-top:20px;padding:14px;border:1px solid var(--border);border-radius:10px;background:var(--surface-muted)}.species-queue-filters label,.species-reassign label{display:grid;gap:6px}.species-queue-filters label span,.species-reassign label span{color:var(--text-muted);font-size:14px;font-weight:600;text-transform:uppercase;letter-spacing:.06em}.species-queue-filters input,.species-queue-filters select,.species-reassign select{min-height:38px;padding:8px 10px;border:1px solid var(--border);border-radius:7px;background:var(--surface-muted);color:var(--text-main)}.species-filter-reset{display:inline-flex;align-items:center;justify-content:center;min-height:38px}.species-filter-summary{display:flex;align-items:baseline;gap:7px;margin-top:13px;color:var(--text-main);font-size:14px}.species-filter-summary strong{color:var(--text-main);font-size:18px}.species-filter-summary small{margin-left:auto}
-.species-batch-bar{display:flex;align-items:center;gap:12px;padding:13px 14px;border:1px solid var(--border);border-radius:10px;background:var(--surface-muted)}.species-batch-bar label{display:flex;align-items:center;gap:7px;margin-left:auto;color:var(--text-muted);font-size:14px}.species-batch-bar input,.species-product-heading>input{accent-color:#37bfae}.species-product-heading{display:flex!important;grid-template-columns:none!important;align-items:center;gap:10px!important}.species-product-heading>div{display:grid;gap:3px}
-.species-candidate p{grid-column:1/-1;margin:5px 0 0;color:var(--text-muted);font-size:14px;line-height:1.45}.species-reassign{display:flex;align-items:end;gap:10px;margin-top:12px}.species-reassign label{flex:1}.species-reassign button{min-height:38px}.species-pagination{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:16px;margin-top:18px}.species-pagination a:last-child{justify-self:end}.species-pagination>span{color:var(--text-main);font-size:14px;text-align:center}
-@media(max-width:1050px){.species-queue-filters{grid-template-columns:repeat(2,1fr)}.species-queue-filters button,.species-filter-reset{width:100%}}
-@media(max-width:680px){.species-queue-filters{grid-template-columns:1fr}.species-batch-bar,.species-reassign{align-items:stretch;flex-direction:column}.species-batch-bar label{margin-left:0}.species-pagination{grid-template-columns:1fr}.species-pagination a,.species-pagination a:last-child{justify-self:stretch;text-align:center}.species-pagination>span{grid-row:1}.species-filter-summary{flex-wrap:wrap}.species-filter-summary small{width:100%;margin-left:0}}
-.species-commerce-list{display:grid;gap:14px;margin-top:20px}.species-commerce-card{padding:18px;border:1px solid var(--border);border-radius:10px;background:var(--surface-muted)}.species-commerce-card header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}.species-commerce-card header div{display:grid;gap:4px}.species-commerce-card strong{color:var(--text-main)}.species-commerce-card em{color:var(--text-main);font-size:14px}.species-commerce-card header>span{padding:6px 9px;border-radius:10px;background:var(--surface-muted);color:var(--text-main);font-size:14px}.species-commerce-card ul{margin:13px 0;padding-left:20px;color:var(--text-main);font-size:14px;line-height:1.6}
-.species-commerce-card label{display:grid;gap:6px;margin:12px 0}.species-commerce-card label span{color:var(--text-muted);font-size:14px;font-weight:600;text-transform:uppercase;letter-spacing:.06em}.species-commerce-card input{min-height:38px;padding:8px 10px;border:1px solid var(--border);border-radius:7px;background:var(--surface-muted);color:var(--text-main)}.species-commerce-actions{display:flex;justify-content:flex-end;gap:9px;margin:12px 0}.species-commerce-card>small,.species-commerce-more{color:var(--text-muted);font-size:12px}.species-commerce-more{text-align:center}
-@media(max-width:680px){.species-commerce-card header,.species-commerce-actions{align-items:stretch;flex-direction:column}.species-commerce-actions a,.species-commerce-actions button{width:100%;text-align:center}}
-.species-approved-editor{display:grid;gap:16px;margin-top:20px}.species-card-picker{display:grid;gap:7px;max-width:620px}.species-card-picker>span,.species-json-editor>span{color:var(--text-main);font-size:14px;font-weight:600;text-transform:uppercase;letter-spacing:.06em}.species-card-picker select{min-height:42px;padding:9px 11px;border:1px solid var(--border);border-radius:7px;background:var(--surface-muted);color:var(--text-main)}
-.species-approved-card{padding:18px;border:1px solid var(--success);border-radius:10px;background:var(--surface-muted)}.species-approved-card header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}.species-approved-card header div{display:grid;gap:4px}.species-approved-card header strong{color:var(--success)}.species-approved-card header em{color:var(--success);font-size:14px}.species-approved-card header>span{color:var(--success);font-size:14px}
-.species-edit-safeguards{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}.species-edit-safeguards span{padding:6px 9px;border-radius:10px;background:var(--surface-muted);color:var(--text-main);font-size:14px}.species-approved-card .species-json-editor{display:grid;gap:7px}.species-approved-card .species-json-editor textarea{min-height:520px}.species-approved-card footer{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:14px}.species-edit-confirm{display:flex;align-items:flex-start;gap:8px;color:var(--text-main);font-size:14px;line-height:1.4}
-@media(max-width:680px){.species-approved-card header,.species-approved-card footer{align-items:stretch;flex-direction:column}.species-approved-card footer button{width:100%}}
-.species-publication-control{display:grid;grid-template-columns:1.1fr 1.5fr auto;align-items:center;gap:18px;margin-top:18px;padding:18px;border:1px solid var(--border);border-radius:10px;background:var(--surface-muted)}.species-publication-control strong{color:var(--text-main)}.species-publication-control p{margin:5px 0;color:var(--text-main);font-size:14px;line-height:1.5}.species-publication-control small{color:var(--text-muted);font-size:12px}.species-publication-control label{display:flex;align-items:flex-start;gap:8px;color:var(--text-muted);font-size:14px;line-height:1.45}.species-publication-control input{margin-top:2px;accent-color:#37bfae}.species-publication-message{grid-column:1/-1!important;margin:0!important;color:var(--text-main)!important}
-@media(max-width:900px){.species-publication-control{grid-template-columns:1fr}.species-publication-control button{width:100%}}

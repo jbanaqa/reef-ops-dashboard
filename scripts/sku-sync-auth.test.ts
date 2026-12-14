@@ -101,7 +101,7 @@ test("SKU page follows ordinary dashboard access without an additional login pro
   assert.equal(proxy(new NextRequest("https://reef.example/sku-sync", { headers: { authorization } })).headers.get("x-middleware-next"), "1");
   process.env.DASHBOARD_AUTH_DISABLED = "true";
   try {
-    for (const path of ["/sku-sync", "/sku-sync/anything", "/inventory-monitor"]) {
+    for (const path of ["/sku-sync", "/sku-sync/anything", "/restock-waitlist"]) {
       const response = proxy(new NextRequest(`https://reef.example${path}`));
       assert.equal(response.headers.get("x-middleware-next"), "1");
       assert.equal(response.headers.get("www-authenticate"), null);
