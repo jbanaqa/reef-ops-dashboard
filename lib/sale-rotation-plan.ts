@@ -1,10 +1,12 @@
-export const SALE_ROTATION_DISCOUNTS = [5, 10, 15, 20] as const;
+export const ROTATING_DISCOUNTS = [5, 10, 15, 20] as const;
+export const SALE_ROTATION_DISCOUNTS = [...ROTATING_DISCOUNTS, 40] as const;
 export type SaleRotationDiscount = (typeof SALE_ROTATION_DISCOUNTS)[number];
 
 export type SaleRotationPlanProduct = {
   id: string;
   shopifyProductId: string;
   active: boolean;
+  discountPercent?: number | null;
   twentyPercentCandidate: boolean;
   fixedInSale: boolean;
 };
@@ -43,9 +45,18 @@ export function buildSaleSelection<T extends SaleRotationPlanProduct>(
   settings: SaleRotationPlanSettings,
   lastSale: Map<string, number>,
   random: () => number = Math.random,
+  collectionOrder: readonly string[] = [],
 ) {
-  const active = products.filter((product) => product.active);
+  // Fixed offers are extra. Keep their relative Shopify order across shuffles,
+  // appending new or returning products after those already on sale.
+  const positions = new Map(collectionOrder.map((id, index) => [id, index]));
+  const fixedForty = products
+    .filter((product) => product.active && product.discountPercent === 40)
+    .sort((a, b) => (positions.get(a.shopifyProductId) ?? collectionOrder.length)
+      - (positions.get(b.shopifyProductId) ?? collectionOrder.length));
+  const active = products.filter((product) => product.active && product.discountPercent !== 40);
   const selected = new Map<string, SaleRotationDiscount>();
+  fixedForty.forEach((product) => selected.set(product.id, 40));
   const fixedTwenty = active.filter((product) => product.twentyPercentCandidate && product.fixedInSale);
   if (fixedTwenty.length > settings.discountCount20) {
     throw new Error(`There are ${fixedTwenty.length} fixed 20% products, but settings provide only ${settings.discountCount20} 20% slots.`);
@@ -53,13 +64,13 @@ export function buildSaleSelection<T extends SaleRotationPlanProduct>(
 
   const rotatingTwentyCount = settings.discountCount20 - fixedTwenty.length;
   const rotatingTwentyPool = active.filter((product) => product.twentyPercentCandidate && !product.fixedInSale);
-  if (rotatingTwentyPool.length < rotatingTwentyCount) {
-    throw new Error(`The sale requires ${rotatingTwentyCount} rotating 20% products, but only ${rotatingTwentyPool.length} are available.`);
-  }
   const rotatingTwenty = selectHistoryAwareProducts(rotatingTwentyPool, rotatingTwentyCount, lastSale, random);
+  // Recalculate every run without modifying the merchant's configured counts.
+  const movedToFifteen = rotatingTwentyCount - rotatingTwenty.length;
+  const fifteenCount = settings.discountCount15 + movedToFifteen;
 
   const standardPool = active.filter((product) => !product.twentyPercentCandidate);
-  const standardCount = settings.discountCount5 + settings.discountCount10 + settings.discountCount15;
+  const standardCount = settings.discountCount5 + settings.discountCount10 + fifteenCount;
   if (standardPool.length < standardCount) {
     throw new Error(`The sale requires ${standardCount} standard products, but only ${standardPool.length} are available.`);
   }
@@ -72,7 +83,7 @@ export function buildSaleSelection<T extends SaleRotationPlanProduct>(
   for (const [discount, count] of [
     [5, settings.discountCount5],
     [10, settings.discountCount10],
-    [15, settings.discountCount15],
+    [15, fifteenCount],
   ] as const) {
     randomizedStandard.slice(offset, offset + count).forEach((product) => selected.set(product.id, discount));
     offset += count;
@@ -82,10 +93,12 @@ export function buildSaleSelection<T extends SaleRotationPlanProduct>(
 
   return {
     selected,
+    fixedForty,
+    movedToFifteen,
     fixedTwenty,
     rotatingTwenty,
     randomizedStandard,
-    nextSale: [...randomizedStandard, ...fixedTwenty, ...rotatingTwenty],
+    nextSale: [...fixedForty, ...fixedTwenty, ...rotatingTwenty, ...randomizedStandard],
     twentyPercentProducts: [...fixedTwenty, ...rotatingTwenty],
   };
 }

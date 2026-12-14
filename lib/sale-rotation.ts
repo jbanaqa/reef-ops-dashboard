@@ -149,7 +149,7 @@ export async function importSaleProducts(items: unknown) {
   const requested = items.map((item) => {
     const value = item as Record<string, unknown>;
     const discount = Number(value.discountPercent);
-    if (!SALE_DISCOUNTS.includes(discount as SaleDiscount)) throw new Error("Discount must be 5, 10, 15, or 20 percent.");
+    if (!SALE_DISCOUNTS.includes(discount as SaleDiscount)) throw new Error("Discount must be 5, 10, 15, 20, or 40 percent.");
     return {
       productId: normalizeGid(String(value.shopifyProductId || ""), "Product"),
       variantId: normalizeGid(String(value.shopifyVariantId || ""), "ProductVariant"),
@@ -176,6 +176,14 @@ export async function importSaleProducts(items: unknown) {
   }
   const shop = assertSpeciesLibraryShop();
   const imported = [];
+  // Re-importing an existing fixed 20% product should keep its role.
+  const existingFixedTwenty = new Set((await prisma.saleRotationProduct.findMany({
+    where: {
+      shop, twentyPercentCandidate: true, fixedInSale: true,
+      shopifyProductId: { in: requested.map((item) => item.productId) },
+    },
+    select: { shopifyProductId: true },
+  })).map((item) => item.shopifyProductId));
   for (const request of requested) {
     const product = data.nodes.find((node) => node?.id === request.productId);
     const variant = product?.variants.nodes.find((node) => node.id === request.variantId);
@@ -192,8 +200,8 @@ export async function importSaleProducts(items: unknown) {
         regularPrice: standardPrice(variant.price, variant.compareAtPrice),
         discountPercent: request.discount,
         twentyPercentCandidate: request.discount === 20,
-        fixedInSale: request.discount === 20 ? undefined : false,
-        eligibleForRotation: request.discount !== 20,
+        fixedInSale: request.discount === 40 || (request.discount === 20 && existingFixedTwenty.has(product.id)),
+        eligibleForRotation: request.discount < 20,
         active: true,
       },
       create: {
@@ -207,7 +215,8 @@ export async function importSaleProducts(items: unknown) {
         regularPrice: standardPrice(variant.price, variant.compareAtPrice),
         discountPercent: request.discount,
         twentyPercentCandidate: request.discount === 20,
-        eligibleForRotation: request.discount !== 20,
+        fixedInSale: request.discount === 40,
+        eligibleForRotation: request.discount < 20,
       },
     }));
   }
@@ -256,7 +265,6 @@ export async function listSaleProducts() {
             handle: product.handle,
             imageUrl: product.featuredImage?.url ?? null,
             regularPrice: standardPrice(variant.price, variant.compareAtPrice),
-            eligibleForRotation: true,
             active: true,
           },
           create: {
@@ -284,22 +292,23 @@ export async function updateSaleProduct(id: string, input: Record<string, unknow
   const existing = await prisma.saleRotationProduct.findFirst({ where: { id, shop } });
   if (!existing) throw new Error("Sale product not found.");
   const requestedDiscount = input.discountPercent === undefined ? undefined : Number(input.discountPercent);
-  if (requestedDiscount !== undefined && !SALE_DISCOUNTS.includes(requestedDiscount as SaleDiscount)) throw new Error("Discount must be 5, 10, 15, or 20 percent.");
-  const twentyPercentCandidate = typeof input.twentyPercentCandidate === "boolean"
+  if (requestedDiscount !== undefined && !SALE_DISCOUNTS.includes(requestedDiscount as SaleDiscount)) throw new Error("Discount must be 5, 10, 15, 20, or 40 percent.");
+  const fixedForty = (requestedDiscount ?? existing.discountPercent) === 40;
+  const twentyPercentCandidate = !fixedForty && (typeof input.twentyPercentCandidate === "boolean"
     ? input.twentyPercentCandidate
     : requestedDiscount !== undefined
       ? requestedDiscount === 20
-      : existing.twentyPercentCandidate;
+      : existing.twentyPercentCandidate);
   const fixedInSale = twentyPercentCandidate
     ? (typeof input.fixedInSale === "boolean" ? input.fixedInSale : existing.fixedInSale)
     : false;
   return prisma.saleRotationProduct.update({
     where: { id },
     data: {
-      discountPercent: twentyPercentCandidate ? 20 : null,
-      eligibleForRotation: existing.active,
+      discountPercent: fixedForty ? 40 : twentyPercentCandidate ? 20 : null,
+      eligibleForRotation: !fixedForty && !twentyPercentCandidate,
       twentyPercentCandidate,
-      fixedInSale: twentyPercentCandidate ? fixedInSale : false,
+      fixedInSale: fixedForty || fixedInSale,
       active: typeof input.active === "boolean" ? input.active : existing.active,
     },
   });
@@ -353,7 +362,7 @@ export async function buildSaleRotationPreview() {
   const [settings, products, collection] = await Promise.all([getSaleSettings(), listSaleProducts(), getSaleCollectionSnapshot()]);
   const current = new Set(collection.productIds);
   const lastSale = await getProductLastSaleHistory(products.map((product) => product.id));
-  const plan = buildSaleSelection(products, settings, lastSale);
+  const plan = buildSaleSelection(products, settings, lastSale, Math.random, collection.productIds);
   const selected = plan.selected;
 
   const actions = products.map((product) => {
@@ -371,15 +380,16 @@ export async function buildSaleRotationPreview() {
     settings,
     collection: { ...collection, productCount: collection.productIds.length },
     selectedCount: selected.size,
-    nextSaleProductIds: [
-      ...plan.nextSale,
-    ].map((product) => product.shopifyProductId),
+    nextSaleProductIds: plan.nextSale.map((product) => product.shopifyProductId),
+    fortyPercentProductIds: plan.fixedForty.map((product) => product.shopifyProductId),
     twentyPercentProductIds: plan.twentyPercentProducts.map((product) => product.shopifyProductId),
     actions,
-    warnings: [] as string[],
+    warnings: plan.movedToFifteen
+      ? [`${plan.movedToFifteen} open 20% ${plan.movedToFifteen === 1 ? "slot" : "slots"} will rotate at 15% until more 20% products are in stock.`]
+      : [],
     shortages: SALE_DISCOUNTS.map((discount) => ({
       discount,
-      requested: settings[`discountCount${discount}` as const],
+      requested: discount === 40 ? plan.fixedForty.length : settings[`discountCount${discount}` as const],
       actual: [...selected.values()].filter((value) => value === discount).length,
       shortage: 0,
     })),
@@ -743,7 +753,7 @@ export async function runSaleRotation(triggerType: "Manual" | "Scheduled" = "Man
         console.warn(warning);
       }
       try {
-        await shuffleSaleCollection(finalCollection, preview.twentyPercentProductIds);
+        await shuffleSaleCollection(finalCollection, [...preview.fortyPercentProductIds, ...preview.twentyPercentProductIds]);
       } catch (error) {
         const warning = `Sale pricing completed, but collection ordering could not be shuffled: ${error instanceof Error ? error.message : "unknown error"}`;
         preview.warnings.push(warning);

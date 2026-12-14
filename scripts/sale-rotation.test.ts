@@ -54,11 +54,49 @@ test("rejects too many fixed products", () => {
   assert.throws(() => buildSaleSelection([...standard, ...fixed], settings, new Map()), /fixed 20% products/);
 });
 
-test("rejects undersized standard and 20 percent pools", () => {
+test("rejects undersized standard pools including any shifted 20% slots", () => {
   const standard = Array.from({ length: 55 }, (_, index) => product(index + 1));
   const twenty = Array.from({ length: 4 }, (_, index) => product(100 + index, { twentyPercentCandidate: true }));
   assert.throws(() => buildSaleSelection([...standard, ...twenty], settings, new Map()), /requires 56 standard products/);
-  assert.throws(() => buildSaleSelection(Array.from({ length: 56 }, (_, index) => product(index + 1)), settings, new Map()), /requires 4 rotating 20% products/);
+  assert.throws(() => buildSaleSelection(Array.from({ length: 56 }, (_, index) => product(index + 1)), settings, new Map()), /requires 60 standard products/);
+});
+
+test("the twelve fixed offers stay ahead of 60 normal picks and keep their Shopify order", () => {
+  const standard = Array.from({ length: 70 }, (_, i) => product(i));
+  const pinned = Array.from({ length: 12 }, (_, i) => product(200 + i, { discountPercent: 40, fixedInSale: true }));
+  const twenty = Array.from({ length: 5 }, (_, i) => product(100 + i, { twentyPercentCandidate: true }));
+  const order = pinned.map((p) => p.shopifyProductId).reverse();
+  const unavailable = product(220, { discountPercent: 40, active: false });
+  const products = [...standard, ...pinned, ...twenty, unavailable];
+  for (const random of [0.1, 0.9]) {
+    const plan = buildSaleSelection(products, settings, new Map(), () => random, [twenty[0].shopifyProductId, ...order]);
+    assert.equal(plan.selected.size, 72);
+    assert.equal(plan.selected.has(unavailable.id), false);
+    assert.deepEqual(plan.nextSale.slice(0, 12).map((p) => p.shopifyProductId), order);
+    assert.deepEqual(plan.nextSale.slice(12, 16), plan.twentyPercentProducts);
+    for (const p of pinned) assert.equal(plan.selected.get(p.id), 40);
+    assert.equal(plan.randomizedStandard.length, 56);
+    assert.equal(plan.movedToFifteen, 0);
+  }
+});
+
+test("an open 20% slot goes to 15% until the next eligible product is available", () => {
+  const counts = { discountCount5: 31, discountCount10: 16, discountCount15: 11, discountCount20: 2 };
+  const fixed = product(101, { twentyPercentCandidate: true, fixedInSale: true });
+  const returning = product(102, { twentyPercentCandidate: true, active: false });
+  const extra = product(103, { discountPercent: 40, fixedInSale: true });
+  const products = [...Array.from({ length: 65 }, (_, i) => product(i)), fixed, returning, extra];
+  for (const inStock of [false, true]) {
+    returning.active = inStock;
+    const plan = buildSaleSelection(products, counts, new Map());
+    assert.equal(plan.movedToFifteen, inStock ? 0 : 1);
+    assert.equal(plan.selected.size, 61);
+    assert.equal(plan.selected.get(extra.id), 40);
+    assert.equal(plan.selected.get(fixed.id), 20);
+    assert.equal(plan.selected.get(returning.id), inStock ? 20 : undefined);
+    assert.equal([...plan.selected.values()].filter((percent) => percent === 15).length, inStock ? 11 : 12);
+    assert.equal(counts.discountCount20, 2);
+  }
 });
 
 test("requires dashboard credentials and rejects cross-origin mutations", () => {

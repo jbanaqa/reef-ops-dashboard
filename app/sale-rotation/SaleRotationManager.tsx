@@ -62,13 +62,19 @@ type Preview = {
   warnings: string[];
 };
 
-type ProductRole = "standard" | "twenty" | "fixed";
-type ProductFilter = "active" | "standard" | "twenty" | "inactive";
+type ProductRole = "standard" | "twenty" | "fixed" | "forty";
+type ProductFilter = "active" | "standard" | "twenty" | "forty" | "inactive";
 type PreviewFilter = "ALL" | "ADD" | "KEEP" | "REMOVE";
 
 const PRODUCT_PAGE_SIZE = 12;
 const PREVIEW_PAGE_SIZE = 10;
 const TIERS = [5, 10, 15, 20] as const;
+const ROLE_DESCRIPTIONS: Record<ProductRole, string> = {
+  standard: "Rotates through the 5%, 10%, and 15% tiers.",
+  twenty: "Eligible for an open 20% slot.",
+  fixed: "Always included in a 20% slot.",
+  forty: "Pinned at 40% off above the 60 regular sale slots.",
+};
 
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, {
@@ -81,6 +87,7 @@ async function api<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 function roleFor(product: Product): ProductRole {
+  if (product.discountPercent === 40) return "forty";
   if (product.twentyPercentCandidate) return product.fixedInSale ? "fixed" : "twenty";
   return "standard";
 }
@@ -152,6 +159,7 @@ export default function SaleRotationManager() {
     standard: products.filter((product) => product.active && roleFor(product) === "standard").length,
     twenty: products.filter((product) => product.active && ["twenty", "fixed"].includes(roleFor(product))).length,
     fixed: products.filter((product) => product.active && roleFor(product) === "fixed").length,
+    forty: products.filter((product) => product.active && roleFor(product) === "forty").length,
     inactive: products.filter((product) => !product.active).length,
   }), [products]);
 
@@ -159,10 +167,9 @@ export default function SaleRotationManager() {
     const query = poolSearch.trim().toLowerCase();
     return products.filter((product) => {
       const role = roleFor(product);
-      const matchesFilter = productFilter === "active" ? product.active
-        : productFilter === "standard" ? product.active && role === "standard"
-          : productFilter === "twenty" ? product.active && (role === "twenty" || role === "fixed")
-            : !product.active;
+      const matchesFilter = productFilter === "inactive" ? !product.active
+        : product.active && (productFilter === "active" || productFilter === role ||
+          (productFilter === "twenty" && role === "fixed"));
       const matchesSearch = !query || `${product.title} ${product.variantTitle ?? ""}`.toLowerCase().includes(query);
       return matchesFilter && matchesSearch;
     });
@@ -225,12 +232,12 @@ export default function SaleRotationManager() {
   }
 
   async function changeProductRole(product: Product, role: ProductRole) {
-    const values = role === "standard"
-      ? { eligibleForRotation: true, twentyPercentCandidate: false, fixedInSale: false, discountPercent: 5 }
-      : role === "twenty"
-        ? { eligibleForRotation: false, twentyPercentCandidate: true, fixedInSale: false, discountPercent: 20 }
-        : { eligibleForRotation: false, twentyPercentCandidate: true, fixedInSale: true, discountPercent: 20 };
-    await patchProduct(product.id, values);
+    await patchProduct(product.id, {
+      eligibleForRotation: role === "standard",
+      twentyPercentCandidate: role === "twenty" || role === "fixed",
+      fixedInSale: role === "fixed" || role === "forty",
+      discountPercent: role === "standard" ? 5 : role === "forty" ? 40 : 20,
+    });
   }
 
   async function searchCatalog(event: FormEvent) {
@@ -273,6 +280,7 @@ export default function SaleRotationManager() {
       setCatalog([]);
       setCatalogSearch("");
       setImportOpen(false);
+      setPreview(null);
       await load();
       setMessage({ kind: "success", text: `${importedCount} ${importedCount === 1 ? "product" : "products"} added to the pool.` });
     } catch (error) {
@@ -344,10 +352,10 @@ export default function SaleRotationManager() {
       <div className="sale-command-facts">
         <div><span>Shopify changes</span><strong>{settings.dryRun ? "Dry run only" : "Live"}</strong><small>{settings.dryRun ? "No prices will be changed" : "Prices and collection will update"}</small></div>
         <div><span>Last rotation</span><strong>{formatDate(settings.lastRotatedAt)}</strong><small>{settings.rotationIntervalHours} hours between rotations</small></div>
-        <div><span>Product pool</span><strong>{poolCounts.active} active</strong><small>{poolCounts.fixed} fixed at 20%</small></div>
+        <div><span>Product pool</span><strong>{poolCounts.active} active</strong><small>{poolCounts.fixed} fixed at 20% · {poolCounts.forty} at 40%</small></div>
       </div>
-      <div className="sale-tier-overview" aria-label={`${tierTotal} total sale slots`}>
-        <div className="sale-tier-heading"><strong>{tierTotal} sale slots</strong><span>Discount mix for every rotation</span></div>
+      <div className="sale-tier-overview" aria-label="Sale allocation">
+        <div className="sale-tier-heading"><strong>{tierTotal} regular sale slots</strong><span>{poolCounts.forty ? `${poolCounts.forty} additional ${poolCounts.forty === 1 ? "product" : "products"} pinned at 40% off` : "Discount mix for every rotation"}</span></div>
         <div className="sale-tier-bar" aria-hidden="true">
           {tierTotals.map(({ tier, count }) => <span key={tier} className={`tier-${tier}`} style={{ width: `${tierTotal ? count / tierTotal * 100 : 0}%` }} />)}
         </div>
@@ -384,7 +392,7 @@ export default function SaleRotationManager() {
 
       <fieldset className="sale-tier-settings">
         <legend>Discount mix</legend>
-        <div className="sale-tier-settings-heading"><p>Every rotation must contain exactly 60 products.</p><span className={tierTotal === 60 ? "is-valid" : "is-invalid"}>{tierTotal} / 60 slots</span></div>
+        <div className="sale-tier-settings-heading"><p>Allocate 60 regular slots here. Assign additional 40% products in the product pool.</p><span className={tierTotal === 60 ? "is-valid" : "is-invalid"}>{tierTotal} / 60 slots</span></div>
         <div className="sale-tier-inputs">
           {TIERS.map((tier) => {
             const key = `discountCount${tier}` as keyof Settings;
@@ -449,7 +457,7 @@ export default function SaleRotationManager() {
 
     <section className="card sale-pool" id="product-pool" aria-labelledby="sale-pool-title">
       <div className="sale-section-heading">
-        <div><span className="sale-kicker">Product selection</span><h3 id="sale-pool-title">Product pool</h3><p>Assign a clear sale role to each product. Only active, in-stock products can be selected.</p></div>
+        <div><span className="sale-kicker">Product selection</span><h3 id="sale-pool-title">Product pool</h3><p>Only active, in-stock products qualify. Each rotation pins the fixed 40% picks above the 60 regular sale slots.</p></div>
         <button type="button" className="button button-secondary" onClick={() => setImportOpen((open) => !open)} aria-expanded={importOpen}>{importOpen ? "Close Shopify search" : "Add Shopify products"}</button>
       </div>
 
@@ -463,7 +471,7 @@ export default function SaleRotationManager() {
             <ProductImage product={product} size={48} />
             <div className="sale-catalog-copy"><strong>{product.title}</strong><small>{product.alreadyImported ? "Already in the product pool" : variant ? `${variant.title} · $${variant.standardPrice.toFixed(2)}` : "No purchasable variant"}</small></div>
             <button type="button" className={queued ? "sale-queue-button is-queued" : "sale-queue-button"} aria-pressed={queued} disabled={product.alreadyImported || !variant} onClick={() => toggleCatalog(product)}>{product.alreadyImported ? "Added" : queued ? "Queued ✓" : "Add"}</button>
-            {queued ? <label><span>Starting role</span><select className="form-select" value={selected[product.id].discountPercent} onChange={(event) => setSelected({ ...selected, [product.id]: { ...selected[product.id], discountPercent: Number(event.target.value) } })}><option value={5}>Standard rotation</option><option value={20}>20% rotation</option></select></label> : null}
+            {queued ? <label><span>Starting role</span><select className="form-select" value={selected[product.id].discountPercent} onChange={(event) => setSelected({ ...selected, [product.id]: { ...selected[product.id], discountPercent: Number(event.target.value) } })}><option value={5}>Standard rotation</option><option value={20}>20% rotation</option><option value={40}>Fixed at 40%</option></select></label> : null}
           </article>;
         })}</div> : <div className="sale-import-empty">Search Shopify to find products that are not already in the pool.</div>}
         {Object.keys(selected).length ? <div className="sale-import-footer"><span><strong>{Object.keys(selected).length}</strong> queued for import</span><button type="button" className="button button-primary" disabled={busy === "import"} onClick={importSelected}>{busy === "import" ? "Importing…" : "Add queued products"}</button></div> : null}
@@ -472,8 +480,8 @@ export default function SaleRotationManager() {
       <div className="sale-pool-summary" aria-label="Product pool summary">
         <div><strong>{poolCounts.active}</strong><span>Active products</span></div>
         <div><strong>{poolCounts.standard}</strong><span>Standard rotation</span></div>
-        <div><strong>{poolCounts.twenty}</strong><span>20% pool</span></div>
-        <div><strong>{poolCounts.fixed}</strong><span>Fixed at 20%</span></div>
+        <div><strong>{poolCounts.twenty}</strong><span>20% pool · {poolCounts.fixed} fixed</span></div>
+        <div><strong>{poolCounts.forty}</strong><span>Fixed at 40%</span></div>
       </div>
 
       <div className="sale-pool-toolbar">
@@ -483,6 +491,7 @@ export default function SaleRotationManager() {
             ["active", "Active", poolCounts.active],
             ["standard", "Standard", poolCounts.standard],
             ["twenty", "20% pool", poolCounts.twenty],
+            ["forty", "Fixed at 40%", poolCounts.forty],
             ["inactive", "Inactive", poolCounts.inactive],
           ] as const).map(([filter, label, count]) => <button type="button" key={filter} className={productFilter === filter ? "is-active" : ""} aria-pressed={productFilter === filter} onClick={() => chooseProductFilter(filter)}>{label} <span>{count}</span></button>)}
         </div>
@@ -497,10 +506,10 @@ export default function SaleRotationManager() {
             <span className={`sale-availability ${product.active ? "is-active" : ""}`}><i />{product.active ? "Active" : "Inactive"}</span>
           </div>
           <div className="sale-product-controls">
-            <label><span>Sale role</span><select className="form-select" value={role} disabled={busy === product.id || !product.active} onChange={(event) => changeProductRole(product, event.target.value as ProductRole)}><option value="standard">Standard rotation</option><option value="twenty">20% rotation</option><option value="fixed">Fixed at 20%</option></select></label>
+            <label><span>Sale role</span><select className="form-select" value={role} disabled={busy === product.id || !product.active} onChange={(event) => changeProductRole(product, event.target.value as ProductRole)}><option value="standard">Standard rotation</option><option value="twenty">20% rotation</option><option value="fixed">Fixed at 20%</option><option value="forty">Fixed at 40%</option></select></label>
             <button type="button" className="sale-state-button" disabled={busy === product.id} onClick={() => patchProduct(product.id, { active: !product.active })}>{busy === product.id ? "Saving…" : product.active ? "Mark inactive" : "Reactivate"}</button>
           </div>
-          <p>{!product.active ? "Unavailable products stay out of automatic sale selections." : role === "standard" ? "Rotates through the 5%, 10%, and 15% tiers." : role === "twenty" ? "Eligible for an open 20% slot." : "Always included in a 20% slot."}</p>
+          <p>{!product.active ? "Unavailable products stay out of automatic sale selections." : ROLE_DESCRIPTIONS[role]}</p>
         </article>;
       })}</div> : <div className="sale-empty-state sale-pool-empty"><span aria-hidden="true">⌕</span><h4>No matching products</h4><p>Try another filter or clear your search.</p><button type="button" className="button button-secondary" onClick={() => { setPoolSearch(""); chooseProductFilter("active"); }}>Show active products</button></div>}
       <Pagination page={productPage} pages={productPages} onPage={setProductPage} label="product pool" />
