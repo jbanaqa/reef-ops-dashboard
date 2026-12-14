@@ -62,17 +62,20 @@ test("single-opt-in popup submits consent and finishes without a confirmation or
     assert.ok(w.document.querySelector("dialog.reef-signup-dialog"));
     assert.ok(w.document.querySelector(".reef-signup-shell"));
     assert.ok(w.document.querySelector(".reef-signup-art"));
-    assert.match(w.document.body.textContent!, /Join our Reefing\s*Family!/);
-    assert.match(w.document.body.textContent!, /10% OFF/);
+    const dialog = w.document.querySelector("dialog.reef-signup-dialog")!;
+    const heading = dialog.querySelector("h1, h2, h3")!.textContent!;
+    assert.match(heading, /10%\s*off/i);
+    assert.match(heading, /your first order/i);
+    assert.match(dialog.textContent!, /Corals Anonymous/i);
     assert.equal(
       w.document.querySelector<HTMLInputElement>('[name="email"]')?.placeholder,
-      "Email",
+      "Email address",
     );
     assert.equal(
-      w.document.querySelector<HTMLButtonElement>('[type="submit"]')?.textContent,
-      "Continue",
+      w.document.querySelector<HTMLButtonElement>('[type="submit"]')?.textContent?.trim(),
+      "Email me my code",
     );
-    assert.match(w.document.body.textContent!, /offer lasts 30 days/);
+    assert.match(dialog.textContent!, /30 days/i);
     w.document.querySelector<HTMLInputElement>('[name="email"]')!.value = "test@example.com";
     w.document.querySelector<HTMLInputElement>('[name="consent"]')!.checked = true;
     w.document.querySelector("form")!.dispatchEvent(new w.Event("submit", { bubbles: true, cancelable: true }));
@@ -82,7 +85,8 @@ test("single-opt-in popup submits consent and finishes without a confirmation or
     assert.equal(requests.some(r => r.action === "sms" || r.action === "status"), false);
     assert.equal(w.document.querySelector("form"), null);
     assert.equal(w.document.querySelector(".reef-signup-launcher"), null);
-    assert.match(w.document.body.textContent!, /Thanks for joining/);
+    assert.match(dialog.textContent!, /Check your inbox/i);
+    assert.match(dialog.textContent!, /Back to shopping/i);
   } finally { popup.window.close(); }
 });
 

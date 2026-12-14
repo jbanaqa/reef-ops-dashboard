@@ -9,7 +9,46 @@ const { chromium } = require("playwright");
 (async () => {
   const script = await fs.readFile("public/reef-marketing.js");
   const artwork = await fs.readFile("public/welcome-popup-art.png");
-  const html = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><main><h1>Storefront</h1></main><script>const realTimeout=window.setTimeout.bind(window);window.testTimeoutDelays=[];window.setTimeout=(fn,delay)=>{window.testTimeoutDelays.push(delay);return realTimeout(fn,0)};const realFetch=window.fetch;window.fetch=async(url,init)=>{if(String(url).endsWith('/api')){const body=JSON.parse(init.body);return Response.json(body.action==='config'?{enabled:true,singleOptIn:true,couponDays:14,dismissalDays:window.testDismissalDays??7,delaySeconds:window.testDelaySeconds??10}:{ok:true,completed:true,message:'Offer queued.'})}return realFetch(url,init)}</script><script src="/reef-marketing.js" data-endpoint="/api"></script></body></html>`;
+  const html = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+  <body><main><h1>Storefront</h1></main><script>
+    const realTimeout = window.setTimeout.bind(window);
+    window.testTimeoutDelays = [];
+    window.setTimeout = (fn, delay) => {
+      window.testTimeoutDelays.push(delay);
+      return realTimeout(fn, 0);
+    };
+    if (window.testTyping) {
+      const search = document.createElement("input");
+      search.type = "search";
+      search.value = "acropora";
+      document.querySelector("main").append(search);
+      search.focus();
+    }
+    if (window.testOverlay) {
+      const overlay = document.createElement("div");
+      if (window.testOverlay === "cart") {
+        document.body.classList.add("ca-cart-drawer-open");
+        overlay.className = "m-cart-drawer--active";
+      } else {
+        overlay.innerHTML = '<aside role="dialog" aria-modal="true">Menu</aside>';
+        if (window.testOverlay === "hidden") overlay.setAttribute("aria-hidden", "true");
+        if (window.testOverlay === "offscreen") overlay.style.transform = "translateX(-150%)";
+      }
+      document.body.append(overlay);
+    }
+    window.storefrontCalls = [];
+    window.fetch = async (url, init) => {
+      if (!String(url).endsWith("/api")) throw new Error("Unexpected request in popup fixture");
+      const body = JSON.parse(init.body);
+      window.storefrontCalls.push(body);
+      if (body.action === "config") return Response.json({
+        enabled: true, singleOptIn: true, couponDays: 14,
+        dismissalDays: window.testDismissalDays ?? 7, delaySeconds: window.testDelaySeconds ?? 10,
+      });
+      if (body.action === "signup" && window.respondToSignup) return window.respondToSignup();
+      return Response.json({ ok: true, completed: true, message: "Offer queued." });
+    };
+  </script><script src="/reef-marketing.js" data-endpoint="/api"></script></body></html>`;
   const server = http.createServer((request, response) => {
     if (request.url === "/reef-marketing.js") {
       response.writeHead(200, { "content-type": "application/javascript" });
@@ -56,6 +95,10 @@ const { chromium } = require("playwright");
       await page.goto(url);
       const dialog = page.locator("dialog.reef-signup-dialog");
       await dialog.waitFor();
+      await dialog.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
+      await dialog.getByRole("heading", { name: /10%\s*off.*your first order/i }).waitFor();
+      assert.match(await dialog.innerText(), /Corals Anonymous/i);
+      assert.match(await dialog.innerText(), /14 days/i, "the configured expiration must be visible");
       const layout = await page.evaluate(() => {
         const box = (selector) => {
           const rect = document.querySelector(selector).getBoundingClientRect();
@@ -64,6 +107,7 @@ const { chromium } = require("playwright");
         return {
           dialog: box("dialog"),
           copy: box(".reef-signup-copy"),
+          form: box(".reef-signup-step form"),
           art: box(".reef-signup-art"),
           close: box(".reef-signup-close"),
           scrollWidth: document.documentElement.scrollWidth,
@@ -78,7 +122,7 @@ const { chromium } = require("playwright");
       assert.equal(layout.scrollWidth, viewport.width);
       assert.ok(layout.dialogScrollWidth <= layout.dialogClientWidth, "the popup never scrolls sideways");
       if (viewport.mobile) {
-        assert.ok(layout.art.y < layout.copy.y, "mobile artwork should stack above the form");
+        assert.ok(layout.art.bottom <= layout.form.y, "mobile illustrated header stays above the form");
         assert.ok(layout.consentFont >= 12, "mobile consent stays readable");
       } else {
         assert.ok(layout.art.x > layout.copy.x, "desktop artwork should sit beside the form");
@@ -100,6 +144,92 @@ const { chromium } = require("playwright");
       assert.equal(await launcher.isVisible(), false);
       await page.close();
     }
+    const typing = await browser.newPage();
+    await typing.addInitScript(() => { window.testTyping = true; });
+    await typing.goto(url);
+    const reopen = typing.getByRole("button", { name: "Open email signup — get 10% off", exact: true });
+    await reopen.waitFor();
+    assert.equal(await typing.locator("dialog[open]").count(), 0);
+    assert.ok(await typing.getByRole("searchbox").evaluate(el => document.activeElement === el && el.value === "acropora"));
+    assert.equal(await typing.evaluate(() => window.storefrontCalls.some(r => r.type === "FORM_VIEWED")), false);
+    await reopen.click();
+    await typing.getByRole("dialog").waitFor();
+    await typing.close();
+
+    for (const state of ["cart", "visible", "hidden", "offscreen"]) {
+      const page = await browser.newPage();
+      await page.addInitScript(mode => { window.testOverlay = mode; }, state);
+      await page.goto(url);
+      await page.locator(".reef-signup-dialog").waitFor({ state: "attached" });
+      assert.equal(await page.locator("dialog[open]").count(), ["hidden","offscreen"].includes(state) ? 1 : 0,
+        "only active drawers or dialogs prevent automatic opening: " + state);
+      if (state === "cart") {
+        assert.ok(await page.locator(".reef-signup-launcher").isHidden());
+        await page.evaluate(() => document.body.classList.remove("ca-cart-drawer-open"));
+        assert.ok(await page.locator(".reef-signup-launcher").isVisible());
+      }
+      await page.close();
+    }
+
+    const submitting = await browser.newPage();
+    await submitting.goto(url);
+    await submitting.evaluate(() => {
+      window.respondToSignup = () => new Promise(resolve => {
+        window.finishSignup = () => resolve(Response.json({ ok: true, completed: true, message: "Offer queued." }));
+      });
+    });
+    const consent = submitting.locator('[name="consent"]');
+    const submit = submitting.getByRole("button", { name: "Email me my code", exact: true });
+    await submitting.getByRole("textbox", { name: "Email", exact: true }).fill("consent-test@example.com");
+    assert.ok(await consent.evaluate(el => el.type === "checkbox" && el.required && !el.checked));
+    await submit.click();
+    assert.equal(await submitting.evaluate(() => window.storefrontCalls.some(r => r.action === "signup")), false);
+    await consent.check();
+    await submit.click();
+    await submitting.waitForFunction(() => typeof window.finishSignup === "function");
+    assert.ok(await submitting.locator(".reef-signup-submit").isDisabled());
+    // A second submit event can arrive through the keyboard while the response is in flight.
+    await submitting.locator("dialog form").evaluate(form => form.requestSubmit());
+    assert.deepEqual(await submitting.evaluate(() => window.storefrontCalls
+      .filter(r => r.action === "signup").map(r => r.emailConsent)), [true]);
+    await submitting.evaluate(() => window.finishSignup());
+    const success = submitting.getByRole("heading", { name: /Check your inbox/i });
+    await success.waitFor();
+    assert.ok(await success.evaluate(el => document.activeElement === el), "success must receive keyboard focus");
+    await submitting.getByRole("button", { name: "Back to shopping", exact: true }).click();
+    await submitting.locator("dialog[open]").waitFor({ state: "hidden" });
+    assert.equal(await submitting.locator(".reef-signup-launcher").count(), 0);
+    assert.equal(await submitting.evaluate(() => window.storefrontCalls.some(r => r.type === "FORM_DISMISSED")), false,
+      "finishing signup is not a dismissal");
+    await submitting.close();
+
+    const retry = await browser.newPage();
+    await retry.goto(url);
+    await retry.evaluate(() => {
+      const responses = [
+        Response.json({ ok: true }), // Neither a completed signup nor a pending session.
+        Response.json({ error: "Temporarily unavailable." }, { status: 503 }),
+        Response.json({ ok: true, completed: true, message: "Offer queued." }),
+      ];
+      window.respondToSignup = () => responses.shift();
+    });
+    const retryAddress = retry.getByRole("textbox", { name: "Email", exact: true });
+    await retryAddress.fill("retry@example.com");
+    await retry.locator('[name="consent"]').check();
+    const retrySubmit = retry.getByRole("button", { name: "Email me my code", exact: true });
+    for (const failure of ["missing session", "HTTP 503"]) {
+      await retrySubmit.click();
+      await retry.locator(".reef-signup-status").filter({ hasText: /\S/ }).waitFor();
+      assert.ok(await retrySubmit.isEnabled(), failure);
+      assert.equal(await retryAddress.inputValue(), "retry@example.com", failure);
+      assert.equal(await retry.evaluate(() => localStorage.getItem("reef-marketing-session")), null, failure);
+      assert.equal(await retry.evaluate(() => localStorage.getItem("reef-marketing-submitted")), null, failure);
+    }
+    await retrySubmit.click();
+    await retry.getByRole("heading", { name: /Check your inbox/i }).waitFor();
+    assert.equal(await retry.evaluate(() => window.storefrontCalls.filter(r => r.action === "signup").length), 3);
+    await retry.close();
+
     const paused = await browser.newPage();
     await paused.addInitScript(() => {
       localStorage.setItem("reef-marketing-dismissed", String(Date.now()));
@@ -145,7 +275,7 @@ const { chromium } = require("playwright");
     await returning.locator('[name="email"]').fill("popup-test@example.com");
     await returning.locator('[name="consent"]').check();
     await returning.locator('[type="submit"]').click();
-    await returning.getByText("Thanks for joining our reefing community!").waitFor();
+    await returning.getByRole("heading", { name: /Check your inbox/i }).waitFor();
     await returning.reload();
     await returning.waitForTimeout(100);
     assert.equal(await returning.locator("dialog.reef-signup-dialog").count(), 0, "completed signup stays hidden");
@@ -191,18 +321,18 @@ const { chromium } = require("playwright");
       });
       await page.getByRole("textbox", { name: "Email", exact: true }).fill("test@gmial.com");
       await page.locator('[name="consent"]').check();
-      await page.getByRole("button", { name: "Continue", exact: true }).click();
+      await page.getByRole("button", { name: "Email me my code", exact: true }).click();
       await page.getByRole("button", { name: "Keep my address", exact: true }).waitFor();
       assert.equal(await page.locator('[name="email"]').inputValue(), "test@gmial.com");
       assert.ok(await page.evaluate(() => document.querySelector("dialog").scrollWidth <= document.querySelector("dialog").clientWidth));
       await page.getByRole("button", { name: "Use test@gmail.com", exact: true }).scrollIntoViewIfNeeded();
       await page.screenshot({ path: path.join(screenshots, `popup-email-suggestion-${width}.png`) });
       await page.getByRole("button", { name: "Use test@gmail.com", exact: true }).click();
-      await page.getByText("Thanks for joining our reefing community!").waitFor();
+      await page.getByRole("heading", { name: /Check your inbox/i }).waitFor();
       assert.equal(await page.evaluate(() => window.signupChecks[1].email), "test@gmail.com");
       await page.close();
     }
-    console.log("Popup browser checks passed at desktop, 390, 375 (including short screens), and 320 pixels, including email correction.");
+    console.log("Popup desktop and mobile checks passed, including consent, focus, retry, duplicate submissions and email correction.");
     console.log("Screenshots:", screenshots);
   } finally {
     await browser?.close();

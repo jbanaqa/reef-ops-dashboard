@@ -1,5 +1,13 @@
 # Reef Ops / Our Klaviyo — account-switch handoff
 
+### Corals Anonymous signup redesign — December 14, 2026
+
+Prepared in an isolated checkout. No live theme edit or deployment was made during this review. The existing theme tag loads `public/reef-marketing.js` and the same `welcome-popup-art.png`. The desktop layout gives the form more space. On phones the fish and offer share one header. The single-opt-in form displays the configured coupon lifetime, requires explicit email consent and offers a choice for suspected email typos.
+
+An open cart, mobile navigation, visible modal or focused input prevents automatic opening. A corner button allows manual signup. A successful signup hides that button and closing the success screen does not count as a dismissal. Pending requests block repeat submits. The newsletter footer, server, campaign settings, consent contract, SMS and discounts are unchanged. The first-order wording describes the intended offer. Existing Shopify Welcome10 codes are single-use and do not check purchase history at redemption.
+
+Verified with the marketing suite, `node scripts/popup.browser.test.cjs`, and isolated desktop and mobile storefront previews with mocked signup responses. No production signup, email or redemption was attempted.
+
 ### Corals Anonymous Mega Reefmas Sale — December 13, 2026
 
 Reefmas picks reserve equal space for names, variants and prices across all six cards. Keep the height and overflow rules on the inner blocks, since table cells expand to fit their contents. The editor browser test checks the card dimensions and price and link alignment with long replacement labels and missing fields. Keep the original outer email widths and gutters.
