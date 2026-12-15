@@ -17,7 +17,6 @@ import "./stock.css";
 import AudienceWorkspace from "./AudienceWorkspace";
 import SettingsWorkspace from "./SettingsWorkspace";
 import AnalyticsWorkspace from "./AnalyticsWorkspace";
-import ReefmasRewards from "./ReefmasRewards";
 import CampaignOrders from "./CampaignOrders";
 import type { CampaignReport } from "./campaign-report-types";
 import "./settings.css";
@@ -34,7 +33,6 @@ import {
   withBranding,
 } from "@/lib/marketing/rules";
 import "./marketing.css";
-import "./reefmas-rewards.css";
 import "./campaign-tests.css";
 
 type Resource = {
@@ -322,12 +320,6 @@ function CampaignTestEmail({
   );
 }
 export default function MarketingDashboard({ tab }: { tab: string }) {
-  // The order report is independent of campaigns, audiences and sending setup.
-  if (tab === "rewards") return <ReefmasRewards />;
-  return <MarketingSections tab={tab} />;
-}
-
-function MarketingSections({ tab }: { tab: string }) {
   const { brand, marketingFetch, href, setHasUnsavedChanges } = useMarketingBrand();
   const isMacro = brand.id === "macroalgae-farms";
   const newCampaign = useCallback(() => campaignDefaults(brand.id), [brand.id]);

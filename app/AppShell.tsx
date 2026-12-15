@@ -26,8 +26,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const activePath = pathname === "/our-klaviyo" ? "/our-klaviyo/overview" : pathname;
   const active = pages.find(item => item.href === activePath);
   const inMarketing = activePath.startsWith("/our-klaviyo/");
-  // Rewards is discoverable only inside the Corals Anonymous brand tabs.
-  const pageTitle = active?.label ?? (activePath === "/our-klaviyo/rewards" ? "Reefmas rewards" : "Reef Ops");
+  const pageTitle = active?.label ?? "Reef Ops";
   const group = groups.find(group => group.items.includes(active ?? overview));
 
   function closeMenu() {

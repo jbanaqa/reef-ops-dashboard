@@ -96,7 +96,6 @@ export default function MarketingBrandWorkspace({ tab, initialBrand, children }:
     ["overview", "Overview"], ["campaigns", "Campaigns"],
     ...(selected === "corals-anonymous" ? [["flows", "Flows"], ["forms", "Forms"]] : []),
     ["audiences", "Audiences"], ["templates", "Templates"], ["analytics", "Analytics"],
-    ...(selected === "corals-anonymous" ? [["rewards", "Reefmas rewards"]] : []),
     ["settings", "Settings"],
   ];
   return <section className="marketing-brand-workspace" data-brand={selected || "loading"} style={scope ? { "--brand": scope.brand.accent } as CSSProperties : undefined}>

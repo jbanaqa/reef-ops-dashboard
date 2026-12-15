@@ -4,7 +4,8 @@ const { build } = require("esbuild");
 const { chromium } = require("playwright");
 
 const origin = "https://rewards.invalid";
-const route = origin + "/our-klaviyo/rewards";
+const route = origin + "/reefmas-rewards";
+const marketing = origin + "/our-klaviyo/overview";
 const corals = "corals-anonymous";
 const macro = "macroalgae-farms";
 const createdAt = "2026-12-16T00:05:00Z";
@@ -49,7 +50,7 @@ const live = {
 
 (async () => {
   const bundle = await build({
-    entryPoints: ["scripts/marketing-brands.browser.fixture.tsx"], bundle: true, write: false, outdir: "out",
+    entryPoints: ["scripts/reefmas-rewards.browser.fixture.tsx"], bundle: true, write: false, outdir: "out",
     platform: "browser", jsx: "automatic", tsconfig: "scripts/tsconfig.marketing-tests.json",
     define: { "process.env.NODE_ENV": '"development"', "process.env": "{}" },
   });
@@ -65,7 +66,7 @@ const live = {
     await page.route("**/*", async r => {
       const req = r.request(), url = new URL(req.url());
       if (url.origin !== origin) return r.abort();
-      if (url.pathname.startsWith("/our-klaviyo/")) return r.fulfill({ contentType: "text/html",
+      if ([route, marketing].includes(url.origin + url.pathname)) return r.fulfill({ contentType: "text/html",
         body: '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><style>:root{--surface:white;--surface-muted:#f7f9fb;--border:#dce5eb;--text-main:#132e42;--text-muted:#52697b;--danger:#af3c47;--danger-soft:#fff0f0}*{box-sizing:border-box}body{font:15px/1.5 Segoe UI,Arial,sans-serif;background:#f4f7fa;color:var(--text-main);padding:16px;margin:0}button,input,select{font:inherit}</style><div id="root"></div><script src="/app.js"></script>',
       });
       if (url.pathname === "/app.css" || url.pathname === "/app.js") {
@@ -78,23 +79,31 @@ const live = {
       return result ? r.fulfill({ json: result }) : r.fulfill({ status: 503, json: { error: "Order data unavailable" } });
     });
 
-    const tab = page.getByRole("link", { name: "Reefmas rewards", exact: true });
+    const tabs = page.getByRole("navigation", { name: / marketing$/ });
+    const tab = tabs.getByRole("link", { name: "Reefmas rewards", exact: true });
     const refresh = page.getByRole("button", { name: "Refresh" });
     const rows = page.locator(".rr-orders tbody tr");
     const filter = page.getByLabel("Filter orders by status");
     const search = page.getByRole("searchbox");
-    const tabUrl = route + "?brand=" + corals;
-    await page.goto(route + "?brand=" + macro);
-    await page.getByText("Corals Anonymous only").waitFor();
+    await page.goto(marketing + "?brand=" + corals);
+    await page.getByRole("navigation", { name: "Corals Anonymous marketing" }).waitFor();
+    assert.equal(await tab.count(), 0);
+    await page.getByRole("button", { name: "Macroalgae Farms" }).click();
+    await page.getByRole("navigation", { name: "Macroalgae Farms marketing" }).waitFor();
     assert.equal(await tab.count(), 0);
     assert.deepEqual(requests, []);
-    await page.getByRole("button", { name: "Corals Anonymous" }).click();
+
+    // The standalone Corals report must neither inherit nor change the saved marketing brand.
+    await page.goto(route);
     await rows.first().waitFor();
-    assert.equal(await tab.evaluate(el => el.href), tabUrl);
-    assert.equal(await tab.getAttribute("aria-current"), "page");
+    await page.getByRole("heading", { name: "Reefmas rewards", level: 1 }).waitFor();
+    assert.equal(await tabs.count(), 0);
+    assert.equal(await page.getByRole("group", { name: "Marketing brand" }).count(), 0);
+    assert.equal(await page.evaluate(() => localStorage.getItem("reef-marketing-brand")), macro);
+    assert.equal(page.url(), route);
     assert.equal(await rows.count(), 6);
     assert.match(await page.locator(".rr-period").textContent(), /Dec 10.*25, 2026.*Pacific time/);
-    assert.match(await page.locator(".mk-status").innerText(), /Simulation.*off/);
+    assert.match(await page.locator(".rr-status").innerText(), /Simulation.*off/);
     await page.getByText(report.warning).waitFor();
     await page.getByText(/No gift cards or emails/).waitFor();
     const totals = await page.locator(".rr-totals article").allInnerTexts();
@@ -175,11 +184,7 @@ const live = {
     result = { ...live, rows: [] };
     await refresh.click();
     await page.getByText("No relevant orders in this period.").waitFor();
-    assert.equal(await page.locator(".mk-status").innerText(), "Live");
-    await page.getByRole("button", { name: "Macroalgae Farms" }).click();
-    await page.getByText("Corals Anonymous only").waitFor();
-    assert.equal(await tab.count(), 0);
-    assert.equal(await page.locator(".rr-workspace").count(), 0);
+    assert.equal(await page.locator(".rr-status").innerText(), "Live");
     assert.deepEqual(requests, Array(4).fill("GET /api/marketing/reefmas-rewards?brand=" + corals));
     assert.deepEqual(errors, []);
     console.log("Reefmas read-only report, eligibility vs issuance, Pacific times, filters, responsive layouts and brand isolation passed.");

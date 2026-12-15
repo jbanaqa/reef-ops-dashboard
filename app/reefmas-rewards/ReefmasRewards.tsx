@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { ArrowUpRight, CircleAlert, Clock3, Gift, RefreshCw, Search } from "lucide-react";
 import type { ReefmasReport, ReefmasRow, ReefmasRules } from "@/lib/reefmas/types";
-import { useMarketingBrand, useMarketingRequest } from "./MarketingBrand";
+import "./reefmas-rewards.css";
 
 const zone = "America/Los_Angeles";
 const day = new Intl.DateTimeFormat("en-US", { timeZone: zone, dateStyle: "medium" });
@@ -134,38 +134,46 @@ function Orders({ report }: { report: ReefmasReport }) {
   </section>;
 }
 
-function Report() {
-  const request = useMarketingRequest();
+async function loadReport(signal: AbortSignal): Promise<ReefmasReport> {
+  const response = await fetch("/api/marketing/reefmas-rewards?brand=corals-anonymous", { cache: "no-store", signal });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "Couldn’t load Reefmas rewards.");
+  return data;
+}
+
+export default function ReefmasRewards() {
   const [report, setReport] = useState<ReefmasReport>();
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
   const [loading, setLoading] = useState(true);
   useEffect(() => {
-    let active = true;
-    request<ReefmasReport>("/api/marketing/reefmas-rewards").then(data => {
-      if (active) setReport(data);
+    const controller = new AbortController();
+    const { signal } = controller;
+    loadReport(signal).then(data => {
+      if (!signal.aborted) setReport(data);
     }).catch((error: unknown) => {
-      if (active) setError(error instanceof Error && !(error instanceof SyntaxError) ? error.message : "Couldn’t load Reefmas rewards. Refresh to try again.");
+      if (!signal.aborted) setError(error instanceof Error && !(error instanceof SyntaxError) ? error.message : "Couldn’t load Reefmas rewards. Refresh to try again.");
     }).finally(() => {
-      if (active) setLoading(false);
+      if (!signal.aborted) setLoading(false);
     });
-    return () => { active = false; };
-  }, [request, refresh]);
+    return () => controller.abort();
+  }, [refresh]);
 
-  return <section className="marketing rr-workspace">
-    <header className="mk-header">
-      <div className="mk-page-heading">
-        <h1>Reefmas rewards</h1>
-        {report && <span className={"mk-status " + (report.mode === "live" ? "live" : "rr-simulation")}>
+  return <section className="rr-workspace">
+    <p className="page-header-eyebrow">Corals Anonymous · Shopify gift cards</p>
+    <header className="rr-header">
+      <div className="rr-heading">
+        <h1 className="page-title">Reefmas rewards</h1>
+        {report && <span className={"rr-status " + (report.mode === "live" ? "rr-live" : "rr-simulation")}>
           {report.mode === "live" ? "Live" : "Simulation · Issuing off"}
         </span>}
       </div>
-      <button type="button" aria-label={loading ? "Loading…" : "Refresh"} disabled={loading}
+      <button type="button" className="button button-secondary" aria-label={loading ? "Loading…" : "Refresh"} disabled={loading}
         onClick={() => { setLoading(true); setError(""); setRefresh(n => n + 1); }}>
         <RefreshCw size={15} aria-hidden="true" /><span>{loading ? "Loading…" : "Refresh"}</span>
       </button>
     </header>
-    {error && <div role="alert" className="mk-alert">{error}{report && " Showing the last available report."}</div>}
+    {error && <div role="alert" className="rr-error">{error}{report && " Showing the last available report."}</div>}
     {report && <>
       <div className="rr-period">
         <span>{report.windowConfirmed ? "Tracking " + windowLabel(report.rules) + " · Pacific time" : "Tracking starts with the first Shopify scan"}</span>
@@ -182,19 +190,10 @@ function Report() {
         <details className="rr-rules">
           <summary><Gift size={16} aria-hidden="true" /><span>$500+ earns $50 · $1,000+ earns $100</span><strong>How orders qualify</strong></summary>
           <p>Reef Ops uses the merchandise subtotal after all discounts. Fees, shipping, tax, protection and gift card purchases don’t count.
-            Orders become ready five minutes after full payment. Only Shopify-confirmed cards count as issued.</p>
+            Orders become ready five minutes after full payment. Shopify emails the gift card to the customer when it’s issued.</p>
         </details>
       </div>
       <Orders report={report} />
     </>}
   </section>;
-}
-
-export default function ReefmasRewards() {
-  const { brand } = useMarketingBrand();
-  if (brand.id !== "corals-anonymous") {
-    return <section className="marketing mk-panel"><h2>Corals Anonymous only</h2>
-      <p>Switch to Corals Anonymous to view Reefmas rewards.</p></section>;
-  }
-  return <Report />;
 }

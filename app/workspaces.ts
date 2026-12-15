@@ -17,6 +17,7 @@ export const storefront: Workspace[] = [
   { label: "Collection rotation", href: "/collection-rotation", icon: "rotation", description: "Arrange products and set rotations" },
   { label: "Sale rotation", href: "/sale-rotation", icon: "sale", description: "Schedule and manage discounts" },
   { label: "Post-purchase offers", href: "/post-purchase", icon: "offers", description: "Review offers and attributed revenue" },
+  { label: "Reefmas rewards", href: "/reefmas-rewards", icon: "gift", description: "Track Corals Anonymous gift cards and orders" },
   { label: "Broken links", href: "/broken-links", icon: "links", description: "Find links that need attention" },
 ];
 
