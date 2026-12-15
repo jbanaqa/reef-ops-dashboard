@@ -9,6 +9,7 @@ import { recommendationHistory } from "./cart-feed";
 import { currentMarketingBrand } from "./context";
 import type { NewsletterProduct } from "./macro-newsletters";
 import { MACROALGAE_STOREFRONT } from "./macro-black-friday";
+import { MACRO_HOLIDAY_PHOTO_PREFIX } from "./macro-holiday";
 
 type ShopifyProduct = {
   id: string;
@@ -236,6 +237,26 @@ export async function manualNewsletterProducts(value: string): Promise<Newslette
   return (await manualProductSearch(value)).map(product => ({
     ...emailProduct(product), url: `https://www.macroalgaefarms.com/products/${product.handle}`,
     portion: "", pricePrefix: "From", alt: product.title, button: "View product", showCompareAtPrice: false,
+  }));
+}
+
+// Holiday cards advertise one specific portion and price. Keep every available
+// choice separate so selecting a product never substitutes a different size.
+export async function manualMacroHolidayProducts(value: string): Promise<CampaignEmailProduct[]> {
+  if (currentMarketingBrand() !== "macroalgae-farms") throw new Error("Choose Macroalgae Farms to select Holiday Sale products.");
+  return (await manualProductSearch(value)).flatMap(product => product.variants.nodes.flatMap(variant => {
+    const id = variant.id.split("/").at(-1);
+    if (!variant.availableForSale || !id || !/^\d+$/.test(id)) return [];
+    const card = emailProduct(product, variant);
+    if (!card.image?.startsWith(MACRO_HOLIDAY_PHOTO_PREFIX) || !card.salePrice) return [];
+    const url = new URL("/products/" + product.handle, MACROALGAE_STOREFRONT);
+    url.searchParams.set("variant", id);
+    return [{
+      id: variant.id, title: card.title, image: card.image, url: url.href,
+      variantLabel: variant.title === "Default Title" ? undefined : variant.title?.trim(),
+      salePrice: card.salePrice,
+      compareAtPrice: Number(variant.compareAtPrice) > Number(variant.price) ? card.compareAtPrice : undefined,
+    }];
   }));
 }
 

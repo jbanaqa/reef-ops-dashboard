@@ -47,7 +47,7 @@ function httpsUrl(value: unknown, message: string) {
   return url;
 }
 
-function productCards(value: unknown, limit: number) {
+export function macroProductCards(value: unknown, limit: number) {
   if (!Array.isArray(value)) return [];
   if (value.length > limit) throw new Error(`Choose up to ${limit} products for this section.`);
   const seen = new Set<string>();
@@ -87,8 +87,8 @@ export function normalizeMacroBlackFriday(source: Content): Content {
     body: source.body,
     preview: shortText(source.preview, 300),
     macroBlackFriday: {
-      featuredProducts: productCards(design.featuredProducts, MACRO_BLACK_FRIDAY_FEATURED_LIMIT),
-      gridProducts: productCards(design.gridProducts, MACRO_BLACK_FRIDAY_GRID_LIMIT),
+      featuredProducts: macroProductCards(design.featuredProducts, MACRO_BLACK_FRIDAY_FEATURED_LIMIT),
+      gridProducts: macroProductCards(design.gridProducts, MACRO_BLACK_FRIDAY_GRID_LIMIT),
     },
   };
 }

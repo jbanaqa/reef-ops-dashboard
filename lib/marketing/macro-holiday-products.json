@@ -1,0 +1,75 @@
+{
+  "hero": {
+    "id": "red-fern-macroalgae",
+    "title": "Red Fern",
+    "variantLabel": "Full starter plant",
+    "url": "https://www.macroalgaefarms.com/products/red-fern-macroalgae?variant=44370705383683",
+    "salePrice": "$17.99",
+    "compareAtPrice": "$29.99"
+  },
+  "sections": [
+    {
+      "title": "Macroalgae favorites",
+      "products": [
+        {
+          "id": "codium-green-seaweed-macroalgae",
+          "title": "Codium",
+          "variantLabel": "Full starter plant",
+          "url": "https://www.macroalgaefarms.com/products/codium-green-seaweed-macroalgae?variant=47815876378883",
+          "image": "https://cdn.shopify.com/s/files/1/0667/7151/7699/files/hf_20260821_194938_92487c34-a2ae-495a-9172-d56723e1b116_1.png?v=1787344673",
+          "salePrice": "$27.59",
+          "compareAtPrice": "$45.99"
+        },
+        {
+          "id": "pom-pom-macroalgae",
+          "title": "Pom Pom",
+          "variantLabel": "1½″ portion",
+          "url": "https://www.macroalgaefarms.com/products/pom-pom-macroalgae?variant=47833185812739",
+          "image": "https://cdn.shopify.com/s/files/1/0667/7151/7699/files/hf_20260821_215539_10e2f444-f04c-48ae-9c97-f35422e5932e-2.jpg?v=1787349630",
+          "salePrice": "$13.79",
+          "compareAtPrice": "$22.99"
+        },
+        {
+          "id": "flaming-branches-macroalgae",
+          "title": "Emberweb",
+          "variantLabel": "Full starter plant",
+          "url": "https://www.macroalgaefarms.com/products/flaming-branches-macroalgae?variant=47886710440195",
+          "image": "https://cdn.shopify.com/s/files/1/0667/7151/7699/files/ChatGPT_Image_Sep_21_2026_07_09_18_AM.png?v=1789999776",
+          "salePrice": "$29.99"
+        }
+      ]
+    },
+    {
+      "title": "Complete Your Aquascape",
+      "products": [
+        {
+          "id": "flying-flame-scallop",
+          "title": "Flying Flame",
+          "variantLabel": "Scallop · expert care",
+          "url": "https://www.macroalgaefarms.com/products/flying-flame-scallop?variant=48141576077571",
+          "image": "https://cdn.shopify.com/s/files/1/0667/7151/7699/files/hf_20261122_230145_65ec20f0-51d4-4b24-8b8e-454dd6aff9ee_1.png?v=1795407021",
+          "salePrice": "$23.99",
+          "compareAtPrice": "$39.99"
+        },
+        {
+          "id": "green-bubble-tip-anemone",
+          "title": "Green Bubble Tip",
+          "variantLabel": "Anemone · 1–3″",
+          "url": "https://www.macroalgaefarms.com/products/green-bubble-tip-anemone?variant=47854635221251",
+          "image": "https://cdn.shopify.com/s/files/1/0667/7151/7699/files/ChatGPTImageApr24_2026_11_53_58AM-3.jpg?v=1777243393",
+          "salePrice": "$41.99",
+          "compareAtPrice": "$69.99"
+        },
+        {
+          "id": "black-brittle-star",
+          "title": "Black Brittle Star",
+          "variantLabel": "Cleanup crew",
+          "url": "https://www.macroalgaefarms.com/products/black-brittle-star?variant=47960291115267",
+          "image": "https://cdn.shopify.com/s/files/1/0667/7151/7699/files/hf_20260421_050058_5dc9df77-e5c9-4ded-8126-75f1596d7059.png?v=1776747871",
+          "salePrice": "$13.19",
+          "compareAtPrice": "$21.99"
+        }
+      ]
+    }
+  ]
+}

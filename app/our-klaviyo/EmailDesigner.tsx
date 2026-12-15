@@ -24,6 +24,7 @@ import MacroNewsletterFields from "./MacroNewsletterFields";
 import BlackFridayFields, { BlackFridayProductPicker } from "./BlackFridayFields";
 import { applyCoralsReefDesign, reefDesignDefaults } from "@/lib/marketing/corals-reef";
 import { MACRO_BLACK_FRIDAY_FEATURED_LIMIT, MACRO_BLACK_FRIDAY_GRID_LIMIT } from "@/lib/marketing/macro-black-friday";
+import { MACRO_HOLIDAY_HERO, MACRO_HOLIDAY_PICK_COUNT, MACRO_HOLIDAY_TITLE_LIMIT, type MacroHolidaySection } from "@/lib/marketing/macro-holiday";
 import { REEFMAS_PICK_COUNT } from "@/lib/marketing/reefmas";
 
 const emailLayoutNames: Record<EmailLayout, string> = {
@@ -37,6 +38,7 @@ const emailLayoutNames: Record<EmailLayout, string> = {
   "corals-reef": "Corals Anonymous · Reef cards",
   "black-friday": "Corals Anonymous · Black Friday Sale",
   "macro-black-friday": "Macroalgae Farms · Black Friday Sale",
+  "macro-holiday": "Macroalgae Farms · Holiday Sale",
   reefmas: "Corals Anonymous · Mega Reefmas Sale",
 };
 
@@ -108,8 +110,10 @@ export default function EmailDesigner({
   const isReef = visualLayout === "corals-reef" && !isMacro;
   const blackFriday = visualLayout === "black-friday" && !isMacro ? content.blackFriday : undefined;
   const macroBlackFriday = visualLayout === "macro-black-friday" && isMacro ? content.macroBlackFriday : undefined;
+  const macroHoliday = visualLayout === "macro-holiday" && isMacro ? content.macroHoliday : undefined;
   const reefmas = visualLayout === "reefmas" && !isMacro ? content.reefmas : undefined;
-  const isSalePreset = !!(blackFriday || macroBlackFriday || reefmas);
+  const fixedPicks = reefmas ?? macroHoliday;
+  const isSalePreset = !!(blackFriday || macroBlackFriday || fixedPicks);
   const reef = content.reefDesign || (flowKey ? applyCoralsReefDesign(content, flowKey, flowStepIndex, flowBranch).reefDesign : undefined);
   const reefDefaults = reefDesignDefaults(reef?.variant || "cart");
   const cartCopy = content.template === "cart-recovery" || visualLayout === "cart-recovery";
@@ -120,7 +124,7 @@ export default function EmailDesigner({
   };
   const [mobile, setMobile] = useState(false);
   const desktopWidth = reefmas ? 680 : 640;
-  const [mobileWidth, setMobileWidth] = useState(reefmas ? 390 : 375);
+  const [mobileWidth, setMobileWidth] = useState(fixedPicks ? 390 : 375);
   const [recipient, setRecipient] = useState("");
   const [work, setWork] = useState<"save" | "test" | null>(null);
   const working = work !== null;
@@ -156,6 +160,14 @@ export default function EmailDesigner({
   function changeContent(key: keyof Content, value: Content[keyof Content]) {
     setNotice("");
     onContent(key, value);
+  }
+  function changeHolidaySection(index: number, patch: Partial<MacroHolidaySection>) {
+    if (!macroHoliday) return;
+    changeContent("macroHoliday", {
+      ...macroHoliday,
+      sections: macroHoliday.sections.map((section, position) =>
+        position === index ? { ...section, ...patch } : section),
+    });
   }
   function changeReef<K extends keyof NonNullable<Content["reefDesign"]>>(key: K, value: NonNullable<Content["reefDesign"]>[K]) {
     changeContent("reefDesign", { ...reefDefaults, ...reef, [key]: value });
@@ -216,7 +228,7 @@ export default function EmailDesigner({
   return (
     <dialog
       ref={dialog}
-      className={`mk-designer ${readOnly ? "is-read-only" : ""} ${reefmas ? "mk-reefmas-editor" : ""}`}
+      className={`mk-designer ${readOnly ? "is-read-only" : ""} ${fixedPicks ? "mk-fixed-picks-editor" : ""}`}
       aria-label="Email editor"
       onCancel={(e) => {
         e.preventDefault();
@@ -269,7 +281,7 @@ export default function EmailDesigner({
                    {tab === "content"
                       ? "Content"
                     : tab === "layout"
-                      ? macroBlackFriday || reefmas ? "Products" : "Layout"
+                      ? macroBlackFriday || fixedPicks ? "Products" : "Layout"
                     : tab === "artwork"
                       ? "Artwork"
                       : tab === "footer"
@@ -294,9 +306,12 @@ export default function EmailDesigner({
               {blackFriday && <button type="button" onClick={() => setPanel("layout")}>
                 {blackFriday.design === "today" ? "Edit products" : "Edit products and sections"}
               </button>}
-              {reefmas && <div className="mk-campaign-builder-actions">
-                <button type="button" onClick={() => setPanel("layout")}>Edit Reefmas picks</button>
+              {fixedPicks && <div className="mk-campaign-builder-actions">
+                <button type="button" onClick={() => setPanel("layout")}>
+                  {macroHoliday ? "Edit products and titles" : "Edit Reefmas picks"}
+                </button>
               </div>}
+              {macroHoliday && <p>Red Fern and the Dec 25 offer are fixed. Check prices and stock before scheduling.</p>}
             </section>}
             {panel === "content" && macroBlackFriday && <section className="mk-editor-section">
               <h3>Sale message</h3>
@@ -1048,9 +1063,27 @@ export default function EmailDesigner({
                     products={reefmas.products}
                     limit={REEFMAS_PICK_COUNT}
                     onChange={products => changeContent("reefmas", { ...reefmas, products })}
-                    reefmas
+                    fixedGrid="reefmas"
                   />
                 </section>}
+                {macroHoliday?.sections.map((section, index) => (
+                  <section key={index} className="mk-editor-section mk-holiday-section" aria-label={`Section ${index + 1}`}>
+                    <label>Section {index + 1} title
+                      <input required maxLength={MACRO_HOLIDAY_TITLE_LIMIT} value={section.title}
+                        onChange={event => changeHolidaySection(index, { title: event.target.value })} />
+                    </label>
+                    <BlackFridayProductPicker
+                      fixedGrid="macro-holiday"
+                      products={section.products}
+                      limit={MACRO_HOLIDAY_PICK_COUNT}
+                      reservedProducts={[
+                        MACRO_HOLIDAY_HERO,
+                        ...macroHoliday.sections.flatMap((other, position) => position === index ? [] : other.products),
+                      ]}
+                      onChange={products => changeHolidaySection(index, { products })}
+                    />
+                  </section>
+                ))}
                 {macroBlackFriday && <>
                   <details className="mk-editor-section mk-editor-disclosure" open>
                     <summary><span>Featured products</span><small>{macroBlackFriday.featuredProducts.length} / {MACRO_BLACK_FRIDAY_FEATURED_LIMIT} products</small></summary>
@@ -1137,13 +1170,15 @@ export default function EmailDesigner({
               </>
             )}
             {panel === "footer" && isNewsletter && <MacroNewsletterFields content={content} onChange={changeContent} panel="footer" />}
-            {panel === "footer" && (blackFriday || reefmas) && <section className="mk-editor-section">
+            {panel === "footer" && (blackFriday || fixedPicks) && <section className="mk-editor-section">
               <h3>Footer details</h3>
               <p>The footer includes the store name and unsubscribe link. The mailing address follows your marketing settings.</p>
-              {reefmas && <label style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              {fixedPicks && <label style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <input type="checkbox" style={{ width: "auto", margin: 0 }}
-                  checked={reefmas.showPostalAddress ?? true}
-                  onChange={event => changeContent("reefmas", { ...reefmas, showPostalAddress: event.target.checked })}
+                  checked={fixedPicks.showPostalAddress ?? true}
+                  onChange={event => changeContent(macroHoliday ? "macroHoliday" : "reefmas", {
+                    ...fixedPicks, showPostalAddress: event.target.checked,
+                  })}
                 />
                 Show business address in this email
               </label>}
@@ -1516,7 +1551,7 @@ export default function EmailDesigner({
                 >
                   <option value={320}>320 px · small</option>
                   <option value={375}>375 px · standard</option>
-                  {reefmas && <option value={390}>390 px · Reefmas</option>}
+                  {fixedPicks && <option value={390}>390 px · {reefmas ? "Reefmas" : "Holiday Sale"}</option>}
                   <option value={414}>414 px · large</option>
                 </select>
               </label>

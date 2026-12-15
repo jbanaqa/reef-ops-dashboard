@@ -63,7 +63,7 @@ import { validateFlow } from "@/lib/marketing/flow-config";
 import { deliveryDateFromTags, deliveryUpsellDueAt } from "@/lib/marketing/delivery-upsell-config";
 import { enrollExistingWelcomeTest, removeProfileFromList } from "@/lib/marketing/profile-testing";
 import { shopifyGraphql } from "@/lib/marketing/shopify";
-import { manualBlackFridayProducts, manualReefmasProducts, manualNewsletterProducts, resolveCampaignProductFeeds, resolveWelcomeSocialProducts } from "@/lib/marketing/campaign-product-feed";
+import { manualBlackFridayProducts, manualMacroHolidayProducts, manualReefmasProducts, manualNewsletterProducts, resolveCampaignProductFeeds, resolveWelcomeSocialProducts } from "@/lib/marketing/campaign-product-feed";
 import { inspectOrderIdentity } from "@/lib/marketing/identity-review";
 import { deliveryReviewConfig, orderUpdateSkipReason } from "@/lib/marketing/order-update-review";
 import { currentMarketingBrand, marketingEnv, runWithMarketingBrand } from "@/lib/marketing/context";
@@ -194,6 +194,10 @@ function campaignContent(value: unknown) {
   if (designBrand && currentMarketingBrand() !== designBrand)
     throw new Error(`This campaign template is for ${marketingBrand(designBrand).name}.`);
   return normalized;
+}
+
+function usesPresetFooter(layout: unknown) {
+  return layout === "macro-black-friday" || layout === "macro-holiday" || layout === "reefmas";
 }
 
 async function checkCampaignDesignSend(value: unknown) {
@@ -621,6 +625,10 @@ async function getMarketing(request: Request) {
     const url = new URL(request.url),
       view = url.searchParams.get("view") || "overview";
     const macro = currentMarketingBrand() === "macroalgae-farms";
+    if (view === "macro-holiday-products") {
+      if (!macro) return Response.json({ error: "Choose Macroalgae Farms to select Holiday Sale products." }, { status: 400 });
+      return Response.json({ products: await manualMacroHolidayProducts(url.searchParams.get("q") || "") }, { headers: { "Cache-Control": "no-store" } });
+    }
     if (macro) {
       if (["welcome-activity", "cart-report", "flow-report", "cart-history", "audience-backfill", "engagement-backfill", "tracking-pixel", "stock-status", "flow-design-preview", "flow-design-evidence"].includes(view))
         return Response.json({ error: "Macroalgae Farms currently supports campaigns. Customer flows and signup forms are separate." }, { status: 400 });
@@ -1124,8 +1132,8 @@ async function postMarketing(request: Request) {
           s.postalAddress,
           undefined,
           s.organizationName,
-          previewContent.layout === "macro-black-friday" || previewContent.layout === "reefmas" ? s.branding : undefined,
-          previewContent.layout === "macro-black-friday" || previewContent.layout === "reefmas" ? new URL(request.url).origin : undefined,
+          usesPresetFooter(previewContent.layout) ? s.branding : undefined,
+          usesPresetFooter(previewContent.layout) ? new URL(request.url).origin : undefined,
         ),
       });
     }
@@ -1150,7 +1158,7 @@ async function postMarketing(request: Request) {
         campaignContent(b.content),
         `campaign-test:${id}`,
       );
-      const testBranding = testContent.layout === "macro-black-friday" || testContent.layout === "reefmas" ? s.branding : {
+      const testBranding = usesPresetFooter(testContent.layout) ? s.branding : {
         ...s.branding,
         ...sharedEmailFooter(testContent),
       };

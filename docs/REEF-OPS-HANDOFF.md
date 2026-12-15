@@ -1,5 +1,11 @@
 # Reef Ops / Our Klaviyo — account-switch handoff
 
+### Macroalgae Farms Holiday Sale email — December 15, 2026
+
+The Macroalgae Farms campaign and template pickers include **Holiday Sale** (`macro-holiday-sale`, layout `macro-holiday`). The approved v16 hero, MERRYMACRO offer through December 25, Red Fern feature and closing are linked desktop and phone panels in `public/macro-holiday`. Keep the versioned artwork and font URLs available to sent messages. Each of the two live HTML sections under Products has an editable heading and three replaceable, reorderable Shopify variants. The default selection includes Pom Pom and Emberweb. Variant prices and photos are snapshots. Recheck stock, pricing and the dated offer before scheduling. The address checkbox defaults on and is scoped to this design. The unsubscribe link remains recipient-specific.
+
+Verification covers saving and reopening both sections, brand separation, safe links, an email text alternative, phone and desktop rendering with and without web fonts, and simulated dark mode. Run `npm run marketing:test` and `node scripts/macro-holiday.browser.test.cjs`. Mail apps can override colors or fonts. No customer emails or live drafts are needed for these checks.
+
 ### Corals Anonymous signup redesign — December 14, 2026
 
 Prepared in an isolated checkout. No live theme edit or deployment was made during this review. The existing theme tag loads `public/reef-marketing.js` and the same `welcome-popup-art.png`. The desktop layout gives the form more space. On phones the fish and offer share one header. The single-opt-in form displays the configured coupon lifetime, requires explicit email consent and offers a choice for suspected email typos.

@@ -34,12 +34,15 @@ function ProductThumbnail({ product }: { product: CampaignEmailProduct }) {
   return <img className="mk-bf-product-photo" width={40} height={40} alt="" loading="lazy" src={product.image} />;
 }
 
-function ProductSearch({ products, limit, onPick, showVariant, reefmas }: {
+type FixedGrid = "reefmas" | "macro-holiday";
+
+function ProductSearch({ products, limit, onPick, showVariant, fixedGrid, currentSlot }: {
   products: CampaignEmailProduct[];
   limit: number;
   onPick: (product: CampaignEmailProduct) => void;
   showVariant: boolean;
-  reefmas: boolean;
+  fixedGrid?: FixedGrid;
+  currentSlot?: CampaignEmailProduct;
 }) {
   const request = useMarketingRequest();
   const searchVersion = useRef(0);
@@ -48,9 +51,14 @@ function ProductSearch({ products, limit, onPick, showVariant, reefmas }: {
   const [searching, setSearching] = useState(false);
   const [searched, setSearched] = useState(false);
   const [error, setError] = useState("");
-  const isSelected = (product: CampaignEmailProduct) => products.some(current =>
-    current.id === product.id || productPath(current.url) === productPath(product.url),
-  );
+  const isSelected = (product: CampaignEmailProduct) => products.some(current => {
+    // A holiday pick can change size or refresh its price without allowing
+    // the same Shopify product in two different positions.
+    if (current === currentSlot) return current.url === product.url &&
+      current.salePrice === product.salePrice && current.compareAtPrice === product.compareAtPrice &&
+      current.image === product.image;
+    return current.id === product.id || productPath(current.url) === productPath(product.url);
+  });
 
   async function search() {
     const terms = query.trim();
@@ -61,7 +69,7 @@ function ProductSearch({ products, limit, onPick, showVariant, reefmas }: {
     setResults([]);
     setError("");
     try {
-      const view = reefmas ? "reefmas-products" : "black-friday-products";
+      const view = `${fixedGrid || "black-friday"}-products`;
       const result = await request<{ products: CampaignEmailProduct[] }>(
         `/api/marketing?view=${view}&q=${encodeURIComponent(terms)}`,
       );
@@ -80,7 +88,7 @@ function ProductSearch({ products, limit, onPick, showVariant, reefmas }: {
   return <>
     <label>Find a Shopify product
       <input
-        autoFocus={reefmas}
+        autoFocus={!!fixedGrid}
         value={query}
         maxLength={120}
         placeholder="Search by name"
@@ -101,49 +109,56 @@ function ProductSearch({ products, limit, onPick, showVariant, reefmas }: {
       />
     </label>
     <button type="button" disabled={searching || !query.trim()} onClick={search}>{searching ? "Searching…" : "Search products"}</button>
-    {!reefmas && products.length === limit && <p>Remove a product to make room for another.</p>}
+    {!fixedGrid && products.length === limit && <p>Remove a product to make room for another.</p>}
     {error && <p role="alert" className="mk-editor-error">{error}</p>}
     {searched && !results.length && <p role="status">No matching available products. Try a shorter name.</p>}
     {results.length > 0 && <ul className="mk-bf-product-list" aria-label="Shopify search results">
       {results.map((product) => {
         const selected = isSelected(product);
-        return <li key={product.id}>
+        const variant = fixedGrid === "macro-holiday" && product.variantLabel ? ` · ${product.variantLabel}` : "";
+        return <li key={fixedGrid === "macro-holiday" ? product.url : product.id}>
           <div className="mk-bf-product-info">
             <ProductThumbnail product={product} />
             <div><strong>{product.title}</strong>{showVariant && product.variantLabel && <span>{product.variantLabel}</span>}{product.salePrice && <span>{product.salePrice}</span>}</div>
           </div>
           <button
             type="button"
-            aria-label={selected ? `${product.title} is selected` : `${reefmas ? "Choose" : "Add"} ${product.title}`}
-            disabled={selected || (!reefmas && products.length >= limit)}
+            aria-label={selected ? `${product.title} is selected` : `${fixedGrid ? "Choose" : "Add"} ${product.title}${variant}`}
+            disabled={selected || (!fixedGrid && products.length >= limit)}
             onClick={() => onPick(product)}
-          >{selected ? "Selected" : reefmas ? "Choose" : "Add"}</button>
+          >{selected ? "Selected" : fixedGrid ? "Choose" : "Add"}</button>
         </li>;
       })}
     </ul>}
   </>;
 }
 
-export function BlackFridayProductPicker({ products, limit, onChange, editVariantLabel = false, reefmas = false }: {
+export function BlackFridayProductPicker({ products, limit, onChange, editVariantLabel = false, fixedGrid, reservedProducts = [] }: {
   products: CampaignEmailProduct[];
   limit: number;
   onChange: (products: CampaignEmailProduct[]) => void;
   editVariantLabel?: boolean;
-  reefmas?: boolean;
+  fixedGrid?: FixedGrid;
+  reservedProducts?: CampaignEmailProduct[];
 }) {
   const [replacing, setReplacing] = useState<number | null>(null);
+  const [editingLabels, setEditingLabels] = useState<number | null>(null);
   const replaceButton = useRef<HTMLButtonElement>(null);
+  const holiday = fixedGrid === "macro-holiday";
+  function updateProduct(index: number, patch: Partial<CampaignEmailProduct>) {
+    onChange(products.map((current, position) => position === index ? { ...current, ...patch } : current));
+  }
   return <div className="mk-bf-product-picker">
     <div className="mk-bf-product-count"><strong>Selected products</strong><span>{products.length} / {limit}</span></div>
-    {products.length === 0 && !reefmas && <p>Search Shopify to add products to this section.</p>}
+    {products.length === 0 && !fixedGrid && <p>Search Shopify to add products to this section.</p>}
     {products.length > 0 && <ul className="mk-bf-product-list" aria-label="Selected products">
-      {products.map((product, index) => <li key={reefmas ? index : product.id}>
+      {products.map((product, index) => <li key={fixedGrid ? index : product.id}>
         <div className="mk-bf-product-info">
-          {reefmas && <strong>{index + 1}</strong>}
+          {fixedGrid && <strong>{index + 1}</strong>}
           <ProductThumbnail product={product} />
           <div>
             <strong>{product.title}</strong>
-            {reefmas && product.variantLabel && <span>{product.variantLabel}</span>}
+            {fixedGrid && product.variantLabel && <span>{product.variantLabel}</span>}
             {product.salePrice && <span>{product.salePrice}</span>}
           </div>
         </div>
@@ -152,29 +167,49 @@ export function BlackFridayProductPicker({ products, limit, onChange, editVarian
             aria-label={`Variant label for ${product.title}`}
             value={product.variantLabel || ""}
             maxLength={120}
-            onChange={event => onChange(products.map((current, itemIndex) =>
-              itemIndex === index ? { ...current, variantLabel: event.target.value } : current,
-            ))}
+            onChange={event => updateProduct(index, { variantLabel: event.target.value })}
           />
         </label>}
         <div className="mk-campaign-builder-actions">
-          <button type="button" aria-label={`Move ${product.title} up`} disabled={replacing !== null || index === 0} onClick={() => onChange(move(products, index, -1))}>↑</button>
-          <button type="button" aria-label={`Move ${product.title} down`} disabled={replacing !== null || index === products.length - 1} onClick={() => onChange(move(products, index, 1))}>↓</button>
-          {reefmas ? (
+          <button type="button" aria-label={`Move ${product.title} up`} disabled={replacing !== null || editingLabels !== null || index === 0} onClick={() => onChange(move(products, index, -1))}>↑</button>
+          <button type="button" aria-label={`Move ${product.title} down`} disabled={replacing !== null || editingLabels !== null || index === products.length - 1} onClick={() => onChange(move(products, index, 1))}>↓</button>
+          {holiday && <button type="button"
+            aria-label={`${editingLabels === index ? "Close labels for" : "Edit labels for"} ${product.title}`}
+            aria-expanded={editingLabels === index}
+            onClick={() => {
+              setReplacing(null);
+              setEditingLabels(editingLabels === index ? null : index);
+            }}
+          >{editingLabels === index ? "Done" : "Edit labels"}</button>}
+          {fixedGrid ? (
             <button type="button"
               ref={replacing === index ? replaceButton : undefined}
               aria-expanded={replacing === index}
               aria-label={`${replacing === index ? "Cancel replacing" : "Replace"} ${product.title}`}
-              onClick={() => setReplacing(replacing === index ? null : index)}
+              onClick={() => {
+                setEditingLabels(null);
+                setReplacing(replacing === index ? null : index);
+              }}
             >{replacing === index ? "Cancel" : "Replace"}</button>
           ) : (
             <button type="button" aria-label={`Remove ${product.title}`} onClick={() => onChange(products.filter((_, itemIndex) => itemIndex !== index))}>Remove</button>
           )}
         </div>
+        {editingLabels === index && <>
+          <label>Product name
+            <input required maxLength={200} value={product.title}
+              onChange={event => updateProduct(index, { title: event.target.value })} />
+          </label>
+          <label>Variant label
+            <input maxLength={120} value={product.variantLabel || ""}
+              onChange={event => updateProduct(index, { variantLabel: event.target.value })} />
+          </label>
+        </>}
         {replacing === index && <ProductSearch
-          reefmas
+          fixedGrid={fixedGrid}
           showVariant
-          products={products}
+          products={[...products, ...reservedProducts]}
+          currentSlot={holiday ? product : undefined}
           limit={limit}
           onPick={next => {
             onChange(products.map((current, position) => position === index ? next : current));
@@ -184,8 +219,7 @@ export function BlackFridayProductPicker({ products, limit, onChange, editVarian
         />}
       </li>)}
     </ul>}
-    {!reefmas && <ProductSearch
-      reefmas={false}
+    {!fixedGrid && <ProductSearch
       showVariant={editVariantLabel}
       products={products}
       limit={limit}

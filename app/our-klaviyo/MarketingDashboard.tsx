@@ -7,6 +7,7 @@ import EmailDesigner from "./EmailDesigner";
 import { flowEmailTemplates } from "@/lib/marketing/flow-email-templates";
 import { blackFridayCampaignTemplate, blackFridayTodayCampaignTemplate } from "@/lib/marketing/black-friday";
 import { macroBlackFridayCampaignTemplate } from "@/lib/marketing/macro-black-friday";
+import { macroHolidayCampaignTemplate } from "@/lib/marketing/macro-holiday";
 import { reefmasCampaignTemplate } from "@/lib/marketing/reefmas";
 import { macroNewsletterDefinitions, macroNewsletterTemplates } from "@/lib/marketing/macro-newsletters";
 import FlowsWorkspace from "./FlowsWorkspace";
@@ -60,6 +61,7 @@ function campaignPreset(template: { key: string; name: string; content: Content;
 const blackFridayTemplate = campaignPreset(blackFridayCampaignTemplate);
 const blackFridayTodayTemplate = campaignPreset(blackFridayTodayCampaignTemplate);
 const macroBlackFridayTemplate = campaignPreset(macroBlackFridayCampaignTemplate);
+const macroHolidayTemplate = campaignPreset(macroHolidayCampaignTemplate);
 const reefmasTemplate = campaignPreset(reefmasCampaignTemplate);
 type Profile = {
   id: string;
@@ -350,7 +352,7 @@ export default function MarketingDashboard({ tab }: { tab: string }) {
   );
   const templates: Resource[] = data
     ? [
-        ...(isMacro ? [macroBlackFridayTemplate] : [reefmasTemplate, blackFridayTodayTemplate, blackFridayTemplate]),
+        ...(isMacro ? [macroHolidayTemplate, macroBlackFridayTemplate] : [reefmasTemplate, blackFridayTodayTemplate, blackFridayTemplate]),
         ...(isMacro ? macroNewsletterTemplates(data.resources) : flowEmailTemplates(data.resources)),
         ...data.resources.filter((r) => r.kind === "TEMPLATE").map(resource => ({ ...resource, subject: resource.subject || (isMacro ? macroNewsletterDefinitions.find(definition => resource.key === `macro-newsletter-${definition.design}`)?.subject : undefined) })),
       ]
@@ -906,6 +908,8 @@ export default function MarketingDashboard({ tab }: { tab: string }) {
                         <strong>{campaign.subject || "Your campaign email"}</strong>
                         <span>{campaign.content.layout === "reefmas" && !isMacro
                           ? "Open the editor to change your Reefmas picks and preview the email."
+                          : campaign.content.layout === "macro-holiday" && isMacro
+                          ? "Open Products in the editor to change both section titles and all six picks."
                           : "Open the editor to update content, artwork, buttons, products, and preview."}</span>
                       </div>
                       <button onClick={() => setEditingEmail(true)}>
