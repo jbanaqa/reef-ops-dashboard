@@ -28,7 +28,7 @@ export type ReefmasRow = Omit<ReefmasEvaluation, "relevant" | "customerId"> & {
   issuedAt: string | null;
   issuedCents: number;
   lastCharacters: string | null;
-  notification: "none" | "pending" | "sending" | "accepted" | "uncertain";
+  notification: "none" | "shopify" | "accepted" | "uncertain";
   notifiedAt: string | null;
   issuance: "none" | "issuing" | "issued" | "uncertain";
 };

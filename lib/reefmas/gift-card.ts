@@ -118,7 +118,8 @@ export async function createReefmasCard(request: ReefmasCardRequest): Promise<Re
     if (!(await readReefmasAccess()).canIssue || !enabled()) throw new Error();
 
     const note = reefmasCardNote(orderId);
-    // The owner is assigned, without recipientAttributes, notification or expiry.
+    // Assigning the owner triggers Shopify's New gift card email on this store.
+    // No extra send, alternate recipient or expiry.
     const input = { customerId, note, code, templateSuffix, initialAmount: { amount: tier + ".00", currencyCode: "USD" } };
     const { data } = await shopifyGraphql<CreateResponse>(createMutation, { input });
     const result = data?.giftCardCreate;

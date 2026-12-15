@@ -32,10 +32,9 @@ const statusName = { eligible: "Qualified", waiting: "Waiting", review: "Needs r
 const issuanceName = { none: "Not issued", issuing: "Issuing", issued: "Issued", uncertain: "Unconfirmed" };
 const notificationName = {
   none: "No email requested",
-  pending: "Email request pending",
-  sending: "Requesting email from Shopify",
+  shopify: "Email handled by Shopify",
   accepted: "Shopify accepted the email request",
-  uncertain: "Email request unconfirmed. Check Shopify.",
+  uncertain: "Email status unknown",
 };
 const qualified = (row: ReefmasRow) => row.status === "eligible";
 const issued = (row: ReefmasRow) => row.issuance === "issued";
@@ -64,7 +63,7 @@ function Totals({ rows }: { rows: ReefmasRow[] }) {
       <small>{money(issuedValue)} issued in Shopify</small></article>
     <article><span>Needs review</span><strong>{count(rows.filter(review).length)}</strong>
       <small>{count(uncertain)} unconfirmed {uncertain === 1 ? "card" : "cards"}
-        {emails > 0 && <> · {count(emails)} unconfirmed email {emails === 1 ? "request" : "requests"}</>}</small></article>
+        {emails > 0 && <> · {count(emails)} {emails === 1 ? "email" : "emails"} to check</>}</small></article>
   </div>;
 }
 
@@ -124,8 +123,8 @@ function Orders({ report }: { report: ReefmasReport }) {
       </select>
     </div>
     {matches.length > 0 ? <>
-      {matches.some(row => row.notification === "accepted") &&
-        <p className="rr-note">Shopify confirms email requests. Delivery is unverified.</p>}
+      {matches.some(row => row.notification === "shopify" || row.notification === "accepted") &&
+        <p className="rr-note">Shopify handles gift card emails. Reef Ops can’t verify inbox delivery.</p>}
       <table aria-label="Reefmas order details">
         <thead><tr>{["Order", "Customer", "Eligible subtotal", "Tier", "Qualification", "Gift card"].map(name => <th key={name} scope="col">{name}</th>)}</tr></thead>
         <tbody>{matches.map(row => <Order key={row.orderId} row={row} />)}</tbody>

@@ -24,9 +24,11 @@ export async function readReefmasReport(db: PrismaClient, now = new Date()): Pro
   const rows: ReefmasRow[] = current ? records.filter(r => r.createdAt >= state.startsAt && r.createdAt.getTime() < Date.parse(rules.endsAt)).map(record => {
     const beforeActivation = state.liveFrom && record.createdAt < state.liveFrom &&
       record.issuance === "none" && record.status === "eligible";
-    const interrupted = record.notification === "pending" && (!state.liveFrom || record.createdAt < state.liveFrom);
+    // Legacy pending/sending rows may already have triggered Shopify's email on creation.
+    const notification = record.notification === "none" || record.notification === "shopify" || record.notification === "accepted"
+      ? record.notification : "uncertain";
     const hold = record.reviewHold || (beforeActivation ? "Before automatic issuance. Review separately."
-      : interrupted ? "Notification paused. Confirm the issued card and recipient." : null);
+      : notification === "uncertain" ? "Check the gift card timeline in Shopify. Reef Ops won’t resend the email." : null);
     return {
       orderId: record.orderId, orderName: record.orderName,
       orderUrl: "https://admin.shopify.com/store/corals-anonymous/orders/" + encodeURIComponent(record.orderId.split("/").pop()!),
@@ -39,9 +41,8 @@ export async function readReefmasReport(db: PrismaClient, now = new Date()): Pro
       issuedCents: record.issuedCents,
       lastCharacters: record.issuance === "issued" && record.lastCharacters && /^[A-Z0-9]{4}$/.test(record.lastCharacters)
         ? record.lastCharacters : null,
-      notification: record.notification === "sending" && (!record.notifyClaimedAt ||
-        record.notifyClaimedAt.getTime() < now.getTime() - 10 * 60_000) ? "uncertain" : record.notification as ReefmasRow["notification"],
-      notifiedAt: record.notifiedAt?.toISOString() ?? null,
+      notification,
+      notifiedAt: notification === "accepted" ? record.notifiedAt?.toISOString() ?? null : null,
       issuance: record.issuance === "issuing" && (!record.claimedAt ||
         record.claimedAt.getTime() < now.getTime() - 10 * 60_000) ? "uncertain" : record.issuance as ReefmasRow["issuance"],
     };

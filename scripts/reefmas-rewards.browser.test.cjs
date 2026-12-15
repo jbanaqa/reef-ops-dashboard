@@ -40,8 +40,8 @@ const live = {
   ...report, mode: "live", liveFrom: createdAt, warning: null, lastSyncAt: "2026-12-16T00:16:00Z",
   rows: [
     order(201, { ...card, notification: "accepted", notifiedAt: "2026-12-16T00:15:00Z", lastCharacters: "Y8A2" }),
-    order(202, { ...card, notification: "pending" }),
-    order(203, { ...card, notification: "sending" }),
+    order(202, { ...card, notification: "shopify" }),
+    order(203, { ...card, notification: "uncertain", status: "review", reason: "Check the gift card timeline in Shopify. Reef Ops won’t resend the email." }),
     order(204, { ...card, notification: "uncertain", lastCharacters: "UNEXPECTEDVALUE" }),
     order(205, { createdAt: "2026-12-16T00:04:59Z", status: "review", reason: "Before automatic issuance. Review separately." }),
   ],
@@ -146,24 +146,28 @@ const live = {
     await page.getByText(/Automatic issuance began/).waitFor();
     assert.match(await page.locator(".rr-period").textContent(), /Tracking Dec 10.*25, 2026/);
     assert.match(await page.locator(".rr-workspace > .rr-note").innerText(), /Dec 15, 4:05 PM PT.*Earlier orders/);
-    assert.match(await page.locator(".rr-orders .rr-note").innerText(), /Delivery is unverified/);
+    assert.match(await page.locator(".rr-orders .rr-note").innerText(), /Shopify handles gift card emails.*can’t verify inbox delivery/);
     assert.match(await rows.first().innerText(), /•••• Y8A2[\s\S]+Shopify accepted the email request\s+Dec 15, 4:15 PM PT/);
-    assert.match(await rows.nth(1).innerText(), /Email request pending/);
-    assert.match(await rows.nth(2).innerText(), /Requesting email from Shopify/);
-    assert.match(await rows.nth(3).innerText(), /Needs review[\s\S]+Email request unconfirmed/);
+    assert.equal(await rows.nth(1).locator(".rr-notification").innerText(), "Email handled by Shopify");
+    assert.match(await rows.nth(2).innerText(), /Needs review[\s\S]+won’t resend the email[\s\S]+Email status unknown/);
+    assert.match(await rows.nth(3).innerText(), /Needs review[\s\S]+Email status unknown/);
     assert.match(await rows.nth(4).innerText(), /Needs review[\s\S]+Before automatic issuance/);
     assert.doesNotMatch(await page.locator(".rr-workspace").innerHTML(), /UNEXPECTEDVALUE|email delivered|email sent/i);
-    assert.match(await page.locator(".rr-totals article").last().innerText(), /Needs review\s*2\s*0 unconfirmed cards · 1 unconfirmed email request/);
+    assert.match(await page.locator(".rr-totals article").last().innerText(), /Needs review\s*3\s*0 unconfirmed cards · 2 emails to check/);
     await checkWidths();
     await search.fill(" y8a2 ");
     assert.equal(await rows.count(), 1);
     assert.match(await rows.first().innerText(), /#201/);
+    await search.fill("#202");
+    assert.equal(await rows.count(), 1);
+    assert.match(await page.locator(".rr-orders .rr-note").innerText(), /can’t verify inbox delivery/);
+    assert.equal(await rows.first().locator(".rr-notification time").count(), 0);
     await search.fill("UNEXPECTEDVALUE");
     assert.equal(await rows.count(), 0);
     await search.fill("");
     await filter.selectOption("Needs review");
-    assert.equal(await rows.count(), 2);
-    assert.match(await rows.first().innerText(), /#204/);
+    assert.equal(await rows.count(), 3);
+    assert.match(await rows.first().innerText(), /#203/);
     assert.match(await rows.last().innerText(), /#205/);
     await filter.selectOption("Issued");
     assert.equal(await rows.count(), 4);

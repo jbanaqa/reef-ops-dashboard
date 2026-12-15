@@ -94,8 +94,7 @@ test("forward-only worker, simulated claims and reversals in an isolated Postgre
     process.env.REEFMAS_ISSUANCE_ENABLED = "true";
     process.env.REEFMAS_NOTIFICATIONS_ENABLED = "true";
     await db.reefmasSync.update({ where: { shop: coralsShop }, data: { liveFrom: launch } });
-    let calls = 0;
-    let notifications = 0;
+    const automaticEmails: string[] = [];
     let source = { ...one, cancelledAt: later(6).toISOString() } as typeof one;
     let includeTwo = false;
     const api = {
@@ -106,35 +105,37 @@ test("forward-only worker, simulated claims and reversals in an isolated Postgre
       create: async ({ customerId, amountCents, orderId, code }: {
         customerId: string; amountCents: number; orderId: string; code: string;
       }) => {
-        calls++;
+        // Shopify can send before we receive the create response, even on a timeout.
+        automaticEmails.push(orderId);
         if (orderId === two.id) throw new Error("timeout");
         return { giftCardId: "gid://shopify/GiftCard/9", customerId, amountCents,
           currency: "USD", lastCharacters: code.slice(-4) };
       },
       verify: async () => "reefmas-2026" as const,
-      notify: async () => { notifications++; return true; },
     };
     const run = () => processReefmasRewards(db, api);
     await run();
     source = order(1, "550");
     await run();
-    assert.equal(calls, 0);
+    assert.deepEqual(automaticEmails, []);
     source = one;
-    await Promise.all([run(), run()]);
-    await run();
-    assert.equal(calls, 1);
-    assert.equal(notifications, 1);
+    const concurrent = await Promise.all([run(), run()]);
+    assert.equal(concurrent.reduce((sum, result) => sum + result.issued, 0), 1);
+    assert.ok(concurrent.every(result => result.notifications === 0));
+    assert.deepEqual(await run(), { enabled: true, issued: 0, notifications: 0 });
+    assert.deepEqual(automaticEmails, [one.id]);
     includeTwo = true;
     await run();
     await run();
-    assert.equal(calls, 2);
-    assert.equal(notifications, 1);
+    assert.deepEqual(automaticEmails, [one.id, two.id]);
 
     const refunded = { ...one, displayFinancialStatus: "REFUNDED", updatedAt: later(8).toISOString() };
     await syncReefmas(db, { now: later(8), page: pageOf(refunded, two, order(6, "550")) });
     const final = await snap(8);
     const issued = final.rows.find(r => r.orderId === one.id)!;
     assert.equal(issued.issuance, "issued");
+    assert.equal(issued.notification, "shopify");
+    assert.equal(issued.notifiedAt, null);
     assert.equal(issued.issuedCents, 10000);
     assert.equal(issued.status, "review");
     assert.match(issued.lastCharacters!, /^[A-Z0-9]{4}$/);

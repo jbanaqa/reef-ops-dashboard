@@ -6,7 +6,6 @@ import { inspectReefmasCards, readReefmasCard } from "../lib/reefmas/card-check"
 import { allowReefmasShopping } from "../lib/reefmas/consent";
 import { createReefmasCard, readReefmasAccess } from "../lib/reefmas/gift-card";
 import { processReefmasRewards } from "../lib/reefmas/issuance";
-import { requestReefmasNotification } from "../lib/reefmas/notification";
 import { readReefmasOrder } from "../lib/reefmas/orders";
 import { coralsShop, redemptionCode } from "../lib/reefmas/program";
 import { readReefmasReport } from "../lib/reefmas/report";
@@ -73,7 +72,7 @@ test("personalized codes preserve tier and random length even with missing or lo
   assert.equal(new Set(codes).size, codes.length);
 });
 
-test("isolated Shopify transport from order through card and notification, with explicit forward-only activation", {
+test("Shopify sends one native email per Reefmas card, including across worker retries", {
   timeout: 40_000,
 }, async t => {
   let now = launch;
@@ -87,18 +86,22 @@ test("isolated Shopify transport from order through card and notification, with 
   let card: Record<string, unknown> | null = null;
   let created = 122;
   let generated = "";
-  let notifyResult = true;
+  let loseCreateReply = false;
+  let mismatchedReadback = false;
   let existing: Record<string, unknown>[] = [];
-  let error = "";
-  const issuedTemplates: string[] = [];
-  const sentTemplates: string[] = [];
-  let afterIssue = async () => {};
-  let updateResult = "ok";
+  const unexpected: string[] = [];
+  const automaticEmails: { customerId: string; amount: string; templateSuffix: string; note: string }[] = [];
   // The real adapters run unchanged. Intercept all requests before setting flags.
   t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
     if (url.endsWith("/oauth/access_token")) return Response.json({ access_token: "fixture", expires_in: 3600 });
     const { query, variables } = JSON.parse(String(init.body));
     const reply = (data: object) => Response.json({ data: { shop: { myshopifyDomain: coralsShop, currencyCode: "USD" }, ...data } });
+    // The worker catches provider errors. Also record the attempt so a swallowed
+    // exception cannot hide a second email or a post-delivery template edit.
+    if (/giftCardSendNotification|giftCardUpdate/.test(query)) {
+      unexpected.push("extra gift card mutation");
+      throw new Error("unexpected mutation");
+    }
     if (query.includes("currentAppInstallation")) {
       history.push("access");
       return reply({ shop: { myshopifyDomain: coralsShop, currencyCode: "USD" },
@@ -107,32 +110,18 @@ test("isolated Shopify transport from order through card and notification, with 
     if (query.includes("giftCardCreate(")) {
       history.push("create");
       const { customerId, initialAmount, code, note, templateSuffix } = variables.input;
-      issuedTemplates.push(templateSuffix);
       generated = code;
-      if (variables.input.recipientAttributes || variables.input.sendNotificationAt) error = "unexpected automatic messaging";
+      if (variables.input.recipientAttributes || variables.input.sendNotificationAt) unexpected.push("additional recipient");
       card = {
         id: "gid://shopify/GiftCard/" + (++created), note, customer: { id: customerId }, initialValue: initialAmount,
         balance: initialAmount, enabled: true, expiresOn: null, createdAt: now.toISOString(),
         lastCharacters: code.slice(-4), order: null, recipientAttributes: null, templateSuffix,
       };
-      await afterIssue();
+      // Assigning the card to the customer triggers Shopify's notification
+      // even when there is no separate recipient or scheduled send time.
+      automaticEmails.push({ customerId, amount: initialAmount.amount, templateSuffix, note });
+      if (loseCreateReply) throw new Error("lost create response");
       return reply({ giftCardCreate: { giftCard: card, userErrors: [] } });
-    }
-    if (query.includes("giftCardUpdate(")) {
-      history.push("remove-shopping");
-      if (!card || variables.id !== card.id || JSON.stringify(variables.input) !== '{"templateSuffix":"reefmas-2026"}')
-        error = "unexpected gift card edit";
-      if (updateResult === "reject") return reply({ giftCardUpdate: { giftCard: null, userErrors: [{ field: [] }] } });
-      card = { ...card, templateSuffix: variables.input.templateSuffix };
-      if (updateResult === "lost") throw new Error("lost reply");
-      return reply({ giftCardUpdate: { giftCard: card, userErrors: [] } });
-    }
-    if (query.includes("giftCardSendNotificationToCustomer(")) {
-      history.push("notify");
-      if (!card || variables.id !== card.id || JSON.stringify(variables).includes(generated)) error = "wrong notification";
-      sentTemplates.push(String(card?.templateSuffix));
-      if (!notifyResult) throw new Error("connection closed");
-      return reply({ giftCardSendNotificationToCustomer: { giftCard: card, userErrors: [] } });
     }
     if (query.includes("giftCards(")) {
       history.push("inspect");
@@ -140,15 +129,16 @@ test("isolated Shopify transport from order through card and notification, with 
     }
     if (query.includes("giftCard(")) {
       history.push("verify");
-      return reply({ giftCard: card });
+      if (!card || variables.id !== card.id) unexpected.push("wrong card verification");
+      return reply({ giftCard: mismatchedReadback ? { ...card, customer: null } : card });
     }
     if (query.includes("order(")) {
       history.push("order");
-      if (!query.includes("marketingState")) error = "missing Shopify opt-in check";
+      if (!query.includes("marketingState")) unexpected.push("missing Shopify opt-in check");
       return reply({ order: selected });
     }
-    error = "unexpected operation";
-    throw new Error(error);
+    unexpected.push("unexpected operation");
+    throw new Error("unexpected operation");
   });
   process.env.SHOPIFY_SHOP_DOMAIN = coralsShop;
   process.env.SHOPIFY_CLIENT_ID = "fixture-app";
@@ -157,7 +147,7 @@ test("isolated Shopify transport from order through card and notification, with 
   delete process.env.REEFMAS_NOTIFICATIONS_ENABLED;
   const api = {
     clock: () => now, read: readReefmasOrder, access: readReefmasAccess,
-    inspect: inspectReefmasCards, verify: readReefmasCard, create: createReefmasCard, notify: requestReefmasNotification,
+    inspect: inspectReefmasCards, verify: readReefmasCard, create: createReefmasCard,
   };
   await withLedger(async db => {
     const run = () => processReefmasRewards(db, api);
@@ -184,68 +174,73 @@ test("isolated Shopify transport from order through card and notification, with 
     await scan(12, earlier, paid);
     assert.equal((await run()).issued, 0);
     assert.deepEqual(history.filter(s => s !== "access"), []);
+    const issuedOnce = { enabled: true, issued: 1, notifications: 0 };
+    const noAction = { enabled: true, issued: 0, notifications: 0 };
+    const issuanceSteps = ["inspect", "order", "order", "create", "verify"];
+    const steps = () => history.filter(s => s !== "access");
+    const emailsFor = (id: string) => automaticEmails.filter(message => message.note === "Reefmas 2026 | " + id);
     await scan(14, paid);
-    const result = await run();
-    assert.equal(error, "");
-    assert.deepEqual(result, { enabled: true, issued: 1, notifications: 1 });
-    assert.deepEqual(history.filter(s => s !== "access"), ["inspect", "order", "create", "verify", "order", "notify"]);
+    assert.deepEqual(await run(), issuedOnce);
+    assert.deepEqual(steps(), issuanceSteps);
     assert.match(generated, /^REEF50[A-Z0-9]{12}$/);
     const firstCard = card as Record<string, unknown> | null;
     assert.ok(firstCard);
     assert.equal(firstCard.note, "Reefmas 2026 | " + paid.id);
-    assert.equal(firstCard.templateSuffix, "reefmas-2026");
-    assert.ok((await report()).rows.every(row => !("label" in row)));
-    assert.equal((await report()).rows[0].lastCharacters, generated.slice(-4));
-    assert.equal((await report()).rows[0].notification, "accepted");
-    assert.equal((await report()).rows[0].issuedCents, 5000);
-    assert.ok(!JSON.stringify(await report()).includes(generated));
+    assert.deepEqual(automaticEmails, [{
+      customerId: paid.customer!.id, amount: "50.00", templateSuffix: "reefmas-2026", note: firstCard.note,
+    }]);
+    const report50 = await report();
+    assert.ok(report50.rows.every(row => !("label" in row)));
+    assert.equal(report50.rows[0].lastCharacters, generated.slice(-4));
+    assert.equal(report50.rows[0].notification, "shopify");
+    assert.equal(report50.rows[0].notifiedAt, null);
+    assert.equal(report50.rows[0].issuedCents, 5000);
+    assert.ok(!JSON.stringify(report50).includes(generated));
     assert.ok(!JSON.stringify(await db.reefmasReward.findMany()).includes(generated));
     await scan(18, earlier, paid);
-    await run();
-    assert.equal(history.filter(s => s === "create" || s === "notify").length, 2);
+    assert.deepEqual(await run(), noAction);
+    assert.equal(automaticEmails.length, 1);
 
     // A manually granted reward for another order must be reviewed.
     selected = { ...paid, id: "gid://shopify/Order/3", name: "#3003" };
     existing = [{ ...firstCard, id: "gid://shopify/GiftCard/999", note: "Manual reward for #3003" }];
     await scan(19, selected);
-    await run();
+    assert.deepEqual(await run(), noAction);
     assert.equal((await report()).rows.find(r => r.orderName === "#3003")?.status, "review");
-    assert.equal(history.filter(s => s === "create").length, 1);
-    // Another qualifying order for the same customer can receive its own
-    // reward, even when Shopify returns the previously issued card.
+    assert.equal(automaticEmails.length, 1);
+
+    // A different order can qualify. If Shopify creates the card and sends its
+    // email but the response is lost, a rescan cannot create or send again.
     existing = [firstCard];
-    notifyResult = false;
-    card = null;
+    loseCreateReply = true;
     selected = { ...paid, id: "gid://shopify/Order/4", name: "#4" };
+    await scan(20, selected);
+    assert.deepEqual(await run(), noAction);
+    loseCreateReply = false;
     await scan(21, selected);
-    await run();
-    await run();
-    assert.equal(history.filter(s => s === "create").length, 2);
-    assert.equal(history.filter(s => s === "notify").length, 2);
+    assert.deepEqual(await run(), noAction);
+    assert.equal(emailsFor(selected.id).length, 1);
     const failed = (await report()).rows.find(r => r.orderName === "#4")!;
-    assert.equal(failed.issuance, "issued");
+    assert.equal(failed.issuance, "uncertain");
     assert.equal(failed.notification, "uncertain");
     assert.equal(failed.notifiedAt, null);
-    assert.equal(error, "");
 
-    // A changed recipient after creation blocks the notification and doesn't
-    // duplicate the card, even when another scan returns the original order.
+    // A different customer on the final read must block the creation itself,
+    // even when another scan later returns the original order.
     selected = { ...paid, id: "gid://shopify/Order/6", name: "#6" };
     await scan(22, selected);
     let reads = 0;
     const changedOwner = { ...api, read: async () =>
-      (++reads === 1 ? selected : { ...selected, email: "other@example.com" }) };
-    const rejected = await processReefmasRewards(db, changedOwner);
-    assert.equal(rejected.issued, 1);
-    assert.equal(rejected.notifications, 0);
+      (++reads === 1 ? selected : { ...selected, customer: { ...selected.customer!, id: "gid://shopify/Customer/99" } }) };
+    assert.deepEqual(await processReefmasRewards(db, changedOwner), noAction);
+    assert.equal(reads, 2);
     await scan(23, selected);
-    await run();
+    assert.deepEqual(await run(), noAction);
     const changed = (await report()).rows.find(row => row.orderName === "#6")!;
     assert.equal(changed.status, "review");
-    assert.equal(changed.issuance, "issued");
-    assert.equal(changed.notification, "pending");
-    assert.equal(history.filter(s => s === "create").length, 3);
-    assert.equal(history.filter(s => s === "notify").length, 2);
+    assert.equal(changed.issuance, "none");
+    assert.equal(changed.notification, "none");
+    assert.equal(automaticEmails.length, 2);
 
     // Re-enabling must never sweep up orders from a paused interval.
     process.env.REEFMAS_ISSUANCE_ENABLED = "false";
@@ -253,60 +248,81 @@ test("isolated Shopify transport from order through card and notification, with 
     assert.equal((await report()).mode, "simulation");
     await scan(24, { ...paid, id: "gid://shopify/Order/5", name: "#5" });
     process.env.REEFMAS_ISSUANCE_ENABLED = "true";
-    await run();
+    assert.deepEqual(await run(), noAction);
     assert.equal((await report()).liveFrom, later(24).toISOString());
-    assert.equal(history.filter(s => s === "create").length, 3);
+    assert.equal(automaticEmails.length, 2);
     now = later(45);
     assert.equal((await run()).enabled, false);
 
-    // Test a new paid order at the higher tier and the optional New Arrivals link.
     const where = await subscriber(db);
-    notifyResult = true;
-    const nextOrder = async (id: number, mins: number) => {
+    const nextOrder = async (id: number, mins: number, beforeFinalRead?: () => Promise<void>) => {
       selected = order(id, "1000", later(mins));
       selected.updatedAt = selected.transactions[0].processedAt = later(mins).toISOString();
       selected.customer!.defaultEmailAddress!.marketingState = "SUBSCRIBED";
       await scan(mins + 5, selected);
       history.length = 0;
-      return run();
+      let reads = 0;
+      const result = await processReefmasRewards(db, { ...api, read: async orderId => {
+        if (++reads === 2) await beforeFinalRead?.();
+        return readReefmasOrder(orderId);
+      } });
+      assert.deepEqual(result, issuedOnce);
+      assert.deepEqual(steps(), issuanceSteps);
+      assert.deepEqual(await run(), noAction);
+      const emails = emailsFor(selected.id);
+      assert.equal(emails.length, 1);
+      assert.equal(emails[0].amount, "100.00");
+      assert.equal(emails[0].customerId, selected.customer!.id);
+      return emails[0].templateSuffix;
     };
-    assert.deepEqual(await nextOrder(7, 47), { enabled: true, issued: 1, notifications: 1 });
+    assert.equal(await nextOrder(7, 47), "reefmas-2026-shop");
     assert.match(generated, /^JADEN100[A-Z0-9]{12}$/);
-    assert.equal(sentTemplates.at(-1), "reefmas-2026-shop");
-    assert.ok(!history.includes("remove-shopping"));
+    const report100 = (await report()).rows[0];
+    assert.equal(report100.issuedCents, 10000);
+    assert.equal(report100.notification, "shopify");
+    assert.equal(report100.notifiedAt, null);
 
-    // A local suppression after creation removes only the CTA and rechecks the owner and order.
-    afterIssue = async () => { await db.marketingConsent.update({ where, data: { suppressed: true } }); };
-    assert.equal((await nextOrder(8, 54)).notifications, 1);
-    assert.equal(issuedTemplates.at(-1), "reefmas-2026-shop");
-    assert.equal(sentTemplates.at(-1), "reefmas-2026");
-    assert.deepEqual(history.filter(s => s !== "access"), [
-      "inspect", "order", "create", "verify", "order", "remove-shopping", "verify", "order", "notify",
-    ]);
-    // New opt-in after a transaction-only card was issued cannot upgrade it.
-    afterIssue = async () => { await db.marketingConsent.update({ where, data: { suppressed: false } }); };
-    assert.equal((await nextOrder(9, 61)).notifications, 1);
-    assert.equal(issuedTemplates.at(-1), "reefmas-2026");
-    assert.equal(sentTemplates.at(-1), "reefmas-2026");
-    assert.ok(!history.includes("remove-shopping"));
+    // Permission must be present both times. Downgrade before issuing, never
+    // upgrade on a late opt-in and never attempt a second email to correct it.
+    assert.equal(await nextOrder(8, 54, async () => {
+      await db.marketingConsent.update({ where, data: { suppressed: true } });
+    }), "reefmas-2026");
+    assert.equal(await nextOrder(9, 61, async () => {
+      await db.marketingConsent.update({ where, data: { suppressed: false } });
+    }), "reefmas-2026");
+    assert.equal(await nextOrder(10, 68, async () => {
+      selected.customer!.defaultEmailAddress!.marketingState = "UNSUBSCRIBED";
+    }), "reefmas-2026");
 
-    // A Shopify unsubscribe and lost update response can resume safely without reissuing.
-    afterIssue = async () => { selected.customer!.defaultEmailAddress!.marketingState = "UNSUBSCRIBED"; };
-    updateResult = "lost";
-    assert.deepEqual(await nextOrder(10, 68), { enabled: true, issued: 1, notifications: 0 });
-    assert.equal((await report()).rows[0].notification, "pending");
-    assert.ok(!history.includes("notify"));
-    assert.deepEqual(await run(), { enabled: true, issued: 0, notifications: 1 });
-    assert.equal(history.filter(s => s === "create").length, 1);
-    assert.equal(history.filter(s => s === "remove-shopping").length, 1);
-    assert.equal(sentTemplates.at(-1), "reefmas-2026");
+    // A mismatched readback needs review. The customer may already have the
+    // card, so neither verification nor another worker pass triggers a resend.
+    mismatchedReadback = true;
+    await nextOrder(11, 75);
+    mismatchedReadback = false;
+    await scan(81, selected);
+    assert.deepEqual(await run(), noAction);
+    const held = (await report()).rows[0];
+    assert.equal(held.status, "review");
+    assert.equal(held.issuance, "issued");
+    assert.equal(held.notification, "shopify");
+    assert.equal(emailsFor(selected.id).length, 1);
 
-    updateResult = "reject";
-    assert.deepEqual(await nextOrder(11, 75), { enabled: true, issued: 1, notifications: 0 });
-    assert.equal((await report()).rows[0].status, "review");
-    await run();
-    assert.equal(history.filter(s => s === "remove-shopping").length, 1);
-    assert.ok(!history.includes("notify"));
-    assert.equal(error, "");
+    // Older releases could leave a separately requested email in progress.
+    // Neither a pending nor a recently claimed send is safe to resume.
+    for (const notification of ["pending", "sending"]) {
+      await db.reefmasReward.update({
+        where: { shop_orderId: { shop: coralsShop, orderId: report100.orderId } },
+        data: { notification, notifyClaimedAt: notification === "sending" ? now : null },
+      });
+      history.length = 0;
+      assert.deepEqual(await run(), noAction);
+      assert.deepEqual(steps(), []);
+      const legacy = (await report()).rows.find(row => row.orderId === report100.orderId)!;
+      assert.equal(legacy.status, "review");
+      assert.equal(legacy.notification, "uncertain");
+      assert.equal(legacy.issuance, "issued");
+    }
+    assert.equal(automaticEmails.length, 7);
+    assert.deepEqual(unexpected, []);
   });
 });
