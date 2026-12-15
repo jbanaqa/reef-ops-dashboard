@@ -2,15 +2,15 @@ import { ingestionEnabled, queueShopify } from "@/lib/marketing/inbox";
 import { Resend } from "resend";
 import { deliveryEvent, ingestShopify } from "@/lib/marketing/ingest";
 import { date } from "@/lib/marketing/rules";
-import { shop, signature } from "@/lib/marketing/store";
+import { signature } from "@/lib/marketing/store";
 import { prisma } from "@/lib/prisma";
-import { currentMarketingBrand, marketingBrandForShop, marketingEnv, runWithMarketingBrand } from "@/lib/marketing/context";
+import { currentMarketingBrand, marketingBrandForShop, marketingBrandForShopifyWebhook, marketingEnv, runWithMarketingBrand } from "@/lib/marketing/context";
 export async function POST(request: Request) {
   const url = new URL(request.url);
   const requested = url.searchParams.get("brand");
   if (requested && !["corals-anonymous", "macroalgae-farms"].includes(requested)) return new Response("Unknown brand", { status: 400 });
   const brand = url.searchParams.get("source") === "shopify"
-    ? marketingBrandForShop(request.headers.get("x-shopify-shop-domain") || "")
+    ? marketingBrandForShopifyWebhook(request.headers.get("x-shopify-shop-domain"))
     : requested === "macroalgae-farms" ? "macroalgae-farms" : "corals-anonymous";
   if (!brand || (requested && requested !== brand)) return new Response("Unknown store", { status: 401 });
   return runWithMarketingBrand(brand, () => receiveWebhook(request));
@@ -23,7 +23,6 @@ async function receiveWebhook(request: Request) {
   try {
     if (source === "shopify") {
       if (
-        request.headers.get("x-shopify-shop-domain") !== shop() ||
         !signature(
           raw,
           request.headers.get("x-shopify-hmac-sha256"),

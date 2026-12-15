@@ -5,9 +5,9 @@ import { marketingEnv } from "./context";
 import { setup } from "./delivery";
 import { ingestShopify } from "./ingest";
 
-export async function ingestionEnabled() {
+export async function ingestionEnabled(client: Pick<typeof prisma, "marketingResource"> = prisma) {
   if (marketingEnv("MARKETING_INGEST_ENABLED") !== "true") return false;
-  const row = await prisma.marketingResource.findUnique({
+  const row = await client.marketingResource.findUnique({
     where: { shop_kind_key: { shop: shop(), kind: "SETTINGS", key: "global" } },
   });
   return setup(marketingSettings(row?.data).operations).ingestEnabled;

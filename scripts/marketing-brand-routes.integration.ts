@@ -13,7 +13,8 @@ import { newsletterTextDocument } from "../lib/marketing/newsletter-rich-text";
 import { paidOrderFixture } from "./paid-order.fixture";
 
 async function isolated(context: Context, work: (macroShop: string) => Promise<void>) {
-  const keys = ["SPECIES_LIBRARY_SHOP_DOMAIN", "DASHBOARD_AUTH_DISABLED", "RESEND_API_KEY", "RESEND_WEBHOOK_SECRET", "MACROALGAE_RESEND_WEBHOOK_SECRET"];
+  const keys = ["SPECIES_LIBRARY_SHOP_DOMAIN", "DASHBOARD_AUTH_DISABLED", "RESEND_API_KEY", "RESEND_WEBHOOK_SECRET", "MACROALGAE_RESEND_WEBHOOK_SECRET",
+    "MACROALGAE_SHOPIFY_CLIENT_SECRET", "MACROALGAE_MARKETING_INGEST_ENABLED"];
   const old = keys.map(key => process.env[key]);
   const macroShop = "macroalgaefarms-routes-" + crypto.randomUUID() + ".myshopify.com";
   Object.assign(process.env, { SPECIES_LIBRARY_SHOP_DOMAIN: macroShop, DASHBOARD_AUTH_DISABLED: "true", RESEND_API_KEY: "re_fixture", RESEND_WEBHOOK_SECRET: "whsec_" + Buffer.from("fixture-signing-secret").toString("base64") });
@@ -409,6 +410,51 @@ export function registerMarketingBrandRouteTests(context: () => Context) {
     try { assert.equal((await route.POST(new Request(url, { method: "POST" }))).status, 200); } finally { globalThis.fetch = oldFetch; }
     const consent = (id: string) => prisma.marketingConsent.findUniqueOrThrow({ where: { profileId_channel: { profileId: id, channel: "EMAIL" } } });
     assert.equal((await consent(ma.id)).suppressed, true); assert.equal((await consent(ca.id)).suppressed, false);
+  }));
+
+  test("Brand routes: Shopify's canonical Macro domain and alias queue one signed event in the existing store", async () => isolatedCampaigns(context(), async () => {
+    const { prisma } = context();
+    const route = await import("../app/api/marketing/webhooks/route");
+    const shop = "macroalgaefarms.myshopify.com";
+    const canonical = "coralsanonymouswholesale.myshopify.com";
+    const id = crypto.randomUUID();
+    const raw = JSON.stringify({ id: 1463, name: "#1463" });
+    const secret = "macro-fixture-secret";
+    const submit = async (domain: string, signingKey = secret, brand = "macroalgae-farms") => {
+      const response = await route.POST(new Request("https://dashboard.example/api/marketing/webhooks?source=shopify&brand=" + brand, {
+        method: "POST", body: raw, headers: {
+          "x-shopify-shop-domain": domain, "x-shopify-topic": "orders/create", "x-shopify-event-id": id,
+          "x-shopify-hmac-sha256": crypto.createHmac("sha256", signingKey).update(raw).digest("base64"),
+        },
+      }));
+      return response.status;
+    };
+    process.env.MACROALGAE_SHOPIFY_CLIENT_SECRET = secret;
+    process.env.MACROALGAE_MARKETING_INGEST_ENABLED = "true";
+    assert.equal(await submit(canonical), 401, "an unrelated Macro installation cannot inherit the alias");
+    process.env.SPECIES_LIBRARY_SHOP_DOMAIN = shop;
+    assert.equal(await submit(canonical, "test-secret"), 401, "Corals signature cannot authorize Macro");
+    assert.equal(await submit(canonical, secret, "corals-anonymous"), 401);
+    assert.equal(await submit(canonical + ".example.com"), 401);
+    assert.equal(await submit("https://" + canonical), 401);
+    assert.equal(await submit(canonical), 503, "a valid signature cannot override disabled ingestion");
+    const settings = await prisma.marketingResource.create({
+      data: { shop, kind: "SETTINGS", key: "global", name: "Macro", data: { operations: { ingestEnabled: true } } },
+    });
+    const where = { key: "shopify:orders/create:" + id };
+    try {
+      assert.equal(await submit(canonical), 200);
+      assert.equal(await submit(shop), 200);
+      assert.deepEqual(await prisma.marketingWebhookInbox.findMany({ where, select: { shop: true, status: true } }), [{ shop, status: "PENDING" }]);
+      for (const ambiguous of [shop, canonical]) {
+        process.env.SHOPIFY_SHOP_DOMAIN = ambiguous;
+        assert.equal(await submit(canonical), 401);
+        assert.equal(await submit(shop), 401);
+      }
+    } finally {
+      await prisma.marketingWebhookInbox.deleteMany({ where });
+      await prisma.marketingResource.delete({ where: { id: settings.id } });
+    }
   }));
 
   test("Brand routes: shared Resend webhook records engagement only for the message's store", async () => isolated(context(), async () => {

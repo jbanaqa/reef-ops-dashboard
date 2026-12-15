@@ -36,6 +36,7 @@ import { scopedMarketingSettings as marketingSettings } from "./settings";
 import { currentMarketingBrand, marketingEnv, runWithMarketingBrand } from "./context";
 import { marketingBrands, type MarketingBrand } from "./brands";
 import { syncShopifySubscribers } from "./shopify-subscribers";
+import { reconcileMacroOrders } from "./macro-orders";
 import { refreshOrderPayments } from "./order-payments";
 import { DeliveryError, DeliveryStopped, checkEmailBeforeSending, resendProvider, setup, smsProvider } from "./delivery";
 import { lowStock, stockStateKey } from "./stock";
@@ -1537,7 +1538,24 @@ export async function runAllMarketingBrands() {
       continue;
     }
     try {
-      const result = await runWithMarketingBrand(brand.id, () => runMarketing());
+      const result = await runWithMarketingBrand(brand.id, async () => {
+        // Process the real webhook inbox first. Only the scheduled runner
+        // should scan for missing orders, never a staff-initiated send.
+        const run = await runMarketing();
+        if (brand.id === "macroalgae-farms") {
+          try {
+            const recovery = await reconcileMacroOrders();
+            if ("recovered" in recovery && recovery.recovered)
+              console.log("[marketing] Macroalgae order recovery:", recovery);
+          } catch (error) {
+            // Never log a raw database exception: it may contain order data.
+            const reason = error instanceof Error && /^(Invalid Macroalgae|Unexpected Macroalgae|Macroalgae Shopify)/.test(error.message)
+              ? error.message : "Could not finish the order check";
+            console.error("[marketing] Macroalgae order recovery will retry:", reason);
+          }
+        }
+        return run;
+      });
       results.push({ brand: brand.id, result });
     } catch (error) {
       console.error(`Marketing worker failed for ${brand.name}:`, error);

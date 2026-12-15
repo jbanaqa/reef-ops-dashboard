@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { getShopifyShopDomain } from "@/lib/shopify";
-import { getSpeciesLibraryShop } from "@/lib/species-library";
+import { getSpeciesLibraryShop, normalizeShopDomain } from "@/lib/species-library";
 import { marketingBrand, type MarketingBrand } from "./brands";
 
 const context = new AsyncLocalStorage<MarketingBrand>();
@@ -24,11 +24,23 @@ export function marketingShop(): string {
 }
 
 export function marketingBrandForShop(domain: string): MarketingBrand | null {
-  const requested = domain.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/$/, "");
+  const requested = normalizeShopDomain(domain);
   const matches: MarketingBrand[] = [];
   try { if (getShopifyShopDomain().toLowerCase() === requested) matches.push("corals-anonymous"); } catch { /* Store is not configured. */ }
   try { if (getSpeciesLibraryShop() === requested) matches.push("macroalgae-farms"); } catch { /* Store is not configured. */ }
   return matches.length === 1 ? matches[0] : null;
+}
+
+// Only Shopify webhook headers can use this alternate name. Keep the existing
+// shop key for messages, reports, provider callbacks and queued events.
+const macroShop = "macroalgaefarms.myshopify.com";
+const macroShopifyDomain = "coralsanonymouswholesale.myshopify.com";
+export function marketingBrandForShopifyWebhook(domain: string | null): MarketingBrand | null {
+  if (!domain || domain !== normalizeShopDomain(domain)) return null;
+  if (domain !== macroShop && domain !== macroShopifyDomain) return marketingBrandForShop(domain);
+  // Require the exact Macro installation, and reject either name if claimed by Corals.
+  if (marketingBrandForShop(macroShop) !== "macroalgae-farms" || marketingBrandForShop(macroShopifyDomain)) return null;
+  return "macroalgae-farms";
 }
 
 /** Provider account, dashboard and deployment capability gates may be shared; sender/store identity may not. */
