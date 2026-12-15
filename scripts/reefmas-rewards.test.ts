@@ -111,7 +111,7 @@ test("forward-only worker, simulated claims and reversals in an isolated Postgre
         return { giftCardId: "gid://shopify/GiftCard/9", customerId, amountCents,
           currency: "USD", lastCharacters: code.slice(-4) };
       },
-      verify: async () => true,
+      verify: async () => "reefmas-2026" as const,
       notify: async () => { notifications++; return true; },
     };
     const run = () => processReefmasRewards(db, api);

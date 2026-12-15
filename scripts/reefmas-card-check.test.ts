@@ -14,6 +14,7 @@ const usd = (amount: string) => ({ amount, currencyCode: "USD" });
 const issued = {
   id: details.giftCardId, customer: { id: reward.customerId }, initialValue: usd("50.0"),
   note: "Reefmas 2026 | " + reward.orderId, order: null,
+  templateSuffix: "reefmas-2026",
   recipientAttributes: null, balance: usd("50.00"), enabled: true, expiresOn: null, lastCharacters: "bc45",
 };
 const manual = {
@@ -144,16 +145,18 @@ test("incomplete pages, repeated cursors, malformed cards and mismatched owners 
 test("delivery requires the exact intact card issued solely to the same customer", async t => {
   const { fixture, calls } = mockShopify(t);
   fixture.data = { shop, giftCard: issued };
-  assert.equal(await readReefmasCard(details), true);
+  assert.equal(await readReefmasCard(details), "reefmas-2026");
   assert.deepEqual(calls[0].variables, { id: issued.id });
+  assert.match(calls[0].query, /templateSuffix/);
   assert.match(calls[0].query, /recipientAttributes \{ __typename \}/);
   const higher = { ...details, amountCents: 10000 };
-  fixture.data = { shop, giftCard: { ...issued, initialValue: usd("100"), balance: usd("100.00") } };
-  assert.equal(await readReefmasCard(higher), true);
+  fixture.data = { shop, giftCard: { ...issued, templateSuffix: "reefmas-2026-shop", initialValue: usd("100"), balance: usd("100.00") } };
+  assert.equal(await readReefmasCard(higher), "reefmas-2026-shop");
   for (const patch of [{ id: issued.id + "7" }, { customer: null }, { customer: { id: reward.customerId + "1" } },
     { initialValue: usd("50.001") }, { initialValue: { amount: "50", currencyCode: "CAD" } },
     { balance: usd("49.99") }, { note: issued.note + "." }, { note: "#123" }, { expiresOn: "2027-01-01" },
     { note: issued.note + "0" }, { note: issued.note + " | REEF50-001" },
+    { templateSuffix: undefined }, { templateSuffix: null }, { templateSuffix: "other" },
     { enabled: false }, { lastCharacters: "BB45" }, { order: { id: reward.orderId } },
     { recipientAttributes: {} }, { recipientAttributes: undefined }]) {
     fixture.data = { shop, giftCard: { ...issued, ...patch } };

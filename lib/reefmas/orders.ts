@@ -18,7 +18,7 @@ export type ReefmasOrder = {
   customer: {
     id: string;
     firstName: string | null;
-    defaultEmailAddress: { emailAddress: string } | null;
+    defaultEmailAddress: { emailAddress: string; marketingState?: string } | null;
   } | null;
   currentTotalPriceSet: Money;
   netPaymentSet: Money;
@@ -42,7 +42,7 @@ export type ReefmasOrder = {
 const facts = `fragment ReefmasFacts on Order {
   id name createdAt updatedAt cancelledAt test email
   currencyCode presentmentCurrencyCode displayFinancialStatus fullyPaid
-  customer { id firstName defaultEmailAddress { emailAddress } }
+  customer { id firstName defaultEmailAddress { emailAddress marketingState } }
   currentTotalPriceSet { shopMoney { amount currencyCode } }
   netPaymentSet { shopMoney { amount currencyCode } }
   totalRefundedSet { shopMoney { amount currencyCode } }

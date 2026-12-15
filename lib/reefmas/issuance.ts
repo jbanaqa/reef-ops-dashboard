@@ -1,11 +1,12 @@
 import type { PrismaClient, ReefmasReward } from "../../app/generated/prisma/client";
 import { getShopifyShopDomain } from "../shopify";
 import { inspectReefmasCards, readReefmasCard } from "./card-check";
+import { allowReefmasShopping } from "./consent";
 import { evaluateReefmasOrder } from "./eligibility";
 import { createReefmasCard, readReefmasAccess } from "./gift-card";
 import { requestReefmasNotification } from "./notification";
 import { readReefmasOrder } from "./orders";
-import { automationEnabled, coralsShop as shop, endsAt, redemptionCode, ruleKey, rulesFor } from "./program";
+import { automationEnabled, coralsShop as shop, endsAt, redemptionCode, rewardTemplate, ruleKey, rulesFor, shoppingTemplate } from "./program";
 
 const provider = {
   read: readReefmasOrder, access: readReefmasAccess, inspect: inspectReefmasCards,
@@ -29,14 +30,15 @@ async function hold(db: PrismaClient, row: ReefmasReward, reason: string) {
 
 // The order and eligibility must still agree with the snapshot. Any order edit
 // waits for the next scheduled scan, even if the tier would stay the same.
-async function unchanged(row: ReefmasReward, liveFrom: Date, api: Provider) {
+async function matchingOrder(row: ReefmasReward, liveFrom: Date, api: Provider) {
   const order = await api.read(row.orderId);
-  if (!order || order.id !== row.orderId) return false;
+  if (!order || order.id !== row.orderId) return null;
   const fresh = evaluateReefmasOrder(order, rulesFor(liveFrom), api.clock());
-  return fresh.status === "eligible" && fresh.rewardCents === row.rewardCents &&
+  const unchanged = fresh.status === "eligible" && fresh.rewardCents === row.rewardCents &&
     fresh.customerId === row.customerId && fresh.email === row.email &&
     fresh.subtotalCents === row.subtotalCents && Date.parse(fresh.createdAt) === row.createdAt.getTime() &&
     Date.parse(fresh.updatedAt) === row.orderUpdatedAt.getTime();
+  return unchanged ? order : null;
 }
 
 // Recheck the activation boundary and the most recent completed scan under a
@@ -77,13 +79,15 @@ async function issueOnce(db: PrismaClient, row: ReefmasReward, liveFrom: Date, a
       : "Possible manual gift card. Confirm in Shopify before issuing.");
     return false;
   }
-  if (!(await unchanged(row, liveFrom, api))) return false;
+  const order = await matchingOrder(row, liveFrom, api);
+  if (!order) return false;
+  const templateSuffix = await allowReefmasShopping(db, order, api.clock()) ? shoppingTemplate : rewardTemplate;
   const claimedAt = api.clock();
   if (!await claim(db, row, liveFrom, claimedAt, false)) return false;
   const where = { shop, orderId, issuance: "issuing", claimedAt };
   try {
     const code = redemptionCode(row.firstName, amountCents);
-    const result = await api.create({ orderId, customerId, amountCents, code });
+    const result = await api.create({ orderId, customerId, amountCents, code, templateSuffix });
     if (result.customerId === customerId && result.amountCents === amountCents && result.currency === "USD" &&
         result.lastCharacters === code.slice(-4) && /^gid:\/\/shopify\/GiftCard\/[1-9]\d*$/.test(result.giftCardId)) {
       const saved = await db.reefmasReward.updateMany({ where, data: {
@@ -103,24 +107,43 @@ async function issueOnce(db: PrismaClient, row: ReefmasReward, liveFrom: Date, a
 // be reconciled, never blindly repeated. A pending notification can resume.
 async function notifyOnce(db: PrismaClient, row: ReefmasReward, liveFrom: Date, api: Provider) {
   const { giftCardId, orderId, customerId, lastCharacters, issuedCents: amountCents } = row;
-  if (!giftCardId || !customerId || !lastCharacters || !amountCents ||
-      !await api.verify({ giftCardId, customerId, orderId, lastCharacters, amountCents })) {
+  const details = giftCardId && customerId && lastCharacters && amountCents
+    ? { giftCardId, customerId, orderId, lastCharacters, amountCents } : null;
+  const template = details && await api.verify(details);
+  if (!details || !template) {
     await hold(db, row, "Verify the Shopify card and owner before sending.");
     return false;
   }
-  if (!await unchanged(row, liveFrom, api)) {
+  const order = await matchingOrder(row, liveFrom, api);
+  if (!order) {
     await hold(db, row, "Recheck order and recipient before sending the card.");
     return false;
   }
   const notifyClaimedAt = api.clock();
   if (!await claim(db, row, liveFrom, notifyClaimedAt, true)) return false;
-  let accepted = false;
-  try { accepted = await api.notify(giftCardId, customerId); } catch { /* Ambiguous, hold for review. */ }
+  // A pending notification may resume after an unsubscribe. Only a verified
+  // shopping card can be downgraded, and a reward-only card is never upgraded.
+  const shopping = template === shoppingTemplate ? {
+    allowed: () => allowReefmasShopping(db, order, api.clock()),
+    verifyDowngrade: async () => (await api.verify(details)) === rewardTemplate &&
+      !!await matchingOrder(row, liveFrom, api),
+  } : null;
+  let result: Awaited<ReturnType<Provider["notify"]>> = false;
+  try { result = await api.notify(details.giftCardId, details.customerId, shopping); } catch { /* Ambiguous, hold for review. */ }
+  const where = { shop, orderId, giftCardId, notification: "sending", notifyClaimedAt };
+  if (result === "retry" || result === "review") {
+    // These outcomes are possible only before the notification request.
+    await db.reefmasReward.updateMany({ where, data: {
+      notification: "pending", notifyClaimedAt: null,
+      ...(result === "review" && { reviewHold: "Verify the reward-only template and recipient before sending." }),
+    } });
+    if (result === "retry") throw new Error("Shopify gift card preparation unavailable.");
+    return false;
+  }
   await db.reefmasReward.updateMany({
-    where: { shop, orderId, giftCardId, notification: "sending", notifyClaimedAt },
-    data: accepted ? { notification: "accepted", notifiedAt: api.clock() } : { notification: "uncertain" },
+    where, data: result ? { notification: "accepted", notifiedAt: api.clock() } : { notification: "uncertain" },
   });
-  return accepted;
+  return result;
 }
 
 const paused = "Check Shopify gift card access and worker settings. Automatic rewards are on hold.";

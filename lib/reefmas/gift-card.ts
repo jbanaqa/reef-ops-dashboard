@@ -1,5 +1,5 @@
 import { getShopifyShopDomain, shopifyGraphql } from "../shopify";
-import { automationEnabled, coralsShop } from "./program";
+import { automationEnabled, coralsShop, rewardTemplate, shoppingTemplate, type ReefmasTemplate } from "./program";
 
 export type ReefmasAccess = {
   canIssue: boolean;
@@ -13,6 +13,7 @@ export type ReefmasCardRequest = {
   customerId: string;
   amountCents: 5000 | 10000;
   code: string;
+  templateSuffix: ReefmasTemplate;
 };
 
 export type ReefmasCardConfirmation = {
@@ -68,6 +69,7 @@ const createMutation = `mutation ReefmasGiftCardCreate($input: GiftCardCreateInp
       enabled
       expiresOn
       note
+      templateSuffix
       lastCharacters
     }
     userErrors { field }
@@ -85,6 +87,7 @@ type CreateResponse = {
         enabled: boolean;
         expiresOn: string | null;
         note: string | null;
+        templateSuffix: string | null;
         lastCharacters: string;
       } | null;
     };
@@ -104,9 +107,10 @@ export function reefmasCardNote(orderId: string) {
 export async function createReefmasCard(request: ReefmasCardRequest): Promise<ReefmasCardConfirmation> {
   try {
     if (!enabled()) throw new Error();
-    const { orderId, customerId, amountCents, code } = request;
+    const { orderId, customerId, amountCents, code, templateSuffix } = request;
     const tier = String(amountCents / 100);
     if ((amountCents !== 5000 && amountCents !== 10000) ||
+        (templateSuffix !== rewardTemplate && templateSuffix !== shoppingTemplate) ||
         typeof orderId !== "string" || !/^gid:\/\/shopify\/Order\/[1-9]\d*$/.test(orderId) ||
         typeof customerId !== "string" || !/^gid:\/\/shopify\/Customer\/[1-9]\d*$/.test(customerId) ||
         typeof code !== "string" || /^[A-Z]{1,5}(50|100)[A-Z0-9]{12}$/.exec(code)?.[1] !== tier)
@@ -115,7 +119,7 @@ export async function createReefmasCard(request: ReefmasCardRequest): Promise<Re
 
     const note = reefmasCardNote(orderId);
     // The owner is assigned, without recipientAttributes, notification or expiry.
-    const input = { customerId, note, code, initialAmount: { amount: tier + ".00", currencyCode: "USD" } };
+    const input = { customerId, note, code, templateSuffix, initialAmount: { amount: tier + ".00", currencyCode: "USD" } };
     const { data } = await shopifyGraphql<CreateResponse>(createMutation, { input });
     const result = data?.giftCardCreate;
     const card = result?.giftCard;
@@ -126,7 +130,7 @@ export async function createReefmasCard(request: ReefmasCardRequest): Promise<Re
         card.customer?.id !== customerId || card.enabled !== true || card.expiresOn !== null || card.note !== note ||
         value?.currencyCode !== "USD" || typeof value.amount !== "string" ||
         /^(50|100)(?:\.0+)?$/.exec(value.amount)?.[1] !== tier ||
-        card.lastCharacters?.toUpperCase() !== lastCharacters) throw new Error();
+        card.templateSuffix !== templateSuffix || card.lastCharacters?.toUpperCase() !== lastCharacters) throw new Error();
     return { giftCardId: card.id, currency: "USD", customerId, amountCents, lastCharacters };
   } catch {
     // Never propagate transport errors, GraphQL messages, rejected fields, or

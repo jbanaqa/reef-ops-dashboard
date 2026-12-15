@@ -1,0 +1,121 @@
+{%- assign rm_tier = 0 -%}
+{%- assign rm_theme = gift_card.template_suffix -%}
+{%- if rm_theme == 'reefmas-2026' or rm_theme == 'reefmas-2026-shop' -%}
+  {%- assign rm_currency = gift_card.currency | default: shop.currency -%}
+  {%- assign rm_value = gift_card.initial_value | plus: 0 -%}
+  {%- if rm_currency == 'USD' and gift_card.recipient == blank and gift_card.product == blank and gift_card.expires_on == blank and gift_card.code != blank and gift_card.url != blank -%}
+    {%- if rm_value == 5000 or rm_value == 10000 -%}
+      {%- assign rm_tier = rm_value | divided_by: 100 -%}
+    {%- endif -%}
+  {%- endif -%}
+{%- endif -%}
+{%- if rm_tier > 0 -%}
+{%- assign rm_first = gift_card.customer.first_name | strip -%}
+{%- assign rm_assets = 'https://reef-ops-dashboard-production.up.railway.app/api/marketing/reefmas-assets/' -%}
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="x-apple-disable-message-reformatting">
+<meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
+<title>Your ${{ rm_tier }} Reefmas gift card</title>
+<style>
+  @font-face{font-family:Fraunces;src:url('{{ rm_assets }}fraunces-v1.woff2') format('woff2');font-weight:600 900}
+  @font-face{font-family:DM;src:url('{{ rm_assets }}dm-sans-v1.woff2') format('woff2');font-weight:400 900}
+  :root{color-scheme:only light;supported-color-schemes:light only}
+  body,table,td,a{-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%}
+  table,td{mso-table-lspace:0pt;mso-table-rspace:0pt}
+  a[x-apple-data-detectors]{color:inherit!important;text-decoration:none!important}
+</style>
+<style>
+  @media only screen and (min-width:641px){
+    .rm-code{font-size:36px!important;letter-spacing:.04em!important}
+    .rm-icon{width:42px!important}
+  }
+  @media only screen and (max-width:640px){
+    .rm-name{font-size:8.1vw!important;line-height:1.12!important}
+    .rm-intro{font-size:4vw!important;line-height:1.3!important}
+    .rm-label{font-size:3.85vw!important;letter-spacing:.08em!important}
+    .rm-code{font-size:5.9vw!important;letter-spacing:.035em!important}
+    .rm-icon{width:7vw!important}
+    .rm-shop{border-radius:3vw!important}
+    .rm-gold{border-radius:2.2vw!important}
+    .rm-instructions,.rm-balance{font-size:3.65vw!important;line-height:1.3!important}
+    .rm-shop{font-size:5.15vw!important}
+  }
+  @media only screen and (max-width:360px){
+    .rm-intro,.rm-instructions,.rm-balance,.rm-label{font-size:14px!important}
+    .rm-code{font-size:5.8vw!important}
+  }
+</style>
+<style>
+  @media (prefers-color-scheme:dark){
+    .rm-paper{background-color:#fcf3e5!important}
+    .rm-ink{color:#023922!important}
+    .rm-label{color:#931423!important}
+    .rm-gold{background-color:#fed983!important}
+    .rm-shop{color:#fff4df!important}
+    td.rm-shop{background-color:#00522e!important}
+  }
+</style>
+<style>
+  [data-ogsb] .rm-paper,.rm-paper[data-ogsb]{background-color:#fcf3e5!important}
+  [data-ogsc] .rm-ink,.rm-ink[data-ogsc]{color:#023922!important}
+  [data-ogsc] .rm-label,.rm-label[data-ogsc]{color:#931423!important}
+  [data-ogsb] .rm-gold,.rm-gold[data-ogsb]{background-color:#fed983!important}
+  [data-ogsc] .rm-shop,[data-ogsb] .rm-shop,.rm-shop[data-ogsc],.rm-shop[data-ogsb]{color:#fff4df!important}
+  [data-ogsb] td.rm-shop,td.rm-shop[data-ogsb]{background-color:#00522e!important}
+</style>
+</head>
+<body style="margin:0;padding:0;background-color:#efece5">
+<div style="display:none;max-height:0;overflow:hidden;mso-hide:all">You earned a ${{ rm_tier }} gift card from Corals Anonymous. Your code and checkout details are inside.</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#efece5">
+<tr><td align="center">
+<!--[if mso]><table role="presentation" align="center" width="640" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
+<table class="rm-paper" align="center" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#fcf3e5" style="width:100%;max-width:640px;margin:0 auto;background-color:#fcf3e5">
+<tr><td style="font-size:0;line-height:0">
+  <img src="{{ rm_assets }}reward-{{ rm_tier }}-v1.jpg" width="640" height="540" alt="Corals Anonymous · Merry Reefmas! ${{ rm_tier }} gift card" style="display:block;width:100%;max-width:640px;height:auto;border:0;font:700 22px/1.4 Arial,sans-serif;color:#023922">
+</td></tr>
+<tr><td align="center" style="padding:.75% 4% 0">
+  <h1 class="rm-name rm-ink" style="margin:0;font-family:Fraunces,Georgia,serif;font-size:53px;font-weight:800;line-height:1.12;color:#023922;overflow-wrap:anywhere;word-break:break-word">You earned it{% if rm_first != blank %}, {{ rm_first | escape }}{% endif %}!</h1>
+</td></tr>
+<tr><td class="rm-ink rm-intro" align="center" style="padding:1.9% 4% 0;font:400 25px/1.3 DM,Arial,sans-serif;color:#023922">
+  Enjoy ${{ rm_tier }} toward your next reef addition.
+</td></tr>
+<tr><td class="rm-label" align="center" style="padding:6% 4% 1.4%;font:800 24px/1.2 DM,Arial,sans-serif;color:#931423;letter-spacing:.08em">YOUR GIFT CARD CODE</td></tr>
+<tr><td align="center" style="padding:0 6%">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" class="rm-gold" bgcolor="#fed983" style="background-color:#fed983;border-radius:14px">
+    <tr><td align="center" style="padding:3.4% 2%">
+      <table role="presentation" align="center" cellspacing="0" cellpadding="0" border="0">
+        <tr><td dir="ltr" valign="middle" class="rm-code rm-ink" style="font:700 17px/1.14 Consolas,Menlo,monospace;letter-spacing:0;color:#023922;white-space:nowrap;-webkit-user-select:all;user-select:all">{{ gift_card.code | remove: ' ' | upcase | escape }}</td>
+        <td valign="middle" style="padding-left:10px"><a href="{{ gift_card.url | escape }}" style="display:block;color:#023922;text-decoration:none"><img class="rm-icon" src="{{ rm_assets }}reward-copy-v1.png" width="42" height="42" alt="Open gift card to copy code" style="display:block;border:0;width:22px;height:auto;font:12px Arial,sans-serif"></a></td></tr>
+      </table>
+    </td></tr>
+  </table>
+</td></tr>
+<tr><td class="rm-instructions rm-ink" align="center" style="padding:9.2% 5% 0;font:400 21px/1.27 DM,Arial,sans-serif;color:#023922">
+  Enter your code in the <strong>“Discount code or gift card”</strong> field at checkout and select <strong>Apply.</strong>
+</td></tr>
+{% if rm_theme == 'reefmas-2026-shop' and gift_card.customer.accepts_marketing == true %}
+<tr><td align="center" style="padding:5.8% 11.2% 0">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+    <td class="rm-shop" align="center" bgcolor="#00522e" style="background-color:#00522e;border-radius:20px;mso-padding-alt:14px 0">
+      <a class="rm-shop" href="https://coralsanonymous.com/collections/new-arrivals" style="display:block;text-decoration:none;padding:2.95% 1%;font:800 33px/1.2 DM,Arial,sans-serif;color:#fff4df">Explore New Arrivals &rarr;</a>
+    </td>
+  </tr></table>
+</td></tr>
+{% endif %}
+<tr><td align="center" style="padding:3% 5% 10.5%">
+  <a href="{{ gift_card.url | escape }}" class="rm-balance rm-ink" style="color:#023922;font:400 22px/1.3 DM,Arial,sans-serif;text-decoration:underline">View gift card &amp; check balance</a>
+</td></tr>
+</table>
+<!--[if mso]></td></tr></table><![endif]-->
+</td></tr>
+</table>
+</body>
+</html>
+{%- else -%}
+<!-- ORIGINAL_SHOPIFY_NOTIFICATION -->
+{%- endif -%}

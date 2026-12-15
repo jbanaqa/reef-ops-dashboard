@@ -1,6 +1,6 @@
 import { getShopifyShopDomain, shopifyGraphql } from "../shopify";
 import { reefmasCardNote } from "./gift-card";
-import { coralsShop } from "./program";
+import { coralsShop, rewardTemplate, shoppingTemplate, type ReefmasTemplate } from "./program";
 
 type Reward = { orderId: string; customerId: string; amountCents: number };
 type Money = { amount: string; currencyCode: string };
@@ -18,6 +18,7 @@ type HistoryPage = {
 };
 type HistoryResult = { data?: { shop: Shop; giftCards: HistoryPage } };
 type CardDetails = Card & {
+  templateSuffix: string | null;
   enabled: boolean;
   expiresOn: string | null;
   lastCharacters: string;
@@ -48,6 +49,7 @@ const checkQuery = `query ReefmasGiftCardCheck($id: ID!) {
     enabled
     expiresOn
     note
+    templateSuffix
     lastCharacters
     initialValue { amount currencyCode }
     balance { amount currencyCode }
@@ -144,7 +146,7 @@ export async function inspectReefmasCards(input: Reward & {
 
 export async function readReefmasCard(input: Reward & {
   giftCardId: string; lastCharacters: string;
-}): Promise<boolean> {
+}): Promise<ReefmasTemplate | false> {
   try {
     if (!validReward(input) || typeof input.giftCardId !== "string" || !cardId.test(input.giftCardId) ||
         typeof input.lastCharacters !== "string" || !/^[A-Z0-9]{4}$/.test(input.lastCharacters)) return false;
@@ -155,11 +157,13 @@ export async function readReefmasCard(input: Reward & {
     const card = result.data?.giftCard;
     if (!validShop(result.data?.shop) || card === undefined) throw new Error();
     // Native delivery must still target the intended customer alone.
-    return card !== null && card.id === input.giftCardId && card.customer?.id === input.customerId &&
+    if (!card || (card.templateSuffix !== rewardTemplate && card.templateSuffix !== shoppingTemplate)) return false;
+    const valid = card.id === input.giftCardId && card.customer?.id === input.customerId &&
       card.recipientAttributes === null && card.order === null && card.enabled === true && card.expiresOn === null &&
       card.note === reefmasCardNote(input.orderId) && typeof card.lastCharacters === "string" &&
       card.lastCharacters.toUpperCase() === input.lastCharacters && cents(card.initialValue) === input.amountCents &&
       cents(card.balance) === input.amountCents;
+    return valid ? card.templateSuffix : false;
   } catch {
     throw new Error("Could not verify the Shopify gift card.");
   }

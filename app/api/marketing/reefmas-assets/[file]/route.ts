@@ -2,6 +2,9 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 const mediaTypes = {
+  "reward-50-v1.jpg": "image/jpeg",
+  "reward-100-v1.jpg": "image/jpeg",
+  "reward-copy-v1.png": "image/png",
   "hero-desktop-v1.jpg": "image/jpeg",
   "hero-mobile-v1.jpg": "image/jpeg",
   "rewards-desktop-v1.gif": "image/gif",

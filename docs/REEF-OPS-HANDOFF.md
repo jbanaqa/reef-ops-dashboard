@@ -1,5 +1,15 @@
 # Reef Ops / Our Klaviyo — account-switch handoff
 
+### Corals Anonymous Reefmas reward notifications — December 15, 2026
+
+Keep both activation switches off until launch is approved. No backfill. The two versioned hero images and the small copy icon are public static design assets. They contain no name, code, or customer link. The purchase thresholds, five-minute wait after full payment, card verification, and independent one-time notification claim still live in the worker.
+
+Shopify delivers the **New gift card** notification to the assigned customer. In `shopify/reefmas-gift-card.liquid`, replace the single `<!-- ORIGINAL_SHOPIFY_NOTIFICATION -->` marker with the complete pre-existing Shopify body before installing. Never paste the marker version into Shopify by itself or nest the wrapper twice. Leave the native subject, receipt and purchased-card messages alone. The two suffixes `reefmas-2026` and `reefmas-2026-shop` identify these cards. Each uses a byte-identical copy of the existing shop theme's `templates/gift_card.liquid` under `templates/gift_card.<suffix>.liquid` for the private copy and balance page. Carry both files forward when switching themes. Verify theme publication, the notification branch, assets and actual delivery with test-store cards before release.
+
+Both tiers are transactional. The optional New Arrivals link requires matching Shopify consent, an eligible unsuppressed Corals master subscriber and the shopping suffix. If consent is withdrawn before sending, the worker removes that suffix in Shopify and verifies the order and card again. Liquid checks the customer's opt-in at render time. The code stays selectable and the adjacent icon opens the same Shopify gift card URL as the balance link. Never log the URL or render real codes in Reef Ops. Missing names fall back to “You earned it!”
+
+Tests use synthetic data. Run `npm run marketing:test` for worker and notification tests, `node scripts/reefmas-notification.browser.test.cjs` for responsive light and dark checks, and `npm run build:check`. To export offline previews with inactive gift card links, set `REEFMAS_PREVIEW_DIR` to a pre-existing directory for the browser test only. Browser dark-mode emulation cannot reproduce every mail app's automatic color conversion.
+
 ### Corals Anonymous Reefmas automation preparation — December 15, 2026
 
 Keep issuance and customer notifications disabled. Production currently tracks orders in simulation. This change prepares the worker and ledger locally. The reward email design and launch decision are still pending. Never send a real customer message or issue a funded card as a test without separate authorization.

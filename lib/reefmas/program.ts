@@ -2,6 +2,9 @@ import { randomInt } from "node:crypto";
 import type { ReefmasRules } from "./types";
 
 export const coralsShop = "corals-anonymous.myshopify.com";
+export const rewardTemplate = "reefmas-2026";
+export const shoppingTemplate = "reefmas-2026-shop";
+export type ReefmasTemplate = typeof rewardTemplate | typeof shoppingTemplate;
 
 // The end is exclusive, so all of Christmas Day in Los Angeles counts.
 // The worker persists its first production start once, before reading Shopify.

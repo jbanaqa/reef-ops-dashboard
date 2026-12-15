@@ -32,6 +32,7 @@ export async function withLedger(run: (db: PrismaClient) => Promise<void>) {
   const socket = new PGLiteSocketServer({ db: database, host: "127.0.0.1", port: 0, maxConnections: 1 });
   let client: PrismaClient | undefined;
   try {
+    await database.exec(await readFile("prisma/migrations/20260907000000_add_our_klaviyo/migration.sql", "utf8"));
     await database.exec(await readFile("prisma/migrations/20261215120000_reefmas_rewards/migration.sql", "utf8"));
     await database.exec(await readFile("prisma/migrations/20261215194000_reefmas_issuance/migration.sql", "utf8"));
     await socket.start();

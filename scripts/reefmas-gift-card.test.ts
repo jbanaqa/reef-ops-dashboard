@@ -5,7 +5,7 @@ import { coralsShop } from "../lib/reefmas/program";
 
 const request: ReefmasCardRequest = {
   orderId: "gid://shopify/Order/101", customerId: "gid://shopify/Customer/7",
-  amountCents: 5000, code: "REEF50A123B456C789",
+  amountCents: 5000, code: "REEF50A123B456C789", templateSuffix: "reefmas-2026",
 };
 const giftCardId = "gid://shopify/GiftCard/123";
 function cardFor(row = request) {
@@ -13,7 +13,7 @@ function cardFor(row = request) {
     id: giftCardId, customer: { id: row.customerId }, enabled: true, expiresOn: null,
     initialValue: { currencyCode: "USD", amount: String(row.amountCents / 100) },
     note: "Reefmas 2026 | " + row.orderId,
-    lastCharacters: row.code.slice(-4).toLowerCase(),
+    lastCharacters: row.code.slice(-4).toLowerCase(), templateSuffix: row.templateSuffix,
   };
 }
 
@@ -119,6 +119,7 @@ test("invalid IDs, tier and secret code fail before accessing Shopify", async t 
     { code: "REEF50-001" }, { code: request.code.toLowerCase() }, { code: "SIXSIX50A123B456C789" },
     { code: "A50SHORT" }, { code: "REEF50A123B456C78!" },
   ]) await rejected({ ...request, ...override });
+  await rejected({ ...request, templateSuffix: "birthday" } as unknown as ReefmasCardRequest);
   assert.equal(queries.length, 0);
   assert.equal(mutations.length, 0);
 });
@@ -127,6 +128,7 @@ test("both tiers issue only to the owner and return a verified, redacted confirm
   const { fixture, queries, mutations } = mockShopify(t);
   const second: ReefmasCardRequest = {
     ...request, orderId: "gid://shopify/Order/112233445566778899", amountCents: 10000, code: "TAYLO100A123B456C789",
+    templateSuffix: "reefmas-2026-shop",
   };
   for (const row of [request, second]) {
     const card = cardFor(row);
@@ -139,9 +141,10 @@ test("both tiers issue only to the owner and return a verified, redacted confirm
     });
     const { query, variables } = mutations[mutations.length - 1];
     assert.doesNotMatch(query, /giftCardCode|recipientAttributes|sendNotification|giftCardSend/);
+    assert.match(query, /templateSuffix/);
     assert.equal(query.includes(row.code), false);
     assert.deepEqual(variables, { input: {
-      customerId: row.customerId, note: card.note, code: row.code,
+      customerId: row.customerId, note: card.note, code: row.code, templateSuffix: row.templateSuffix,
       initialAmount: { amount: row === second ? "100.00" : "50.00", currencyCode: "USD" },
     } });
   }
@@ -154,6 +157,7 @@ test("never accept a partial result, a different card or an unverified amount or
   const overrides = [
     { id: request.orderId }, { customer: null }, { customer: { id: "gid://shopify/Customer/42" } },
     { enabled: false }, { expiresOn: "2027-01-01" }, { note: "Other reward" },
+    { templateSuffix: "reefmas-2026-shop" }, { templateSuffix: "birthday" }, { templateSuffix: null },
     { note: cardFor().note + "0" }, { note: cardFor().note + " | REEF50-001" },
     { lastCharacters: "0000" }, { lastCharacters: request.code }, { initialValue: null },
     { initialValue: { amount: "50", currencyCode: "CAD" } },
