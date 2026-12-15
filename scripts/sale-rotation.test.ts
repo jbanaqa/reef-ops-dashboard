@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { buildSaleSelection, type SaleRotationPlanProduct } from "../lib/sale-rotation-plan";
+import { buildSaleSelection, mixSaleOffers, saleOrderMoves, type SaleRotationPlanProduct } from "../lib/sale-rotation-plan";
 import { isDashboardMutationAuthorized } from "../lib/dashboard-request-auth";
 
 const settings = { discountCount5: 30, discountCount10: 17, discountCount15: 9, discountCount20: 4 };
@@ -61,23 +61,57 @@ test("rejects undersized standard pools including any shifted 20% slots", () => 
   assert.throws(() => buildSaleSelection(Array.from({ length: 56 }, (_, index) => product(index + 1)), settings, new Map()), /requires 60 standard products/);
 });
 
-test("the twelve fixed offers stay ahead of 60 normal picks and keep their Shopify order", () => {
+test("twelve 40% offers stay fixed in the sale but move among the 60 regular picks", () => {
   const standard = Array.from({ length: 70 }, (_, i) => product(i));
-  const pinned = Array.from({ length: 12 }, (_, i) => product(200 + i, { discountPercent: 40, fixedInSale: true }));
+  const offers = Array.from({ length: 12 }, (_, i) => product(200 + i, { discountPercent: 40, fixedInSale: true }));
   const twenty = Array.from({ length: 5 }, (_, i) => product(100 + i, { twentyPercentCandidate: true }));
-  const order = pinned.map((p) => p.shopifyProductId).reverse();
   const unavailable = product(220, { discountPercent: 40, active: false });
-  const products = [...standard, ...pinned, ...twenty, unavailable];
+  const products = [...standard, ...offers, ...twenty, unavailable];
+  const positions = [];
   for (const random of [0.1, 0.9]) {
-    const plan = buildSaleSelection(products, settings, new Map(), () => random, [twenty[0].shopifyProductId, ...order]);
+    const plan = buildSaleSelection(products, settings, new Map(), () => random);
     assert.equal(plan.selected.size, 72);
     assert.equal(plan.selected.has(unavailable.id), false);
-    assert.deepEqual(plan.nextSale.slice(0, 12).map((p) => p.shopifyProductId), order);
-    assert.deepEqual(plan.nextSale.slice(12, 16), plan.twentyPercentProducts);
-    for (const p of pinned) assert.equal(plan.selected.get(p.id), 40);
+    assert.deepEqual(new Set(plan.nextSale.map((p) => p.id)), new Set(plan.selected.keys()));
+    assert.equal(plan.nextSale.length, 72);
+    const slots = plan.nextSale.flatMap((p, i) => plan.selected.get(p.id) === 40 ? [i] : []);
+    assert.deepEqual(slots.map((i) => Math.floor(i / 6)), Array.from({ length: 12 }, (_, i) => i));
+    positions.push(slots);
+    for (const p of offers) assert.equal(plan.selected.get(p.id), 40);
     assert.equal(plan.randomizedStandard.length, 56);
     assert.equal(plan.movedToFifteen, 0);
   }
+  assert.notDeepEqual(positions[0], positions[1]);
+});
+
+test("40% offers do not bunch at group boundaries, even with a changing stock count", () => {
+  for (const count of [0, 1, 7, 11, 12, 13, 19, 60]) {
+    const offers = Array.from({ length: count }, (_, i) => i);
+    const other = Array.from({ length: 60 }, (_, i) => 100 + i);
+    let step = 0;
+    const order = mixSaleOffers(offers, other, () => step++ % 2 ? 0 : 0.99999);
+    assert.equal(order.length, count + 60);
+    assert.deepEqual(new Set(order), new Set([...offers, ...other]));
+    const slots = order.flatMap((item, i) => item < 100 ? [i] : []);
+    for (const [i, slot] of slots.entries()) {
+      assert.ok(slot >= Math.floor(i * order.length / count));
+      assert.ok(slot < Math.floor((i + 1) * order.length / count));
+      if (i) assert.ok(slot - slots[i - 1] >= Math.floor(order.length / count / 2));
+    }
+  }
+});
+
+test("reorder moves skip missing IDs, leave archived items alone and apply sequentially", () => {
+  const current = ["a", "archived", "b", "c", "d"];
+  const desired = ["b", "missing", "d", "d", "a", "c"];
+  const moves = saleOrderMoves(current, desired);
+  assert.ok(moves.every(({ id }) => desired.includes(id) && current.includes(id)));
+  for (const { id, newPosition } of moves) {
+    current.splice(current.indexOf(id), 1);
+    current.splice(Number(newPosition), 0, id);
+  }
+  assert.deepEqual(current, ["b", "d", "a", "c", "archived"]);
+  assert.deepEqual(saleOrderMoves(current, desired), []);
 });
 
 test("an open 20% slot goes to 15% until the next eligible product is available", () => {

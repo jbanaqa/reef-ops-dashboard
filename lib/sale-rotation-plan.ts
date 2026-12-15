@@ -27,6 +27,45 @@ export function shuffleValues<T>(values: T[], random: () => number = Math.random
   return result;
 }
 
+// Randomize both pools, then place one feature in each evenly sized stretch
+// of the sale. Leave at least half a stretch between consecutive features.
+export function mixSaleOffers<T>(features: T[], regular: T[], random: () => number = Math.random) {
+  const result = shuffleValues(regular, random);
+  const offers = shuffleValues(features, random);
+  if (!offers.length) return result;
+  const count = result.length + offers.length;
+  const minDistance = Math.max(1, Math.floor(count / offers.length / 2));
+  let previous = -minDistance;
+  for (const [index, offer] of offers.entries()) {
+    const start = Math.floor(index * count / offers.length);
+    const end = Math.floor((index + 1) * count / offers.length);
+    const first = Math.max(start, previous + minDistance);
+    const position = first + Math.floor(random() * (end - first));
+    result.splice(position, 0, offer);
+    previous = position;
+  }
+  return result;
+}
+
+// Shopify applies each move to the result of the preceding moves. Skip
+// products not yet indexed and keep non-selected records out of the shuffle.
+export function saleOrderMoves(current: string[], desired: string[]) {
+  const working = [...current];
+  const moves: { id: string; newPosition: string }[] = [];
+  let position = 0;
+  for (const id of new Set(desired)) {
+    const from = working.indexOf(id);
+    if (from === -1) continue;
+    if (from !== position) {
+      working.splice(from, 1);
+      working.splice(position, 0, id);
+      moves.push({ id, newPosition: String(position) });
+    }
+    position++;
+  }
+  return moves;
+}
+
 export function selectHistoryAwareProducts<T extends { id: string }>(
   products: T[],
   count: number,
@@ -45,15 +84,8 @@ export function buildSaleSelection<T extends SaleRotationPlanProduct>(
   settings: SaleRotationPlanSettings,
   lastSale: Map<string, number>,
   random: () => number = Math.random,
-  collectionOrder: readonly string[] = [],
 ) {
-  // Fixed offers are extra. Keep their relative Shopify order across shuffles,
-  // appending new or returning products after those already on sale.
-  const positions = new Map(collectionOrder.map((id, index) => [id, index]));
-  const fixedForty = products
-    .filter((product) => product.active && product.discountPercent === 40)
-    .sort((a, b) => (positions.get(a.shopifyProductId) ?? collectionOrder.length)
-      - (positions.get(b.shopifyProductId) ?? collectionOrder.length));
+  const fixedForty = products.filter((product) => product.active && product.discountPercent === 40);
   const active = products.filter((product) => product.active && product.discountPercent !== 40);
   const selected = new Map<string, SaleRotationDiscount>();
   fixedForty.forEach((product) => selected.set(product.id, 40));
@@ -90,6 +122,7 @@ export function buildSaleSelection<T extends SaleRotationPlanProduct>(
   }
   fixedTwenty.forEach((product) => selected.set(product.id, 20));
   rotatingTwenty.forEach((product) => selected.set(product.id, 20));
+  const regular = [...fixedTwenty, ...rotatingTwenty, ...randomizedStandard];
 
   return {
     selected,
@@ -98,7 +131,7 @@ export function buildSaleSelection<T extends SaleRotationPlanProduct>(
     fixedTwenty,
     rotatingTwenty,
     randomizedStandard,
-    nextSale: [...fixedForty, ...fixedTwenty, ...rotatingTwenty, ...randomizedStandard],
+    nextSale: fixedForty.length ? mixSaleOffers(fixedForty, regular, random) : regular,
     twentyPercentProducts: [...fixedTwenty, ...rotatingTwenty],
   };
 }

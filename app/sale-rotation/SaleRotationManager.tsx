@@ -73,7 +73,7 @@ const ROLE_DESCRIPTIONS: Record<ProductRole, string> = {
   standard: "Rotates through the 5%, 10%, and 15% tiers.",
   twenty: "Eligible for an open 20% slot.",
   fixed: "Always included in a 20% slot.",
-  forty: "Pinned at 40% off above the 60 regular sale slots.",
+  forty: "Stays at 40% off and changes position each rotation.",
 };
 
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
@@ -365,7 +365,7 @@ export default function SaleRotationManager() {
         <div><span>Product pool</span><strong>{poolCounts.active} active</strong><small>{poolCounts.fixed} fixed at 20% · {poolCounts.forty} at 40%</small></div>
       </div>
       <div className="sale-tier-overview" aria-label="Sale allocation">
-        <div className="sale-tier-heading"><strong>{tierTotal} regular sale slots</strong><span>{poolCounts.forty ? `${poolCounts.forty} additional ${poolCounts.forty === 1 ? "product" : "products"} pinned at 40% off` : "Discount mix for every rotation"}</span></div>
+        <div className="sale-tier-heading"><strong>{tierTotal} regular sale slots</strong><span>{poolCounts.forty ? `${poolCounts.forty} additional ${poolCounts.forty === 1 ? "product" : "products"} at 40% off` : "Discount mix for every rotation"}</span></div>
         <div className="sale-tier-bar" aria-hidden="true">
           {tierTotals.map(({ tier, count }) => <span key={tier} className={`tier-${tier}`} style={{ width: `${tierTotal ? count / tierTotal * 100 : 0}%` }} />)}
         </div>
@@ -470,7 +470,7 @@ export default function SaleRotationManager() {
 
     <section className="card sale-pool" id="product-pool" aria-labelledby="sale-pool-title">
       <div className="sale-section-heading">
-        <div><h2 id="sale-pool-title">Product pool</h2><p>Only active, in-stock products qualify. Fixed 40% picks appear above the 60 regular slots.</p></div>
+        <div><h2 id="sale-pool-title">Product pool</h2><p>Only active, in-stock products qualify. Each rotation spreads the fixed 40% offers among the 60 regular picks.</p></div>
         <button type="button" className="button button-secondary" onClick={() => setImportOpen((open) => !open)} aria-expanded={importOpen}>{importOpen ? "Close Shopify search" : "Add Shopify products"}</button>
       </div>
 

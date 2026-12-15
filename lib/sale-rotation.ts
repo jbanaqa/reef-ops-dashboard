@@ -5,6 +5,7 @@ import { macroalgaeGraphql } from "@/lib/macroalgae-shopify";
 import { assertSpeciesLibraryShop } from "@/lib/species-library";
 import {
   buildSaleSelection,
+  saleOrderMoves,
   SALE_ROTATION_DISCOUNTS,
   shuffleValues,
   type SaleRotationDiscount,
@@ -362,7 +363,7 @@ export async function buildSaleRotationPreview() {
   const [settings, products, collection] = await Promise.all([getSaleSettings(), listSaleProducts(), getSaleCollectionSnapshot()]);
   const current = new Set(collection.productIds);
   const lastSale = await getProductLastSaleHistory(products.map((product) => product.id));
-  const plan = buildSaleSelection(products, settings, lastSale, Math.random, collection.productIds);
+  const plan = buildSaleSelection(products, settings, lastSale);
   const selected = plan.selected;
 
   const actions = products.map((product) => {
@@ -518,9 +519,9 @@ async function waitForShopifyJob(jobId: string) {
   throw new Error(`Shopify job ${jobId} did not finish within 30 seconds.`);
 }
 
-async function shuffleSaleCollection(collection: CollectionSnapshot, pinnedProductIds: string[]) {
+function regularSaleOrder(collection: CollectionSnapshot, pinnedProductIds: string[]) {
   const uniqueIds = [...new Set(collection.productIds)];
-  if (uniqueIds.length < 2) return 0;
+  if (uniqueIds.length < 2) return uniqueIds;
   const collectionSet = new Set(uniqueIds);
   const pinned = [...new Set(pinnedProductIds)].filter((id) => collectionSet.has(id));
   const pinnedSet = new Set(pinned);
@@ -528,20 +529,24 @@ async function shuffleSaleCollection(collection: CollectionSnapshot, pinnedProdu
   const firstRowSize = Math.min(6, Math.floor(shuffleable.length / 2));
   const previousFirstRow = shuffleable.slice(0, firstRowSize);
   const lowerProducts = shuffleValues(shuffleable.slice(firstRowSize));
-  const order = [
+  return [
     ...pinned,
     ...lowerProducts.slice(0, firstRowSize),
     ...shuffleValues([...lowerProducts.slice(firstRowSize), ...previousFirstRow]),
   ];
+}
+
+async function reorderSaleCollection(collection: CollectionSnapshot, order: string[]) {
+  const moves = saleOrderMoves(collection.productIds, order);
+  if (!moves.length) return;
   const response = await macroalgaeGraphql<Gql<{ collectionReorderProducts: { job: { id: string; done: boolean } | null; userErrors: Array<{ message: string }> } }>>(`
     mutation ReorderSaleCollection($id: ID!, $moves: [MoveInput!]!) {
       collectionReorderProducts(id: $id, moves: $moves) { job { id done } userErrors { message } }
     }
-  `, { id: collection.id, moves: order.map((id, newPosition) => ({ id, newPosition: String(newPosition) })) });
+  `, { id: collection.id, moves });
   const result = gqlData(response, "Shopify did not accept the Sale collection reorder.").collectionReorderProducts;
   if (result.userErrors.length) throw new Error(result.userErrors.map((error) => error.message).join("; "));
   if (result.job && !result.job.done) await waitForShopifyJob(result.job.id);
-  return order.length;
 }
 
 type PriceSnapshot = { productId: string; variantId: string; price: string; compareAtPrice: string | null; hadSaleTag: boolean };
@@ -753,7 +758,10 @@ export async function runSaleRotation(triggerType: "Manual" | "Scheduled" = "Man
         console.warn(warning);
       }
       try {
-        await shuffleSaleCollection(finalCollection, [...preview.fortyPercentProductIds, ...preview.twentyPercentProductIds]);
+        const order = preview.fortyPercentProductIds.length
+          ? preview.nextSaleProductIds
+          : regularSaleOrder(finalCollection, preview.twentyPercentProductIds);
+        await reorderSaleCollection(finalCollection, order);
       } catch (error) {
         const warning = `Sale pricing completed, but collection ordering could not be shuffled: ${error instanceof Error ? error.message : "unknown error"}`;
         preview.warnings.push(warning);
