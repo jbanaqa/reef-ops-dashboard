@@ -13,6 +13,10 @@ const types = new Map([
   ["closing-desktop-v1.png", "image/png"],
   ["closing-mobile-v1.png", "image/png"],
   ["pine-v1.jpg", "image/jpeg"],
+  ["heading-favorites-v1.png", "image/png"],
+  ["heading-aquascape-v1.png", "image/png"],
+  ["shop-desktop-v1.png", "image/png"],
+  ["shop-mobile-v1.png", "image/png"],
   ["cormorant-v1.woff2", "font/woff2"],
   ["jost-v1.woff2", "font/woff2"],
 ]);

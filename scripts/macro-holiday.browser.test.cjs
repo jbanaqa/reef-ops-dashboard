@@ -9,6 +9,8 @@ const { GET } = require("tsx/cjs/api").require("../app/api/marketing/macro-holid
 const origin = "https://holiday.invalid";
 const brand = "macroalgae-farms";
 const collection = "https://www.macroalgaefarms.com/collections/all-macroalgae";
+const dealPhoto = "/api/marketing/macro-holiday-deal-photo";
+const assets = "/api/marketing/macro-holiday-assets/";
 const [algae, companions] = sections.map(s => s.products);
 const replacement = {
   id: "red-gracilaria", title: "Red Gracilaria with Fine Branches and Long Fronds",
@@ -36,23 +38,38 @@ function badgeText(product) {
   return discount ? discount + "% off" : "";
 }
 
-async function verifyCollectionButton(preview) {
+async function verifyCollectionButton(preview, desktop) {
   const link = preview.locator("a.mh-shop");
   assert.equal(await link.count(), 1);
   assert.equal(await link.getAttribute("href"), collection);
-  assert.match(await link.innerText(), /^shop macroalgae\s*→$/i);
-  assert.ok(await link.isVisible());
-  assert.ok(await link.evaluate(el => {
+  const image = link.locator("img:visible");
+  assert.equal(await image.count(), 1);
+  assert.equal(await image.getAttribute("class"), desktop ? "mh-shop-desktop" : "mh-shop-mobile");
+  assert.equal(await image.getAttribute("alt"), "Shop Macroalgae →");
+  assert.ok(await image.isVisible());
+  const layout = await image.evaluate(el => {
     const sections = document.querySelectorAll(".mh-section");
+    const grid = sections[0].getBoundingClientRect();
     const lastPrice = Math.max(...Array.from(sections[0].querySelectorAll(".mh-prices"), price => price.getBoundingClientRect().bottom));
     const nextTitle = sections[1].querySelector(".mh-heading").getBoundingClientRect().top;
     const rect = el.getBoundingClientRect();
-    return rect.top >= lastPrice && rect.bottom <= nextTitle && rect.left >= 0 &&
-      rect.right <= document.documentElement.clientWidth && el.scrollWidth <= el.clientWidth + 1;
-  }), "Shop Macroalgae overlaps the grids or exceeds the mail pane");
+    return {
+      src: new URL(el.src).pathname, width: rect.width, height: rect.height,
+      emailWidth: document.querySelector(".mh-paper").getBoundingClientRect().width,
+      fits: rect.top >= lastPrice && rect.bottom <= nextTitle && rect.left >= grid.left && rect.right <= grid.right,
+    };
+  });
+  assert.ok(layout.src.startsWith(assets));
+  assert.ok(layout.fits, "Shop Macroalgae overlaps the grids or exceeds the grid width");
+  // Match the button embedded in the closing artwork, including when a mail
+  // reader strips media queries and scales down the desktop image on mobile.
+  const scale = layout.emailWidth / (desktop ? 640 : 390);
+  assert.ok(Math.abs(layout.width - scale * (desktop ? 282 : 214)) <= 1 &&
+    Math.abs(layout.height - scale * (desktop ? 46 : 41)) <= 1,
+    "Shop Macroalgae differs from the closing button: " + JSON.stringify(layout));
 }
 
-async function verifyGrid(preview, width, expected) {
+async function verifyGrid(preview, width, expected, inlineOnly = false) {
   await preview.locator('a.mh-card[href="' + expected[1].products[1].url + '"]').waitFor();
   const view = await preview.locator("body").evaluate(async body => {
     await Promise.all(Array.from(document.images, img => img.decode()));
@@ -60,26 +77,31 @@ async function verifyGrid(preview, width, expected) {
     return {
       width: document.documentElement.clientWidth,
       overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      separateBadges: body.querySelectorAll(".mh-discount").length,
       panels: Array.from(body.querySelectorAll(".mh-desktop,.mh-mobile"))
         .filter(img => img.offsetHeight > 0).map(img => img.className),
       rows: Array.from(body.querySelectorAll(".mh-section"), section => ({
         title: section.querySelector(".mh-heading").textContent,
+        headings: Array.from(section.querySelectorAll(".mh-heading img"), image => {
+          const grid = section.getBoundingClientRect();
+          const rect = image.getBoundingClientRect();
+          return {
+            alt: image.alt, path: new URL(image.src).pathname,
+            fits: rect.width > 0 && rect.height > 0 && rect.left >= grid.left && rect.right <= grid.right &&
+              rect.bottom <= section.querySelector(".mh-photo").getBoundingClientRect().top,
+          };
+        }),
         picks: Array.from(section.querySelectorAll("a.mh-card"), (card, slot) => {
           const [label, variant, prices] = [".mh-name", ".mh-variant", ".mh-prices"]
             .map(selector => section.querySelectorAll(selector)[slot]);
-          const { top, width, height, left, right, bottom } = card.getBoundingClientRect();
-          const badge = card.querySelector(".mh-discount");
-          const rect = badge?.getBoundingClientRect();
+          const photo = card.querySelector(".mh-photo");
+          const { top, width, height } = photo.getBoundingClientRect();
           return {
             top, width, height, title: label.textContent, variant: variant.textContent,
             urls: [card, label, variant, prices].map(el => el.href),
-            image: new URL(card.querySelector(".mh-photo").src).pathname,
+            image: photo.src, alt: photo.alt,
             labelY: label.getBoundingClientRect().top, variantY: variant.getBoundingClientRect().top,
             priceY: prices.getBoundingClientRect().top, bottom: prices.getBoundingClientRect().bottom,
-            badge: badge?.textContent.trim().toLowerCase() || "",
-            badgeVisible: !badge || (rect.width > 0 && rect.height > 0 && rect.left >= left && rect.right <= right
-              && rect.top >= top && rect.bottom <= bottom
-              && badge.scrollWidth <= badge.clientWidth + 1 && badge.scrollHeight <= badge.clientHeight + 2),
             amounts: prices.textContent.match(/\$[\d,.]+/g),
             overflow: Math.max(...[label, variant, prices].map(el => el.scrollWidth - el.clientWidth)),
           };
@@ -89,12 +111,20 @@ async function verifyGrid(preview, width, expected) {
   });
   assert.equal(view.width, width);
   assert.equal(view.overflow, 0);
-  assert.deepEqual(view.panels, Array(4).fill(width > 500 ? "mh-desktop" : "mh-mobile"));
+  assert.deepEqual(view.panels, Array(4).fill(inlineOnly || width > 500 ? "mh-desktop" : "mh-mobile"));
+  assert.equal(view.separateBadges, 0);
   assert.equal(view.rows.length, 2);
-  await verifyCollectionButton(preview);
-  for (const [i, { title, picks }] of view.rows.entries()) {
+  await verifyCollectionButton(preview, inlineOnly || width > 500);
+  for (const [i, { title, headings, picks }] of view.rows.entries()) {
     const expectedRow = expected[i];
-    assert.ok(title.includes(expectedRow.title));
+    if (expectedRow.title === sections[i].title) {
+      assert.equal(headings.length, 1);
+      assert.equal(headings[0].alt, expectedRow.title);
+      assert.ok(headings[0].path.startsWith(assets) && headings[0].fits, expectedRow.title + " overflows at " + width);
+    } else {
+      assert.equal(headings.length, 0);
+      assert.ok(title.includes(expectedRow.title));
+    }
     assert.equal(picks.length, expectedRow.products.length);
     for (let start = 0; start < picks.length; start += 3) {
       const row = picks.slice(start, start + 3);
@@ -109,9 +139,19 @@ async function verifyGrid(preview, width, expected) {
       assert.equal(pick.title, product.title);
       assert.equal(pick.variant.trim(), product.variantLabel || "");
       assert.deepEqual(pick.urls, Array(4).fill(product.url));
-      assert.equal(pick.image, new URL(product.image).pathname);
-      assert.equal(pick.badge, badgeText(product), pick.title);
-      assert.ok(pick.badgeVisible, pick.title + " discount is clipped or missing at " + width);
+      const url = new URL(pick.image);
+      const badge = badgeText(product);
+      assert.ok(pick.width > 0 && Math.abs(pick.width - pick.height) < 1, "Photo should stay square: " + pick.title);
+      if (badge) {
+        assert.equal(url.origin + url.pathname, origin + dealPhoto);
+        assert.equal(url.searchParams.get("image"), product.image);
+        assert.equal(url.searchParams.get("discount"), String(parseInt(badge, 10)));
+        assert.ok(pick.alt.includes(badge.toUpperCase()), pick.title + " discount missing from alt text");
+      } else {
+        const original = new URL(product.image);
+        assert.equal(url.origin + url.pathname, original.origin + original.pathname);
+        assert.doesNotMatch(pick.alt, /% off/i);
+      }
       assert.deepEqual(pick.amounts, [product.salePrice, product.compareAtPrice].filter(Boolean));
       assert.ok(pick.overflow <= 1, pick.title + " text overflow at " + width + " by " + pick.overflow);
     }
@@ -125,7 +165,17 @@ async function verifyColors(context, source) {
   await mail.route(origin + "/mail", route => route.fulfill({ contentType: "text/html", body: source }));
   await mail.goto(origin + "/mail");
   const cdp = await context.newCDPSession(mail);
-  const digest = async () => createHash("sha256").update(await mail.screenshot({ fullPage: true })).digest("hex");
+  // A viewport or media change can leave one transitional paint as Chromium
+  // swaps responsive artwork. Compare two stable frames in each scheme.
+  const digest = async () => {
+    let last;
+    for (let i = 0; i < 5; i++) {
+      const current = createHash("sha256").update(await mail.screenshot({ fullPage: true })).digest("hex");
+      if (current === last) return current;
+      last = current;
+    }
+    assert.fail("Email preview did not settle before the color comparison");
+  };
   for (const width of [640, 390, 320]) {
     await mail.setViewportSize({ width, height: 800 });
     await mail.emulateMedia({ colorScheme: "light" });
@@ -142,9 +192,9 @@ async function verifyColors(context, source) {
   await mail.evaluate(() => {
     // Outlook adds markers on recolored elements or enclosing wrappers.
     document.body.setAttribute("data-ogsc", "");
-    for (const el of document.querySelectorAll(".mh-name,.mh-variant,.mh-heading,.mh-sale,.mh-nav,.mh-discount,.mh-shop"))
+    for (const el of document.querySelectorAll(".mh-name,.mh-variant,.mh-heading,.mh-sale,.mh-nav,.mh-shop"))
       el.style.color = "#eeeeee";
-    for (const el of document.querySelectorAll(".mh-footer,.mh-paper,.mh-section,.mh-discount,.mh-shop")) {
+    for (const el of document.querySelectorAll(".mh-footer,.mh-paper,.mh-section,.mh-shop")) {
       el.setAttribute("data-ogsb", "");
       el.style.backgroundColor = "#222222";
     }
@@ -160,18 +210,18 @@ async function verifyColors(context, source) {
     await mail.setViewportSize({ width, height: 800 });
     await verifyGrid(mail, width, sections);
   }
-  // Without stylesheet support, the labels fall below the photos. Check that
-  // they're still visible and the footer fits a narrow mail pane.
+  // A client stripping styles must keep the same discounted photo URLs,
+  // single-image headings and compact collection button.
   await mail.setContent(source.replace(/<head>[\s\S]*?<\/head>/, ""));
-  await mail.setViewportSize({ width: 320, height: 800 });
-  assert.equal(await mail.evaluate(() => document.documentElement.scrollWidth), 320);
-  const inlineBadges = await mail.locator(".mh-discount").evaluateAll(badges => badges.map(badge => {
-    const image = badge.closest(".mh-card").querySelector(".mh-photo").getBoundingClientRect();
-    const rect = badge.getBoundingClientRect();
-    return rect.width > 0 && rect.height > 0 && rect.top >= image.bottom && rect.width <= image.width;
-  }));
-  assert.deepEqual(inlineBadges, Array(8).fill(true));
-  await verifyCollectionButton(mail);
+  for (const width of [640, 390, 320]) {
+    await mail.setViewportSize({ width, height: 800 });
+    await verifyGrid(mail, width, sections, true);
+  }
+  await mail.evaluate(() => { document.body.style.padding = "0 16px"; });
+  await verifyGrid(mail, 320, sections, true);
+  const singleWord = mail.locator(".mh-name").filter({ hasText: /^Emberweb$/ });
+  assert.ok(await singleWord.evaluate(link => link.clientHeight <= parseFloat(getComputedStyle(link).lineHeight)
+    + parseFloat(getComputedStyle(link).paddingTop) + 1), "Emberweb should fit on one line in a narrow inbox");
   assert.ok(await mail.getByRole("link", { name: "Unsubscribe" }).isVisible());
   await mail.close();
 }
@@ -209,12 +259,12 @@ async function verifyColors(context, source) {
     await context.route("**/*", async route => {
       const request = route.request();
       const { origin: host, pathname, searchParams } = new URL(request.url());
-      if (host === "https://cdn.shopify.com") return route.fulfill({
+      if (host === "https://cdn.shopify.com" || (host === origin && pathname === dealPhoto)) return route.fulfill({
         contentType: "image/svg+xml",
         body: '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480"><rect width="480" height="480" fill="#137766"/></svg>',
       });
       if (host !== origin) return route.abort();
-      if (pathname.startsWith("/api/marketing/macro-holiday-assets/")) {
+      if (pathname.startsWith(assets)) {
         const response = await GET(new Request(request.url()), { params: Promise.resolve({ file: pathname.split("/").pop() }) });
         return route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body: Buffer.from(await response.arrayBuffer()) });
       }

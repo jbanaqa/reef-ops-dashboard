@@ -57,16 +57,24 @@ async function thumbnail(key: string, render: () => Promise<Buffer>) {
 /** Keep origin restrictions, response limits, and the original-photo fallback identical across designs. */
 export async function serveDealPhoto(request: Request, options: {
   render: (source: Buffer, discount: number, params: URLSearchParams) => Promise<Buffer>;
+  storePhoto?: (source: string) => URL | undefined;
+  squareSize?: number;
+  maxDiscount?: number;
   allowZero?: boolean;
   cacheVariant?: (params: URLSearchParams) => string;
 }) {
   const params = new URL(request.url).searchParams;
-  const image = blackFridayShopifyPhoto(params.get("image") || "");
+  const image = (options.storePhoto ?? blackFridayShopifyPhoto)(params.get("image") || "");
   const discount = params.get("discount") || "";
-  if (!image || !(/^(?:[1-9][0-9]?|100)$/.test(discount) || (options.allowZero && discount === "0")))
+  if (!image || Number(discount) > (options.maxDiscount ?? 100) ||
+      !(/^(?:[1-9][0-9]?|100)$/.test(discount) || (options.allowZero && discount === "0")))
     return new Response(null, { status: 400, headers: { "Cache-Control": "no-store" } });
 
-  image.searchParams.set("width", "640");
+  image.searchParams.set("width", String(options.squareSize ?? 640));
+  if (options.squareSize) {
+    image.searchParams.set("height", String(options.squareSize));
+    image.searchParams.set("crop", "center");
+  }
   try {
     const render = async () => {
       const photo = await readPhoto(await fetch(image, { redirect: "error", signal: AbortSignal.timeout(5000) }));

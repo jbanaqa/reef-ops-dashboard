@@ -21,7 +21,11 @@ function checkCollectionButton(doc: Document) {
   const buttons = doc.querySelectorAll<HTMLAnchorElement>("a.mh-shop");
   assert.equal(buttons.length, 1);
   assert.equal(buttons[0].href, MACRO_HOLIDAY_ALGAE);
-  assert.match(buttons[0].textContent?.trim() || "", /^shop macroalgae\s*→$/i);
+  for (const size of ["desktop", "mobile"]) {
+    const img = buttons[0].querySelector<HTMLImageElement>(".mh-shop-" + size);
+    assert.equal(img?.alt, "Shop Macroalgae →");
+    assert.equal(img?.src, origin + "/api/marketing/macro-holiday-assets/shop-" + size + "-v1.png");
+  }
   const sections = doc.querySelectorAll(".mh-section");
   const prices = sections[0].querySelectorAll(".mh-prices");
   assert.ok(prices[prices.length - 1].compareDocumentPosition(buttons[0]) & doc.DOCUMENT_POSITION_FOLLOWING);
@@ -136,13 +140,19 @@ test("Macro holiday preserves both custom section titles, order and independent 
       assert.equal(name.textContent, product.title);
       assert.equal(variant.textContent?.trim(), product.variantLabel ?? "");
       const percent = holidayDiscountPercent(product);
-      const badges = Array.from(pick.querySelectorAll(".mh-discount"), el => el.textContent?.trim().toLowerCase());
-      assert.deepEqual(badges, percent ? [percent + "% off"] : [], product.title);
+      assert.equal(pick.textContent?.trim(), "", "The badge should never be a separate line of HTML");
+      assert.equal(pick.querySelector("img")?.alt, product.title + (percent ? " · " + percent + "% OFF" : ""));
       const prices = amounts.textContent || "";
       assert.deepEqual(prices.match(/\$[\d,.]+/g), [product.salePrice, product.compareAtPrice].filter(Boolean));
       const photo = new URL(pick.querySelector<HTMLImageElement>("img.mh-photo")!.src);
-      assert.equal(photo.pathname, new URL(product.image!).pathname);
-      assert.equal(photo.searchParams.get("crop"), "center");
+      if (percent) {
+        assert.equal(photo.origin + photo.pathname, origin + "/api/marketing/macro-holiday-deal-photo");
+        assert.equal(photo.searchParams.get("image"), product.image);
+        assert.equal(photo.searchParams.get("discount"), String(percent));
+      } else {
+        assert.equal(photo.pathname, new URL(product.image!).pathname);
+        assert.equal(photo.searchParams.get("crop"), "center");
+      }
     }
   }
   assert.equal(doc.querySelectorAll(".mh-name img, .mh-heading b").length, 0);
@@ -191,6 +201,21 @@ test("Macro holiday delivers linked artwork, live card text and recipient-specif
   const source = preset();
   assert.throws(() => body(source), /Macroalgae Farms/);
   runWithMarketingBrand("macroalgae-farms", () => {
+    const outgoing = body(source);
+    const stripped = new JSDOM(outgoing.html.replace(/<head>[\s\S]*?<\/head>/, "")).window.document;
+    checkCollectionButton(stripped);
+    const headings = Array.from(stripped.querySelectorAll<HTMLImageElement>("h2.mh-heading img"));
+    assert.deepEqual(headings.map(h => h.alt), ["Macroalgae favorites", "Complete Your Aquascape"]);
+    assert.deepEqual(headings.map(h => h.src), ["favorites", "aquascape"].map(name =>
+      origin + "/api/marketing/macro-holiday-assets/heading-" + name + "-v1.png"));
+    assert.equal(stripped.querySelectorAll(".mh-discount").length, 0);
+    const discounted = stripped.querySelectorAll<HTMLImageElement>('img.mh-photo[alt$="40% OFF"]');
+    assert.equal(discounted.length, 8);
+    for (const img of discounted) {
+      assert.equal(img.src.split("?")[0], origin + "/api/marketing/macro-holiday-deal-photo");
+      assert.equal(new URL(img.src).searchParams.get("discount"), "40");
+    }
+    for (const h of headings) assert.ok(outgoing.text.includes(h.alt));
     source.macroHoliday.sections[0].title = "Red & gold";
     source.macroHoliday.sections[1].title = "More reef picks";
     const result = body(source);

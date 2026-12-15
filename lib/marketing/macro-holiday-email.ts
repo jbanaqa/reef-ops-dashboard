@@ -1,4 +1,5 @@
 import { escapeHtml as e, type CampaignEmailProduct, type Content } from "./rules";
+import { macroHolidayPhotoUrl } from "./macro-holiday-photo-url";
 import { MACROALGAE_STOREFRONT } from "./macro-black-friday";
 import {
   MACRO_HOLIDAY_ALGAE, MACRO_HOLIDAY_HERO as fern, MACRO_HOLIDAY_SALE,
@@ -52,7 +53,6 @@ const palette = Object.entries({
   heading: "color:" + ink,
   star: "color:#b68d40",
   card: "color:" + ink,
-  discount: "background-color:#982537!important;color:#fffaf0",
   shop: "background-color:#982537!important;color:#fffaf0",
   name: "color:" + ink,
   variant: "color:#58685e",
@@ -101,7 +101,7 @@ function squarePhoto(source: string) {
 
 // Share each line of a card across the row. A long name or a wider fallback
 // font can wrap without hiding the rest of a name or shifting a single price.
-function productGrid(products: CampaignEmailProduct[]) {
+function productGrid(products: CampaignEmailProduct[], base: string) {
   const gap = '<td class="mh-gap" width="4.25%" style="width:4.25%;padding:0;font-size:0;line-height:0">&nbsp;</td>';
   const row = (part: string, style: string, contents: (p: CampaignEmailProduct) => string) =>
     `<tr>${products.map(p => `<td align="center" valign="top" class="mh-cell" width="30.5%" style="width:30.5%;padding:0">
@@ -110,14 +110,14 @@ function productGrid(products: CampaignEmailProduct[]) {
   return [
     row("card", `color:${ink};font-family:${sans};line-height:0`, p => {
       const discount = holidayDiscountPercent(p);
-      const tag = discount
-        ? `<span class="mh-discount" style="display:inline-block;vertical-align:top;padding:4px 9px 3px;border-bottom:2px solid #dfbd75;background-color:#982537;color:#fffaf0;font:700 12px/16px ${sans};letter-spacing:.055em;white-space:nowrap">${discount}% OFF</span>`
-        : "";
-      return `<img class="mh-photo" width="168" src="${e(squarePhoto(p.image!))}" alt="${e(p.title)}" style="display:block;width:100%;height:auto;aspect-ratio:1;object-fit:cover;border:0">${tag}`;
+      // An email client can strip positioning, but cannot move a label within a JPEG.
+      const src = macroHolidayPhotoUrl(base, p.image!, discount) || squarePhoto(p.image!);
+      const alt = discount ? p.title + " · " + discount + "% OFF" : p.title;
+      return `<img class="mh-photo" width="168" src="${e(src)}" alt="${e(alt)}" style="display:block;width:100%;height:auto;aspect-ratio:1;object-fit:cover;border:0">`;
     }),
-    row("name", `padding-top:10px;color:${ink};font:600 17px/20px ${sans};letter-spacing:-.01em`, p => e(p.title)),
-    row("variant", `padding-top:4px;color:#58685e;font:400 13.7px/16px ${sans}`, p => p.variantLabel ? e(p.variantLabel) : "&nbsp;"),
-    row("prices", `padding-top:6px;font:600 18px/22px ${sans};color:${ink}`, p => {
+    row("name", `padding-top:10px;color:${ink};font:600 14px/17px ${sans};letter-spacing:-.01em`, p => e(p.title)),
+    row("variant", `padding-top:4px;color:#58685e;font:400 11px/16px ${sans}`, p => p.variantLabel ? e(p.variantLabel) : "&nbsp;"),
+    row("prices", `padding-top:6px;font:600 13px/22px ${sans};color:${ink}`, p => {
       const { now, was } = prices(p);
       const original = was ? ` <s class="mh-was" style="display:inline-block;font-weight:400;font-size:.8em;color:#687269;white-space:nowrap">${e(was)}</s>` : "";
       return `<strong class="mh-${was ? "sale" : "regular"}" style="display:inline-block;font-weight:600;white-space:nowrap;color:${was ? "#982537" : ink}">${e(now)}</strong>${original}`;
@@ -125,29 +125,48 @@ function productGrid(products: CampaignEmailProduct[]) {
   ].join("");
 }
 
-function section(row: MacroHolidaySection, index: number) {
+// Keep the two approved titles on one line without relying on a web font
+// or shrinking the whole email. A renamed section still uses its own text.
+function sectionHeading(title: string, assets: string) {
+  const artwork = title === "Macroalgae favorites" ? "favorites"
+    : title === "Complete Your Aquascape" ? "aquascape" : "";
+  if (artwork) {
+    const src = e(assets + "heading-" + artwork + "-v1.png");
+    return `<h2 class="mh-heading" style="margin:0;color:${ink};font:600 20px/1.1 ${serif}">
+      <img width="568" src="${src}" alt="${e(title)}" style="display:block;width:100%;height:auto;border:0">
+    </h2>`;
+  }
+  const star = `<span aria-hidden="true" class="mh-star" style="font:400 .35em/1 Georgia,serif;color:#b68d40;vertical-align:middle">✦</span>`;
+  return `<h2 class="mh-heading" style="margin:0;color:${ink};font:600 41px/1.06 ${serif};letter-spacing:-.03em;text-align:center;overflow-wrap:anywhere;word-break:break-word">${star}<span style="padding:0 .42em">${e(title)}</span>${star}</h2>`;
+}
+
+// The closing panel's button occupies 282 of 640px, or 214 of 390px.
+// Use those proportions even in a narrower inbox that ignores media queries.
+function shopMacroalgae(assets: string) {
+  const src = (size: string) => e(assets + "shop-" + size + "-v1.png");
+  return `<tr><td align="center" class="mh-shop-row" style="padding:0 0 40px">
+    <a class="mh-shop" href="${e(MACRO_HOLIDAY_ALGAE)}" style="display:block;width:44.0625%;margin:auto;background-color:#982537;color:${paper};text-decoration:none;font:600 13px/1.1 ${sans}">
+      <img class="mh-shop-desktop" width="282" src="${src("desktop")}" alt="Shop Macroalgae →" style="display:block;width:100%;height:auto;border:0">
+      <!--[if !mso]><!--><img class="mh-shop-mobile" width="214" src="${src("mobile")}" alt="Shop Macroalgae →" style="display:none;mso-hide:all;width:100%;height:auto;max-height:0;overflow:hidden;border:0"><!--<![endif]-->
+    </a>
+  </td></tr>`;
+}
+
+function section(row: MacroHolidaySection, number: 1 | 2, base: string, assets: string) {
   const rows = [];
   for (let start = 0; start < row.products.length; start += MACRO_HOLIDAY_PICK_COUNT) {
     const picks = row.products.slice(start, start + MACRO_HOLIDAY_PICK_COUNT);
     const more = start + picks.length < row.products.length;
     rows.push(`<tr><td class="mh-grid${more ? " mh-between" : ""}" style="padding:0 1.6% ${more ? 25 : 33}px">
-      <table ${table} style="table-layout:fixed">${productGrid(picks)}</table>
+      <table ${table} style="table-layout:fixed">${productGrid(picks, base)}</table>
     </td></tr>`);
   }
-  const star = `<span aria-hidden="true" class="mh-star" style="font:400 .35em/1 Georgia,serif;color:#b68d40;vertical-align:middle">✦</span>`;
   return `<tr><td class="mh-inset" style="padding:0 5.55%">
-    <table ${table} class="mh-section mh-row-${index + 1}" bgcolor="${paper}" style="background-color:${paper};table-layout:fixed;border-top:1px solid #d9c6a0">
+    <table ${table} class="mh-section mh-row-${number}" bgcolor="${paper}" style="background-color:${paper};table-layout:fixed;border-top:1px solid #d9c6a0">
       <tr><td align="center" class="mh-header" style="padding:32px 0 23px">
-        <h2 class="mh-heading" style="margin:0;color:${ink};font:600 41px/1.06 ${serif};letter-spacing:-.03em;text-align:center;overflow-wrap:anywhere;word-break:break-word">${star}<span style="padding:0 .42em">${e(row.title)}</span>${star}</h2>
+        ${sectionHeading(row.title, assets)}
       </td></tr>
       ${rows.join("")}
-      ${index === 0 ? `<tr><td align="center" class="mh-shop-row" style="padding:0 0 32px">
-        <table role="presentation" align="center" border="0" cellpadding="0" cellspacing="0">
-          <tr><td align="center" bgcolor="#982537" style="background-color:#982537;mso-padding-alt:13px 30px">
-            <a class="mh-shop" href="${e(MACRO_HOLIDAY_ALGAE)}" style="display:inline-block;background-color:#982537;color:${paper};padding:13px 30px;text-decoration:none;text-transform:uppercase;font:600 14px/20px ${sans};letter-spacing:.09em">Shop Macroalgae →</a>
-          </td></tr>
-        </table>
-      </td></tr>` : ""}
     </table></td></tr>`;
 }
 
@@ -165,15 +184,14 @@ function footer(assets: string, unsubscribe: string, address: string, name: stri
 }
 
 const responsive = `<style>
-  /* Readers without positioning keep the live discount just below the photo. */
-  @supports (position:absolute){
-    .mh-card{position:relative}
-    .mh-discount{position:absolute;left:0;top:8px}
-  }
-</style>
-<style>
   table{border-spacing:0;mso-table-lspace:0;mso-table-rspace:0}
   img{-ms-interpolation-mode:bicubic}
+  /* Keep the inline type small enough for narrow readers without stylesheets. */
+  @media only screen and (min-width:611px){
+    .mh-name{font-size:17px!important;line-height:20px!important}
+    .mh-variant{font-size:13.7px!important}
+    .mh-prices{font-size:18px!important}
+  }
   @media only screen and (min-width:501px) and (max-width:610px){
     .mh-name{font-size:14px!important}
     .mh-variant{font-size:12px!important}
@@ -181,17 +199,16 @@ const responsive = `<style>
     .mh-heading{font-size:33px!important}
   }
   @media only screen and (max-width:500px){
-    .mh-desktop{display:none!important;max-height:0!important;overflow:hidden!important}
-    .mh-mobile{display:block!important;max-height:none!important}
+    .mh-desktop,.mh-shop-desktop{display:none!important;max-height:0!important;overflow:hidden!important}
+    .mh-mobile,.mh-shop-mobile{display:block!important;max-height:none!important}
     .mh-inset{padding:0 4.35%!important}
     .mh-header{padding:25px 0 18px!important}
     .mh-heading{font-size:28px!important}
     .mh-row-2 .mh-heading{font-size:26px!important}
     .mh-grid{padding:0 1% 23px!important}
     .mh-between{padding-bottom:18px!important}
-    .mh-shop-row{padding-bottom:23px!important}
-    .mh-shop{font-size:12.5px!important;padding:12px 24px!important}
-    .mh-discount{top:6px!important;font-size:10px!important;line-height:14px!important;padding:2px 6px!important;letter-spacing:.03em!important}
+    .mh-shop-row{padding-bottom:30px!important}
+    .mh-shop{width:54.872%!important}
     .mh-name{font-size:13px!important;letter-spacing:-.014em!important;line-height:15px!important;padding-top:9px!important}
     .mh-variant{font-size:11px!important;line-height:13px!important}
     .mh-prices{padding-top:5px!important;font-size:13.6px!important;line-height:18px!important}
@@ -206,7 +223,6 @@ const responsive = `<style>
     .mh-inset{padding:0 3.8%!important}
     .mh-header{padding:21px 0 14px!important}
     .mh-cell{width:31.6%!important}
-    .mh-discount{top:5px!important;font-size:9px!important;line-height:13px!important;padding:2px 4px!important}
     .mh-gap{width:2.6%!important}
     .mh-grid{padding:0 .5% 18px!important}
     .mh-row-2 .mh-heading{font-size:21.6px!important}
@@ -221,7 +237,8 @@ const responsive = `<style>
 
 export function renderMacroHolidayEmail(c: Content, options: Options) {
   const { assetBaseUrl, unsubscribe, address, organizationName } = options;
-  const assets = assetBaseUrl.replace(/\/$/, "") + "/api/marketing/macro-holiday-assets/";
+  const base = assetBaseUrl.replace(/\/$/, "");
+  const assets = base + "/api/marketing/macro-holiday-assets/";
   const design = c.macroHoliday!;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light only">
@@ -241,7 +258,9 @@ export function renderMacroHolidayEmail(c: Content, options: Options) {
         ${panel(assets, "hero", hero, MACRO_HOLIDAY_SALE)}
         ${panel(assets, "offer", offer, MACRO_HOLIDAY_ALGAE)}
         ${panel(assets, "fern", feature + " " + fern.variantLabel + " " + fern.salePrice + ", was " + fern.compareAtPrice + ". Shop Red Fern.", fern.url)}
-        ${design.sections.map(section).join("")}
+        ${section(design.sections[0], 1, base, assets)}
+        ${shopMacroalgae(assets)}
+        ${section(design.sections[1], 2, base, assets)}
         ${panel(assets, "closing", "Shop all holiday deals · Happy holidays!", MACRO_HOLIDAY_SALE)}
         ${footer(assets, unsubscribe, design.showPostalAddress ? address : "", organizationName)}
       </table><!--[if mso]></td></tr></table><![endif]-->
