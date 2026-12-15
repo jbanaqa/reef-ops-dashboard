@@ -27,6 +27,12 @@ model ReefmasReward {
   label          String?
   issuance       String    @default("none")
   claimedAt      DateTime?
+  claimedCents   Int       @default(0)
+  reviewHold     String?
+  lastCharacters String?
+  notification   String    @default("none")
+  notifyClaimedAt DateTime?
+  notifiedAt     DateTime?
   issuedAt       DateTime?
   issuedCents    Int       @default(0)
   giftCardId     String?   @unique
@@ -38,6 +44,8 @@ model ReefmasReward {
 model ReefmasSync {
   shop        String    @id
   startsAt    DateTime
+  liveFrom    DateTime?
+  automationError String?
   ruleKey     String
   lastSyncAt  DateTime?
   lastFullAt  DateTime?

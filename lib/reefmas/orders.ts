@@ -30,7 +30,8 @@ export type ReefmasOrder = {
     nodes: {
       currentQuantity: number;
       isGiftCard: boolean;
-      product: { id: string } | null;
+      title?: string;
+      product: { id: string; handle?: string } | null;
       priceAfterAllDiscountsBeforeTaxesSet: Money;
     }[];
   };
@@ -50,7 +51,7 @@ const facts = `fragment ReefmasFacts on Order {
   lineItems(first: 100) {
     pageInfo { hasNextPage }
     nodes {
-      currentQuantity isGiftCard product { id }
+      currentQuantity isGiftCard title product { id handle }
       priceAfterAllDiscountsBeforeTaxesSet { shopMoney { amount currencyCode } }
     }
   }

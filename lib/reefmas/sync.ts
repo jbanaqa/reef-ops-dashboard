@@ -26,7 +26,7 @@ async function recordOrder(tx: Prisma.TransactionClient, order: ReefmasOrder, no
 
   const locked = previous && previous.issuance !== "none";
   const changed = locked && (previous.email !== email || previous.customerId !== customerId ||
-    rewardCents !== (previous.issuedCents || previous.rewardCents) || row.status !== "eligible");
+    rewardCents !== (previous.issuedCents || previous.claimedCents || previous.rewardCents) || row.status !== "eligible");
   let label = previous?.label ?? null;
   if (!locked) {
     if (!rewardCents) label = null;
@@ -42,7 +42,7 @@ async function recordOrder(tx: Prisma.TransactionClient, order: ReefmasOrder, no
       : { customerId, email, firstName }),
     subtotalCents, rewardCents, label,
     status: changed ? "review" : row.status,
-    reason: changed ? "Order changed after the card was requested. Check Shopify." : row.reason,
+    reason: changed && row.status === "eligible" ? "Order changed after the card was requested. Check Shopify." : row.reason,
   };
   if (previous) {
     // Losing a concurrent issuance claim must never overwrite its recipient.
@@ -56,8 +56,7 @@ const minute = 60_000;
 const day = 24 * 60 * minute;
 const missing = "Order missing from latest scan. Confirm in Shopify.";
 
-// A bounded, resumable Shopify reader. The worker never creates cards, contacts
-// customers, changes marketing profiles or modifies orders.
+// The order reader remains independent of the optional issuance and notification steps.
 export async function syncReefmas(db: PrismaClient, options: SyncOptions = {}) {
   if (getShopifyShopDomain().toLowerCase() !== shop) return;
   const now = options.now ?? new Date();

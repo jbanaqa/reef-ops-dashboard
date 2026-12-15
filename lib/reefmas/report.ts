@@ -16,24 +16,38 @@ export async function readReefmasReport(db: PrismaClient, now = new Date()): Pro
   const staleAfter = now.getTime() > Date.parse(rules.endsAt) + 86_400_000 ? 26 * 60 : 20;
   const stale = complete && now.getTime() - complete.getTime() > staleAfter * 60_000;
   const warnings = [
+    state?.automationError,
     state?.error || (stale && "Shopify data may be out of date. Check the scheduled worker."),
     (!complete || state?.until) && "The order scan is incomplete. Totals may change.",
     !state && "Waiting for the first scheduled Shopify scan. Earlier orders will stay outside this report.",
   ].filter(Boolean);
-  const rows: ReefmasRow[] = current ? records.filter(r => r.createdAt >= state.startsAt && r.createdAt.getTime() < Date.parse(rules.endsAt)).map(record => ({
-    orderId: record.orderId, orderName: record.orderName,
-    orderUrl: "https://admin.shopify.com/store/corals-anonymous/orders/" + encodeURIComponent(record.orderId.split("/").pop()!),
-    firstName: record.firstName, email: record.email, createdAt: record.createdAt.toISOString(),
-    updatedAt: record.orderUpdatedAt.toISOString(), paidAt: record.paidAt?.toISOString() ?? null,
-    readyAt: record.readyAt?.toISOString() ?? null, subtotalCents: record.subtotalCents,
-    rewardCents: record.rewardCents as ReefmasRow["rewardCents"], status: record.status as ReefmasRow["status"],
-    reason: record.reason, label: record.label, issuedAt: record.issuedAt?.toISOString() ?? null,
-    issuedCents: record.issuedCents,
-    issuance: record.issuance === "issuing" && (!record.claimedAt ||
-      record.claimedAt.getTime() < now.getTime() - 10 * 60_000) ? "uncertain" : record.issuance as ReefmasRow["issuance"],
-  })) : [];
+  const rows: ReefmasRow[] = current ? records.filter(r => r.createdAt >= state.startsAt && r.createdAt.getTime() < Date.parse(rules.endsAt)).map(record => {
+    const beforeActivation = state.liveFrom && record.createdAt < state.liveFrom &&
+      record.issuance === "none" && record.status === "eligible";
+    const interrupted = record.notification === "pending" && (!state.liveFrom || record.createdAt < state.liveFrom);
+    const hold = record.reviewHold || (beforeActivation ? "Before automatic issuance. Review separately."
+      : interrupted ? "Notification paused. Confirm the issued card and recipient." : null);
+    return {
+      orderId: record.orderId, orderName: record.orderName,
+      orderUrl: "https://admin.shopify.com/store/corals-anonymous/orders/" + encodeURIComponent(record.orderId.split("/").pop()!),
+      firstName: record.firstName, email: record.email, createdAt: record.createdAt.toISOString(),
+      updatedAt: record.orderUpdatedAt.toISOString(), paidAt: record.paidAt?.toISOString() ?? null,
+      readyAt: record.readyAt?.toISOString() ?? null, subtotalCents: record.subtotalCents,
+      rewardCents: record.rewardCents as ReefmasRow["rewardCents"],
+      status: hold ? "review" : record.status as ReefmasRow["status"],
+      reason: hold ?? record.reason, label: record.label, issuedAt: record.issuedAt?.toISOString() ?? null,
+      issuedCents: record.issuedCents,
+      lastCharacters: record.lastCharacters && /^[A-Z0-9]{4}$/.test(record.lastCharacters) ? record.lastCharacters : null,
+      notification: record.notification === "sending" && (!record.notifyClaimedAt ||
+        record.notifyClaimedAt.getTime() < now.getTime() - 10 * 60_000) ? "uncertain" : record.notification as ReefmasRow["notification"],
+      notifiedAt: record.notifiedAt?.toISOString() ?? null,
+      issuance: record.issuance === "issuing" && (!record.claimedAt ||
+        record.claimedAt.getTime() < now.getTime() - 10 * 60_000) ? "uncertain" : record.issuance as ReefmasRow["issuance"],
+    };
+  }) : [];
   return {
-    rules, mode: "simulation", windowConfirmed: !!state,
+    rules, mode: current && state.liveFrom ? "live" : "simulation",
+    liveFrom: state?.liveFrom?.toISOString() ?? null, windowConfirmed: !!state,
     lastSyncAt: complete ? complete.toISOString() : null,
     pendingSync: !complete || !!state?.until || !!stale, warning: warnings.join(" ") || null, rows,
   };

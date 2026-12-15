@@ -1,38 +1,11 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { PGlite } from "@electric-sql/pglite";
-import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
-import { PrismaPg } from "@prisma/adapter-pg";
-import { PrismaClient } from "../app/generated/prisma/client";
-import { issueOnce } from "../lib/reefmas/issuance";
+import { launch, later, order, pageOf, withLedger } from "./reefmas-fixtures";
+import { processReefmasRewards } from "../lib/reefmas/issuance";
 import { evaluateReefmasOrder } from "../lib/reefmas/eligibility";
-import type { ReefmasOrder } from "../lib/reefmas/orders";
 import { coralsShop, rewardLabel, rulesFor } from "../lib/reefmas/program";
 import { readReefmasReport } from "../lib/reefmas/report";
 import { syncReefmas } from "../lib/reefmas/sync";
-
-const launch = new Date("2026-12-15T19:00:00.250Z");
-const later = (minutes: number) => new Date(launch.getTime() + minutes * 60_000);
-const money = (amount: string) => ({ shopMoney: { currencyCode: "USD", amount } });
-function order(id: number, amount = "1000.00", created = later(1)): ReefmasOrder {
-  return {
-    id: "gid://shopify/Order/" + id, name: "#" + id, createdAt: created.toISOString(),
-    updatedAt: later(1).toISOString(), cancelledAt: null, test: false, email: "test@example.com",
-    currencyCode: "USD", presentmentCurrencyCode: "USD", displayFinancialStatus: "PAID", fullyPaid: true,
-    customer: { id: "gid://shopify/Customer/42", firstName: "Jadén",
-      defaultEmailAddress: { emailAddress: "test@example.com" } },
-    currentTotalPriceSet: money(amount), netPaymentSet: money(amount), totalRefundedSet: money("0"),
-    risk: { recommendation: "ACCEPT", assessments: [{ riskLevel: "LOW" }] },
-    transactions: [{ kind: "CAPTURE", status: "SUCCESS", test: false,
-      processedAt: later(1).toISOString(), amountSet: money(amount) }],
-    lineItems: { pageInfo: { hasNextPage: false }, nodes: [{
-      product: { id: "gid://shopify/Product/1" }, currentQuantity: 1, isGiftCard: false,
-      priceAfterAllDiscountsBeforeTaxesSet: money(amount),
-    }] },
-  };
-}
-const pageOf = (...orders: ReefmasOrder[]) => async () => ({ orders, next: null });
 
 test("reference uses the card value and extends only on repeated collisions", async () => {
   const row = evaluateReefmasOrder(order(1), rulesFor(launch), later(6));
@@ -63,15 +36,7 @@ test("authenticated Corals-only report rejects unscoped and cross-store requests
 });
 
 test("forward-only worker, simulated claims and reversals in an isolated Postgres instance", { timeout: 40_000 }, async () => {
-  const database = await PGlite.create();
-  const socket = new PGLiteSocketServer({ db: database, host: "127.0.0.1", port: 0, maxConnections: 1 });
-  let client: PrismaClient | undefined;
-  try {
-    await database.exec(await readFile("prisma/migrations/20261215120000_reefmas_rewards/migration.sql", "utf8"));
-    await socket.start();
-    const db = client = new PrismaClient({
-      adapter: new PrismaPg({ connectionString: "postgresql://postgres:postgres@" + socket.getServerConn() + "/postgres", max: 1 }),
-    });
+  await withLedger(async db => {
     process.env.SHOPIFY_SHOP_DOMAIN = "macroalgaefarms.myshopify.com";
     assert.equal(await syncReefmas(db, { now: launch, page: pageOf(order(1)) }), undefined);
     assert.equal(await db.reefmasSync.count(), 0);
@@ -114,24 +79,45 @@ test("forward-only worker, simulated claims and reversals in an isolated Postgre
     assert.doesNotMatch(JSON.stringify(report), /customerId|giftCardId|claimedAt/);
     assert.equal(report.rows.find(r => r.orderId === one.id)?.orderUrl, "https://admin.shopify.com/store/corals-anonymous/orders/1");
 
+    // Use an explicitly activated fake provider with no network operations.
+    process.env.REEFMAS_ISSUANCE_ENABLED = "true";
+    process.env.REEFMAS_NOTIFICATIONS_ENABLED = "true";
+    await db.reefmasSync.update({ where: { shop: coralsShop }, data: { liveFrom: launch } });
     let calls = 0;
-    const confirm = async ({ customerId, amountCents }: { customerId: string; amountCents: number }) => {
-      calls++;
-      return { giftCardId: "gid://shopify/GiftCard/9", customerId, amountCents, currency: "USD" };
+    let notifications = 0;
+    let source = { ...one, cancelledAt: later(6).toISOString() } as typeof one;
+    let includeTwo = false;
+    const api = {
+      clock: () => later(7),
+      read: async (id: string) => id === one.id ? source : includeTwo ? two : null,
+      access: async () => ({ shop: coralsShop, currency: "USD", canIssue: true, canRead: true }),
+      inspect: async () => "clear" as const,
+      create: async ({ customerId, amountCents, orderId, code }: {
+        customerId: string; amountCents: number; orderId: string; code: string;
+      }) => {
+        calls++;
+        if (orderId === two.id) throw new Error("timeout");
+        return { giftCardId: "gid://shopify/GiftCard/9", customerId, amountCents,
+          currency: "USD", lastCharacters: code.slice(-4) };
+      },
+      verify: async () => true,
+      notify: async () => { notifications++; return true; },
     };
-    const cancelled = { ...one, cancelledAt: later(6).toISOString() };
-    assert.equal(await issueOnce(db, one.id, confirm, { now: later(7), read: async () => cancelled }), "blocked");
-    assert.equal(await issueOnce(db, one.id, confirm, { now: later(7), read: async () => order(1, "550") }), "blocked");
+    const run = () => processReefmasRewards(db, api);
+    await run();
+    source = order(1, "550");
+    await run();
     assert.equal(calls, 0);
-    const claim = () => issueOnce(db, one.id, confirm, { now: later(7), read: async () => one });
-    assert.deepEqual((await Promise.all([claim(), claim()])).sort(), ["blocked", "issued"]);
-    assert.equal(await claim(), "blocked");
+    source = one;
+    await Promise.all([run(), run()]);
+    await run();
     assert.equal(calls, 1);
-    const unsure = () => issueOnce(db, two.id, async () => { calls++; throw new Error("timeout"); },
-      { now: later(7), read: async () => two });
-    assert.equal(await unsure(), "uncertain");
-    assert.equal(await unsure(), "blocked");
+    assert.equal(notifications, 1);
+    includeTwo = true;
+    await run();
+    await run();
     assert.equal(calls, 2);
+    assert.equal(notifications, 1);
 
     const refunded = { ...one, displayFinancialStatus: "REFUNDED", updatedAt: later(8).toISOString() };
     await syncReefmas(db, { now: later(8), page: pageOf(refunded, two, order(6, "550")) });
@@ -164,9 +150,5 @@ test("forward-only worker, simulated claims and reversals in an isolated Postgre
     assert.equal((await snap(1500)).rows.find(r => r.orderName === "#8")?.status, "review");
     await syncReefmas(db, { now: later(1505), page: pageOf(), order: async () => order(8) });
     assert.equal((await snap(1505)).rows.find(r => r.orderName === "#8")?.status, "eligible");
-  } finally {
-    await client?.$disconnect();
-    await socket.stop();
-    await database.close();
-  }
+  });
 });

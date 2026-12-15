@@ -17,11 +17,12 @@ function order(id, patch) {
     createdAt, paidAt, updatedAt: paidAt, readyAt: issuedAt,
     firstName: "Fern", email: "fern-" + id + "@example.com", subtotalCents: 82599, rewardCents: 5000,
     label: null, issuedAt: null, issuedCents: 0, issuance: "none", reason: "Ready to issue", status: "eligible",
+    notification: "none", notifiedAt: null, lastCharacters: null,
     ...patch,
   };
 }
 const report = {
-  mode: "simulation", windowConfirmed: true, lastSyncAt: issuedAt,
+  mode: "simulation", windowConfirmed: true, liveFrom: null, lastSyncAt: issuedAt,
   warning: "Gift card access is unavailable in Shopify.", pendingSync: false,
   rules: { startsAt: "2026-12-10T08:00:00Z", endsAt: "2026-12-26T08:00:00Z", discounts: "all", timing: "paid" },
   rows: [
@@ -31,6 +32,18 @@ const report = {
     order(104, { status: "excluded", reason: "Fully refunded", issuance: "issued", issuedAt, issuedCents: 5000, rewardCents: 0, subtotalCents: 0 }),
     order(105, { status: "waiting", reason: "Five minutes after full payment" }),
     order(106, { issuance: "uncertain", email: "a.very.long.customer.email.for.a.narrow.mobile.display@example.com" }),
+  ],
+};
+const card = { issuance: "issued", issuedAt, issuedCents: 5000 };
+const live = {
+  ...report, mode: "live", liveFrom: createdAt, warning: null, lastSyncAt: "2026-12-16T00:16:00Z",
+  rows: [
+    order(201, { ...card, notification: "accepted", notifiedAt: "2026-12-16T00:15:00Z",
+      label: "FERN50-005", lastCharacters: "Y8A2" }),
+    order(202, { ...card, notification: "pending" }),
+    order(203, { ...card, notification: "sending" }),
+    order(204, { ...card, notification: "uncertain", lastCharacters: "UNEXPECTEDVALUE" }),
+    order(205, { createdAt: "2026-12-16T00:04:59Z", status: "review", reason: "Before automatic issuance. Review separately." }),
   ],
 };
 
@@ -97,11 +110,14 @@ const report = {
     assert.match(await page.locator(".rr-rules p").innerText(), /all discounts.*shipping.*tax.*protection.*gift card.*five minutes/i);
     await page.locator(".rr-rules summary").click();
 
-    for (const width of [1210, 940, 790, 390, 320]) {
-      await page.setViewportSize({ width, height: 900 });
-      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Overflow at " + width);
-      assert.ok(await rows.evaluateAll(elements => elements.every(el => el.scrollWidth <= el.clientWidth + 1)));
+    async function checkWidths() {
+      for (const width of [1210, 940, 790, 390, 320]) {
+        await page.setViewportSize({ width, height: 900 });
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Overflow at " + width);
+        assert.ok(await rows.evaluateAll(elements => elements.every(el => el.scrollWidth <= el.clientWidth + 1)));
+      }
     }
+    await checkWidths();
     for (const [value, n] of [["Needs review", 3], ["Waiting", 1], ["Qualified", 3], ["Issued", 2]]) {
       await filter.selectOption(value);
       assert.equal(await rows.count(), n);
@@ -120,7 +136,28 @@ const report = {
     await refresh.click();
     await page.getByText(/Showing the last available report/).waitFor();
     assert.equal(await rows.count(), 6);
-    result = { ...report, mode: "live", windowConfirmed: true, warning: null, rows: [] };
+    result = live;
+    await refresh.click();
+    await page.getByText(/Automatic issuance began/).waitFor();
+    assert.match(await page.locator(".rr-period").textContent(), /Tracking Dec 10.*25, 2026/);
+    assert.match(await page.locator(".rr-workspace > .rr-note").innerText(), /Dec 15, 4:05 PM PT.*Earlier orders/);
+    assert.match(await page.locator(".rr-orders .rr-note").innerText(), /Delivery is unverified/);
+    assert.match(await rows.first().innerText(), /•••• Y8A2[\s\S]+Ref FERN50-005[\s\S]+Shopify accepted the email request\s+Dec 15, 4:15 PM PT/);
+    assert.match(await rows.nth(1).innerText(), /Email request pending/);
+    assert.match(await rows.nth(2).innerText(), /Requesting email from Shopify/);
+    assert.match(await rows.nth(3).innerText(), /Needs review[\s\S]+Email request unconfirmed/);
+    assert.match(await rows.nth(4).innerText(), /Needs review[\s\S]+Before automatic issuance/);
+    assert.doesNotMatch(await page.locator(".rr-workspace").innerHTML(), /UNEXPECTEDVALUE|email delivered|email sent/i);
+    assert.match(await page.locator(".rr-totals article").last().innerText(), /Needs review\s*2\s*0 unconfirmed cards · 1 unconfirmed email request/);
+    await checkWidths();
+    await filter.selectOption("Needs review");
+    assert.equal(await rows.count(), 2);
+    assert.match(await rows.first().innerText(), /#204/);
+    assert.match(await rows.last().innerText(), /#205/);
+    await filter.selectOption("Issued");
+    assert.equal(await rows.count(), 4);
+    await filter.selectOption("All orders");
+    result = { ...live, rows: [] };
     await refresh.click();
     await page.getByText("No relevant orders in this period.").waitFor();
     assert.equal(await page.locator(".mk-status").innerText(), "Live");
@@ -128,7 +165,7 @@ const report = {
     await page.getByText("Corals Anonymous only").waitFor();
     assert.equal(await tab.count(), 0);
     assert.equal(await page.locator(".rr-workspace").count(), 0);
-    assert.deepEqual(requests, Array(3).fill("GET /api/marketing/reefmas-rewards?brand=" + corals));
+    assert.deepEqual(requests, Array(4).fill("GET /api/marketing/reefmas-rewards?brand=" + corals));
     assert.deepEqual(errors, []);
     console.log("Reefmas read-only report, eligibility vs issuance, Pacific times, filters, responsive layouts and brand isolation passed.");
   } finally {

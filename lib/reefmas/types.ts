@@ -28,12 +28,16 @@ export type ReefmasRow = Omit<ReefmasEvaluation, "relevant" | "customerId"> & {
   label: string | null; // personalized card identifier, never the redemption code
   issuedAt: string | null;
   issuedCents: number;
+  lastCharacters: string | null;
+  notification: "none" | "pending" | "sending" | "accepted" | "uncertain";
+  notifiedAt: string | null;
   issuance: "none" | "issuing" | "issued" | "uncertain";
 };
 
 export type ReefmasReport = {
   rules: ReefmasRules;
   mode: "simulation" | "live";
+  liveFrom: string | null;
   windowConfirmed: boolean;
   lastSyncAt: string | null;
   pendingSync: boolean;

@@ -123,7 +123,7 @@ async function main() {
     try {
       await run(process.execPath, [runner, "scripts/run-reefmas-rewards.ts"]);
     } catch {
-      console.error("[scheduled] Reefmas simulation did not refresh. The prior report remains available.");
+      console.error("[scheduled] Reefmas check did not complete. The prior report remains available.");
     }
   }
 

@@ -30,10 +30,18 @@ function Timestamp({ value }: { value: string }) {
 
 const statusName = { eligible: "Qualified", waiting: "Waiting", review: "Needs review", excluded: "Excluded" };
 const issuanceName = { none: "Not issued", issuing: "Issuing", issued: "Issued", uncertain: "Unconfirmed" };
+const notificationName = {
+  none: "No email requested",
+  pending: "Email request pending",
+  sending: "Requesting email from Shopify",
+  accepted: "Shopify accepted the email request",
+  uncertain: "Email request unconfirmed. Check Shopify.",
+};
 const qualified = (row: ReefmasRow) => row.status === "eligible";
 const issued = (row: ReefmasRow) => row.issuance === "issued";
 const changed = (row: ReefmasRow) => issued(row) && row.rewardCents !== row.issuedCents;
-const review = (row: ReefmasRow) => row.status === "review" || row.issuance === "uncertain" || changed(row) || (issued(row) && !qualified(row));
+const review = (row: ReefmasRow) => row.status === "review" || row.issuance === "uncertain" ||
+  row.notification === "uncertain" || changed(row) || (issued(row) && !qualified(row));
 const filters: Record<string, (row: ReefmasRow) => boolean> = {
   "All orders": () => true, "Qualified": qualified, "Issued": issued, "Needs review": review,
   "Waiting": row => row.status === "waiting", "Excluded": row => row.status === "excluded",
@@ -46,13 +54,15 @@ function Totals({ rows }: { rows: ReefmasRow[] }) {
   const eligibleValue = eligible.reduce((total, row) => total + row.rewardCents, 0);
   const issuedValue = cards.reduce((total, row) => total + row.issuedCents, 0);
   const uncertain = rows.filter(row => row.issuance === "uncertain").length;
+  const emails = rows.filter(row => row.notification === "uncertain").length;
   return <div className="rr-totals" role="group" aria-label="All orders in the promotion">
     <article><span>Qualified orders</span><strong>{count(eligible.length)}</strong>
       <small>{money(eligibleValue)} in rewards, including those already issued</small></article>
     <article><span>Cards issued</span><strong>{count(cards.length)}</strong>
       <small>{money(issuedValue)} issued in Shopify</small></article>
     <article><span>Needs review</span><strong>{count(rows.filter(review).length)}</strong>
-      <small>{count(uncertain)} unconfirmed {uncertain === 1 ? "card" : "cards"}</small></article>
+      <small>{count(uncertain)} unconfirmed {uncertain === 1 ? "card" : "cards"}
+        {emails > 0 && <> · {count(emails)} unconfirmed email {emails === 1 ? "request" : "requests"}</>}</small></article>
   </div>;
 }
 
@@ -79,8 +89,14 @@ function Order({ row }: { row: ReefmasRow }) {
     </td>
     <td className="rr-card">
       <span className="rr-tag" data-tone={row.issuance}>{issuanceName[row.issuance]}{issued(row) && " · " + money(row.issuedCents)}</span>
-      {row.label && <code>{row.label}</code>}
+      {issued(row) && row.lastCharacters && /^[A-Z0-9]{4}$/.test(row.lastCharacters) &&
+        <small className="rr-mask">•••• {row.lastCharacters}</small>}
       {issued(row) && row.issuedAt && <small><Timestamp value={row.issuedAt} /></small>}
+      {row.label && <small>Ref <code>{row.label}</code></small>}
+      {issued(row) && <small className="rr-notification" data-tone={row.notification}>
+        {notificationName[row.notification]}
+        {row.notification === "accepted" && row.notifiedAt && <> <Timestamp value={row.notifiedAt} /></>}
+      </small>}
       {changed(row) && row.status !== "review" && <small>The current order no longer matches the issued card.</small>}
       {row.issuance === "uncertain" && <small>Check the card in Shopify.</small>}
     </td>
@@ -99,7 +115,7 @@ function Orders({ report }: { report: ReefmasReport }) {
       <h2>Orders <span role="status">{count(matches.length)} of {count(report.rows.length)}</span></h2>
       <label className="rr-search">
         <Search size={16} aria-hidden="true" />
-        <input type="search" aria-label="Search by order, name, email or card label" placeholder="Order, name, email or card label"
+        <input type="search" aria-label="Search by order, name, email or reference" placeholder="Order, name, email or reference"
           value={query} onChange={event => setQuery(event.target.value)} />
       </label>
       <select value={filter} aria-label="Filter orders by status" onChange={event => setFilter(event.target.value)}>
@@ -107,7 +123,8 @@ function Orders({ report }: { report: ReefmasReport }) {
       </select>
     </div>
     {matches.length > 0 ? <>
-      <p className="rr-note">Card labels are for reference only. Customers redeem cards with their private Shopify code.</p>
+      <p className="rr-note">Refs are internal. Customers redeem cards with their private Shopify code.
+        {report.rows.some(row => row.notification === "accepted") && " Shopify confirms email requests. Delivery is unverified."}</p>
       <table aria-label="Reefmas order details">
         <thead><tr>{["Order", "Customer", "Eligible subtotal", "Tier", "Qualification", "Gift card"].map(name => <th key={name} scope="col">{name}</th>)}</tr></thead>
         <tbody>{matches.map(row => <Order key={row.orderId} row={row} />)}</tbody>
@@ -151,13 +168,14 @@ function Report() {
     {error && <div role="alert" className="mk-alert">{error}{report && " Showing the last available report."}</div>}
     {report && <>
       <div className="rr-period">
-        <span>{report.windowConfirmed ? windowLabel(report.rules) + " · Pacific time" : "Starts with the first Shopify scan"}</span>
+        <span>{report.windowConfirmed ? "Tracking " + windowLabel(report.rules) + " · Pacific time" : "Tracking starts with the first Shopify scan"}</span>
         <span><Clock3 size={14} aria-hidden="true" />
           {report.pendingSync && "Sync pending · "}
           {report.lastSyncAt ? <>Last sync <Timestamp value={report.lastSyncAt} /></> : "No sync yet"}
         </span>
       </div>
       {report.mode === "simulation" && <p className="rr-note">Tracking new orders only. No gift cards or emails are being sent.</p>}
+      {report.liveFrom && <p className="rr-note">Automatic issuance began <Timestamp value={report.liveFrom} />. Earlier orders require separate review.</p>}
       {report.warning && <p className="rr-warning" role="alert"><CircleAlert size={17} aria-hidden="true" />{report.warning}</p>}
       <div className="rr-summary">
         <Totals rows={report.rows} />

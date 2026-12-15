@@ -1,5 +1,16 @@
 # Reef Ops / Our Klaviyo — account-switch handoff
 
+### Corals Anonymous Reefmas automation preparation — December 15, 2026
+
+Keep issuance and customer notifications disabled. Production currently tracks orders in simulation. This change prepares the worker and ledger locally. The reward email design and launch decision are still pending. Never send a real customer message or issue a funded card as a test without separate authorization.
+
+- The tracking cutoff in `ReefmasSync.startsAt` is independent of `liveFrom`. The first healthy, fully enabled worker tick establishes the latter. A disabled tick clears the active boundary. Re-enabling starts a new window. Pre-activation orders are excluded from automatic issuance even if paid or edited later. Review earlier rewards separately.
+- The existing primary Corals app needs gift card read/write access and its existing customer and order permissions. Check with `npm run reefmas:access` from a configured worker environment. The command reads shop identity, currency and installed app scopes only. The Checkout Protection app and Macroalgae Farms are separate.
+- Apply the additive migration before running this worker. Keep `REEFMAS_ISSUANCE_ENABLED` and `REEFMAS_NOTIFICATIONS_ENABLED` unset. Only a future approved launch with both set to the exact value `true` and a working Corals USD preflight permits creation. No dashboard action can enable either. Check the approved notification design, credentials, live period and end-to-end redemption in a test store before launch. The current transport uses Shopify's gift card notification to the assigned customer. A request accepted by Shopify does not establish inbox delivery. No Resend marketing flow or profile change is involved.
+- Each claim rechecks the order and customer. The pre-creation search checks the assigned customer's existing cards for the order reference or ambiguous manual awards. A reward issued separately without a matching customer cannot reliably be discovered. Avoid parallel manual issuance. Never rerun an interrupted request without reconciling it against Shopify.
+- The redeemable code uses up to five normalized first-name letters (fallback REEF), the reward value, and twelve cryptographically random characters. Send it only to Shopify at creation. Keep the old short label solely as an internal reference. The ledger stores the card ID, requested and confirmed amounts, last four characters and notification state. A missing confirmation, reused card, reassignment, changed recipient or refund goes to review. A pending email can resume without recreating a card. Never store an unmasked code in app data or logs.
+- Isolated checks use both ledger migrations, synthetic order data, and intercepted Shopify requests for creation and notification. Run `npm run marketing:test`, `node scripts/reefmas-rewards.browser.test.cjs` and `npm run build:check`. No live credentials are required.
+
 ### Corals Anonymous Reefmas rewards simulation — December 15, 2026
 
 - User wants logic and verification first. The Corals-only Rewards tab at `/our-klaviyo/rewards?brand=corals-anonymous` reads a private ledger using an authenticated GET. This release has no live issuer, send action, gift-card code storage, or connection to marketing consent or sending. No changes to Macroalgae Farms.
