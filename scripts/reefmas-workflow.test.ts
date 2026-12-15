@@ -119,6 +119,10 @@ test("isolated Shopify transport from order through card and notification, with 
     assert.deepEqual(result, { enabled: true, issued: 1, notifications: 1 });
     assert.deepEqual(history.filter(s => s !== "access"), ["inspect", "order", "create", "verify", "order", "notify"]);
     assert.match(generated, /^REEF50[A-Z0-9]{12}$/);
+    const firstCard = card as Record<string, unknown> | null;
+    assert.ok(firstCard);
+    assert.equal(firstCard.note, "Reefmas 2026 | " + paid.id);
+    assert.ok((await report()).rows.every(row => !("label" in row)));
     assert.equal((await report()).rows[0].lastCharacters, generated.slice(-4));
     assert.equal((await report()).rows[0].notification, "accepted");
     assert.equal((await report()).rows[0].issuedCents, 5000);
@@ -130,12 +134,14 @@ test("isolated Shopify transport from order through card and notification, with 
 
     // A manually granted reward for another order must be reviewed.
     selected = { ...paid, id: "gid://shopify/Order/3", name: "#3003" };
-    existing = [{ ...card, id: "gid://shopify/GiftCard/999", note: "Manual reward for #3003" }];
+    existing = [{ ...firstCard, id: "gid://shopify/GiftCard/999", note: "Manual reward for #3003" }];
     await scan(19, selected);
     await run();
     assert.equal((await report()).rows.find(r => r.orderName === "#3003")?.status, "review");
     assert.equal(history.filter(s => s === "create").length, 1);
-    existing = [];
+    // Another qualifying order for the same customer can receive its own
+    // reward, even when Shopify returns the previously issued card.
+    existing = [firstCard];
     notifyResult = false;
     card = null;
     selected = { ...paid, id: "gid://shopify/Order/4", name: "#4" };

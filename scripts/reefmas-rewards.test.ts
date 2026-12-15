@@ -2,16 +2,28 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launch, later, order, pageOf, withLedger } from "./reefmas-fixtures";
 import { processReefmasRewards } from "../lib/reefmas/issuance";
-import { evaluateReefmasOrder } from "../lib/reefmas/eligibility";
-import { coralsShop, rewardLabel, rulesFor } from "../lib/reefmas/program";
+import { coralsShop } from "../lib/reefmas/program";
 import { readReefmasReport } from "../lib/reefmas/report";
 import { syncReefmas } from "../lib/reefmas/sync";
 
-test("reference uses the card value and extends only on repeated collisions", async () => {
-  const row = evaluateReefmasOrder(order(1), rulesFor(launch), later(6));
-  assert.equal(await rewardLabel(row, async () => true, () => 842), "JADEN100-842");
-  assert.equal(await rewardLabel({ ...row, firstName: "", rewardCents: 5000 },
-    async candidate => candidate !== "REEF50-007", () => 7), "REEF50-0007");
+test("the order ID survives a tier change and legacy simulation labels stay private", async () => {
+  process.env.SHOPIFY_SHOP_DOMAIN = coralsShop;
+  await withLedger(async db => {
+    const first = order(1);
+    await syncReefmas(db, { now: launch, page: pageOf() });
+    await syncReefmas(db, { now: later(6), page: pageOf(first) });
+    // Reproduce a row from the original simulator in the disposable database.
+    await db.$executeRaw`UPDATE "ReefmasReward" SET "label" = 'JADEN100-842' WHERE "orderId" = ${first.id}`;
+    const edited = { ...order(1, "550"), updatedAt: later(7).toISOString() };
+    const second = order(2, "550");
+    await syncReefmas(db, { now: later(8), page: pageOf(edited, second) });
+    const { rows } = await readReefmasReport(db, later(8));
+    assert.deepEqual(rows.map(r => r.orderId).sort(), [first.id, second.id]);
+    assert.ok(rows.every(r => r.rewardCents === 5000 && r.lastCharacters === null));
+    assert.doesNotMatch(JSON.stringify(rows), /"label"|JADEN100-842/);
+    const stored = await db.$queryRaw<{ label: string | null }[]>`SELECT "label" FROM "ReefmasReward" ORDER BY "orderId"`;
+    assert.deepEqual(stored, [{ label: "JADEN100-842" }, { label: null }]);
+  });
 });
 
 test("authenticated Corals-only report rejects unscoped and cross-store requests before any query", async () => {
@@ -57,7 +69,7 @@ test("forward-only worker, simulated claims and reversals in an isolated Postgre
     assert.equal(partial.rows.length, 1);
     assert.equal(partial.rows[0].status, "waiting");
     assert.equal(partial.rows[0].readyAt, later(6).toISOString());
-    const label = partial.rows[0].label;
+    assert.equal(partial.rows[0].orderId, one.id);
     await assert.rejects(syncReefmas(db, { now: later(3), page: async () => {
       throw new Error("secret-must-never-appear");
     } }), /incomplete/);
@@ -73,10 +85,9 @@ test("forward-only worker, simulated claims and reversals in an isolated Postgre
     assert.equal(report.mode, "simulation");
     assert.equal(report.rules.startsAt, launch.toISOString());
     assert.equal(report.rows.length, 2);
-    assert.equal(report.rows.find(r => r.orderId === one.id)?.label, label);
-    assert.notEqual(report.rows.find(r => r.orderId === two.id)?.label, label);
+    assert.deepEqual(report.rows.map(r => r.orderId).sort(), [one.id, two.id]);
     assert.ok(report.rows.every(row => row.status === "eligible" && row.issuance === "none"));
-    assert.doesNotMatch(JSON.stringify(report), /customerId|giftCardId|claimedAt/);
+    assert.doesNotMatch(JSON.stringify(report), /customerId|giftCardId|claimedAt|"label"/);
     assert.equal(report.rows.find(r => r.orderId === one.id)?.orderUrl, "https://admin.shopify.com/store/corals-anonymous/orders/1");
 
     // Use an explicitly activated fake provider with no network operations.
@@ -126,10 +137,10 @@ test("forward-only worker, simulated claims and reversals in an isolated Postgre
     assert.equal(issued.issuance, "issued");
     assert.equal(issued.issuedCents, 10000);
     assert.equal(issued.status, "review");
-    assert.equal(issued.label, label);
+    assert.match(issued.lastCharacters!, /^[A-Z0-9]{4}$/);
     assert.equal(final.rows.find(r => r.orderId === two.id)?.issuance, "uncertain");
-    assert.match(final.rows.find(r => r.orderName === "#6")!.label!, /^JADEN50-\d{3}$/);
-    assert.doesNotMatch(JSON.stringify(final), /GiftCard\/9/);
+    assert.equal(final.rows.find(r => r.orderName === "#6")?.rewardCents, 5000);
+    assert.doesNotMatch(JSON.stringify(final), /GiftCard\/9|"label"/);
     await syncReefmas(db, { now: later(12), page: pageOf(one, before, order(6, "490")) });
     const replay = await snap(12);
     assert.equal(replay.rows.find(r => r.orderId === one.id)?.status, "review");

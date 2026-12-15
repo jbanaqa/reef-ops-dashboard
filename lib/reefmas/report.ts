@@ -35,9 +35,10 @@ export async function readReefmasReport(db: PrismaClient, now = new Date()): Pro
       readyAt: record.readyAt?.toISOString() ?? null, subtotalCents: record.subtotalCents,
       rewardCents: record.rewardCents as ReefmasRow["rewardCents"],
       status: hold ? "review" : record.status as ReefmasRow["status"],
-      reason: hold ?? record.reason, label: record.label, issuedAt: record.issuedAt?.toISOString() ?? null,
+      reason: hold ?? record.reason, issuedAt: record.issuedAt?.toISOString() ?? null,
       issuedCents: record.issuedCents,
-      lastCharacters: record.lastCharacters && /^[A-Z0-9]{4}$/.test(record.lastCharacters) ? record.lastCharacters : null,
+      lastCharacters: record.issuance === "issued" && record.lastCharacters && /^[A-Z0-9]{4}$/.test(record.lastCharacters)
+        ? record.lastCharacters : null,
       notification: record.notification === "sending" && (!record.notifyClaimedAt ||
         record.notifyClaimedAt.getTime() < now.getTime() - 10 * 60_000) ? "uncertain" : record.notification as ReefmasRow["notification"],
       notifiedAt: record.notifiedAt?.toISOString() ?? null,

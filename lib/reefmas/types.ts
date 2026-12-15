@@ -25,7 +25,6 @@ export type ReefmasEvaluation = {
 
 export type ReefmasRow = Omit<ReefmasEvaluation, "relevant" | "customerId"> & {
   orderUrl: string;
-  label: string | null; // personalized card identifier, never the redemption code
   issuedAt: string | null;
   issuedCents: number;
   lastCharacters: string | null;

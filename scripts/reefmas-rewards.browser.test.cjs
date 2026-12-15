@@ -16,7 +16,7 @@ function order(id, patch) {
     orderUrl: "https://admin.shopify.com/store/example/orders/" + id,
     createdAt, paidAt, updatedAt: paidAt, readyAt: issuedAt,
     firstName: "Fern", email: "fern-" + id + "@example.com", subtotalCents: 82599, rewardCents: 5000,
-    label: null, issuedAt: null, issuedCents: 0, issuance: "none", reason: "Ready to issue", status: "eligible",
+    issuedAt: null, issuedCents: 0, issuance: "none", reason: "Ready to issue", status: "eligible",
     notification: "none", notifiedAt: null, lastCharacters: null,
     ...patch,
   };
@@ -26,8 +26,9 @@ const report = {
   warning: "Gift card access is unavailable in Shopify.", pendingSync: false,
   rules: { startsAt: "2026-12-10T08:00:00Z", endsAt: "2026-12-26T08:00:00Z", discounts: "all", timing: "paid" },
   rows: [
+    // Ignore obsolete references even if an older report includes them.
     order(101, { firstName: "Morgan", label: "MORGAN100-842", issuedCents: 10000, issuedAt, issuance: "issued", subtotalCents: 105000, rewardCents: 10000 }),
-    order(102, { label: "FERN50-005" }),
+    order(102, { lastCharacters: "Z9K5" }),
     order(103, { status: "review", reason: "Check Shopify risk assessment", firstName: "", email: "" }),
     order(104, { status: "excluded", reason: "Fully refunded", issuance: "issued", issuedAt, issuedCents: 5000, rewardCents: 0, subtotalCents: 0 }),
     order(105, { status: "waiting", reason: "Five minutes after full payment" }),
@@ -38,8 +39,7 @@ const card = { issuance: "issued", issuedAt, issuedCents: 5000 };
 const live = {
   ...report, mode: "live", liveFrom: createdAt, warning: null, lastSyncAt: "2026-12-16T00:16:00Z",
   rows: [
-    order(201, { ...card, notification: "accepted", notifiedAt: "2026-12-16T00:15:00Z",
-      label: "FERN50-005", lastCharacters: "Y8A2" }),
+    order(201, { ...card, notification: "accepted", notifiedAt: "2026-12-16T00:15:00Z", lastCharacters: "Y8A2" }),
     order(202, { ...card, notification: "pending" }),
     order(203, { ...card, notification: "sending" }),
     order(204, { ...card, notification: "uncertain", lastCharacters: "UNEXPECTEDVALUE" }),
@@ -105,7 +105,8 @@ const live = {
     assert.match(await rows.first().innerText(), /Dec 15, 4:14 PM PT/);
     assert.equal(await rows.first().getByRole("link").getAttribute("href"), report.rows[0].orderUrl);
     assert.match(await rows.nth(3).innerText(), /Fully refunded[\s\S]+Issued · \$50/);
-    assert.match(await page.locator(".rr-orders .rr-note").innerText(), /private Shopify code/);
+    assert.doesNotMatch(await page.locator(".rr-orders").innerHTML(), /MORGAN100-842|Z9K5|reference|refs are internal/i);
+    assert.match(await search.getAttribute("aria-label"), /order, name, email or last 4/i);
     await page.locator(".rr-rules summary").click();
     assert.match(await page.locator(".rr-rules p").innerText(), /all discounts.*shipping.*tax.*protection.*gift card.*five minutes/i);
     await page.locator(".rr-rules summary").click();
@@ -126,10 +127,14 @@ const live = {
     await page.getByText("No orders match these filters.").waitFor();
     await filter.selectOption("All orders");
     assert.equal(await rows.count(), 1);
-    for (const keyword of ["#101", "morgan", "morgan100-842"]) {
+    for (const keyword of ["#101", "morgan", "fern-101@example.com"]) {
       await search.fill(keyword);
       assert.equal(await rows.count(), 1);
       assert.match(await rows.first().innerText(), /#101/);
+    }
+    for (const keyword of ["morgan100-842", "Z9K5"]) {
+      await search.fill(keyword);
+      assert.equal(await rows.count(), 0);
     }
     await search.fill("");
     result = null;
@@ -142,7 +147,7 @@ const live = {
     assert.match(await page.locator(".rr-period").textContent(), /Tracking Dec 10.*25, 2026/);
     assert.match(await page.locator(".rr-workspace > .rr-note").innerText(), /Dec 15, 4:05 PM PT.*Earlier orders/);
     assert.match(await page.locator(".rr-orders .rr-note").innerText(), /Delivery is unverified/);
-    assert.match(await rows.first().innerText(), /•••• Y8A2[\s\S]+Ref FERN50-005[\s\S]+Shopify accepted the email request\s+Dec 15, 4:15 PM PT/);
+    assert.match(await rows.first().innerText(), /•••• Y8A2[\s\S]+Shopify accepted the email request\s+Dec 15, 4:15 PM PT/);
     assert.match(await rows.nth(1).innerText(), /Email request pending/);
     assert.match(await rows.nth(2).innerText(), /Requesting email from Shopify/);
     assert.match(await rows.nth(3).innerText(), /Needs review[\s\S]+Email request unconfirmed/);
@@ -150,6 +155,12 @@ const live = {
     assert.doesNotMatch(await page.locator(".rr-workspace").innerHTML(), /UNEXPECTEDVALUE|email delivered|email sent/i);
     assert.match(await page.locator(".rr-totals article").last().innerText(), /Needs review\s*2\s*0 unconfirmed cards · 1 unconfirmed email request/);
     await checkWidths();
+    await search.fill(" y8a2 ");
+    assert.equal(await rows.count(), 1);
+    assert.match(await rows.first().innerText(), /#201/);
+    await search.fill("UNEXPECTEDVALUE");
+    assert.equal(await rows.count(), 0);
+    await search.fill("");
     await filter.selectOption("Needs review");
     assert.equal(await rows.count(), 2);
     assert.match(await rows.first().innerText(), /#204/);

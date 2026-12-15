@@ -24,7 +24,8 @@ model ReefmasReward {
   rewardCents    Int
   status         String
   reason         String
-  label          String?
+  // Unused simulation data. Leave the nullable column intact for older deployments.
+  label          String?   @ignore
   issuance       String    @default("none")
   claimedAt      DateTime?
   claimedCents   Int       @default(0)

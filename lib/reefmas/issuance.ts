@@ -52,7 +52,7 @@ async function claim(db: PrismaClient, row: ReefmasReward, liveFrom: Date, at: D
     if (locked.count !== 1 || !available()) return false;
     const claimed = await tx.reefmasReward.updateMany({
       where: { shop, orderId: row.orderId, status: "eligible", reviewHold: null, customerId: row.customerId,
-        email: row.email, orderUpdatedAt: row.orderUpdatedAt, label: row.label, createdAt: row.createdAt,
+        email: row.email, orderUpdatedAt: row.orderUpdatedAt, firstName: row.firstName, createdAt: row.createdAt,
         readyAt: { lte: at }, rewardCents: row.rewardCents, subtotalCents: row.subtotalCents,
         ...(notify ? { issuance: "issued", notification: "pending", giftCardId: row.giftCardId,
           issuedCents: row.rewardCents, lastCharacters: row.lastCharacters }
@@ -65,12 +65,12 @@ async function claim(db: PrismaClient, row: ReefmasReward, liveFrom: Date, at: D
 }
 
 async function issueOnce(db: PrismaClient, row: ReefmasReward, liveFrom: Date, api: Provider) {
-  const { orderId, orderName, customerId, label, createdAt, rewardCents: amountCents } = row;
-  if (!label || !customerId || (amountCents !== 5000 && amountCents !== 10000)) return false;
+  const { orderId, orderName, customerId, createdAt, rewardCents: amountCents } = row;
+  if (!customerId || (amountCents !== 5000 && amountCents !== 10000)) return false;
   const others = await db.reefmasReward.findMany({ where: {
     shop, customerId, issuance: "issued", giftCardId: { not: null }, orderId: { not: orderId },
   }, select: { giftCardId: true } });
-  const match = await api.inspect({ orderId, orderName, customerId, label, createdAt, amountCents,
+  const match = await api.inspect({ orderId, orderName, customerId, createdAt, amountCents,
     knownIds: others.map(other => other.giftCardId!) });
   if (match !== "clear") {
     await hold(db, row, match === "existing" ? "A Shopify card already references this order."
@@ -83,7 +83,7 @@ async function issueOnce(db: PrismaClient, row: ReefmasReward, liveFrom: Date, a
   const where = { shop, orderId, issuance: "issuing", claimedAt };
   try {
     const code = redemptionCode(row.firstName, amountCents);
-    const result = await api.create({ orderId, customerId, label, amountCents, code });
+    const result = await api.create({ orderId, customerId, amountCents, code });
     if (result.customerId === customerId && result.amountCents === amountCents && result.currency === "USD" &&
         result.lastCharacters === code.slice(-4) && /^gid:\/\/shopify\/GiftCard\/[1-9]\d*$/.test(result.giftCardId)) {
       const saved = await db.reefmasReward.updateMany({ where, data: {
@@ -102,9 +102,9 @@ async function issueOnce(db: PrismaClient, row: ReefmasReward, liveFrom: Date, a
 // The customer notification is a separate claim. An interrupted request must
 // be reconciled, never blindly repeated. A pending notification can resume.
 async function notifyOnce(db: PrismaClient, row: ReefmasReward, liveFrom: Date, api: Provider) {
-  const { giftCardId, orderId, customerId, label, lastCharacters, issuedCents: amountCents } = row;
-  if (!giftCardId || !customerId || !label || !lastCharacters || !amountCents ||
-      !await api.verify({ giftCardId, customerId, orderId, label, lastCharacters, amountCents })) {
+  const { giftCardId, orderId, customerId, lastCharacters, issuedCents: amountCents } = row;
+  if (!giftCardId || !customerId || !lastCharacters || !amountCents ||
+      !await api.verify({ giftCardId, customerId, orderId, lastCharacters, amountCents })) {
     await hold(db, row, "Verify the Shopify card and owner before sending.");
     return false;
   }

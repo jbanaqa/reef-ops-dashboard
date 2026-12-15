@@ -74,7 +74,6 @@
 .rr-order a { width: fit-content; gap: 3px; text-decoration: none; font-weight: 660; }
 .rr-order a:hover { text-decoration: underline; }
 .rr-customer strong { font-weight: 600; }
-.rr-card code { color: var(--text-main); font-size: 12px; }
 .rr-orders .rr-card .rr-mask { display: inline-block; color: var(--text-main); white-space: nowrap; }
 .rr-orders .rr-card .rr-notification { margin-top: 7px; font-weight: 550; color: var(--text-main); }
 .rr-card .rr-notification time { display: block; color: var(--text-muted); font-weight: 400; }

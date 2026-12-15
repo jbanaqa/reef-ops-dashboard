@@ -6,14 +6,14 @@ import { coralsShop } from "../lib/reefmas/program";
 const shop = { myshopifyDomain: coralsShop, currencyCode: "USD" };
 const reward = {
   orderId: "gid://shopify/Order/101", customerId: "gid://shopify/Customer/7771234567890123456",
-  label: "REEF50-001", amountCents: 5000,
+  amountCents: 5000,
 };
 const history = { ...reward, createdAt: new Date("2026-12-15T16:00:00Z"), orderName: "#123", knownIds: [] };
 const details = { ...reward, giftCardId: "gid://shopify/GiftCard/47", lastCharacters: "BC45" };
 const usd = (amount: string) => ({ amount, currencyCode: "USD" });
 const issued = {
   id: details.giftCardId, customer: { id: reward.customerId }, initialValue: usd("50.0"),
-  note: "Reefmas 2026 | " + reward.orderId + " | " + reward.label, order: null,
+  note: "Reefmas 2026 | " + reward.orderId, order: null,
   recipientAttributes: null, balance: usd("50.00"), enabled: true, expiresOn: null, lastCharacters: "bc45",
 };
 const manual = {
@@ -63,6 +63,18 @@ test("scans only the customer's numeric ID, paging past a possible manual reward
   assert.match(calls[0].query, /giftCards\(first: 100, query: \$query, after: \$after\)/);
 });
 
+test("exact and legacy order markers prevent duplicate rewards even if the order was renamed", async t => {
+  const { fixture } = mockShopify(t);
+  const renamed = { ...history, orderName: "#456", knownIds: [manual.id] };
+  for (const suffix of ["", " | REEF50-001"]) {
+    fixture.data = page([{ ...manual, note: issued.note + suffix }]);
+    assert.equal(await inspectReefmasCards(renamed), "existing");
+    assert.equal(await inspectReefmasCards({ ...renamed, amountCents: 10000 }), "ambiguous");
+    fixture.data = page([{ ...manual, note: issued.note + "0" + suffix }]);
+    assert.equal(await inspectReefmasCards(renamed), "clear");
+  }
+});
+
 test("manual notes need a bounded order number, including custom literal order names", async t => {
   const { fixture } = mockShopify(t);
   const old = { ...manual, createdAt: "2026-12-15T15:59:59Z" };
@@ -99,7 +111,7 @@ test("either untracked tier since order creation needs review even without a not
 test("bad inputs and wrong store never reach customer or card lookup", async t => {
   const { calls } = mockShopify(t);
   for (const patch of [{ customerId: reward.customerId + " OR *" }, { orderId: "101" },
-    { label: "REEF100-001" }, { amountCents: 5001 }]) {
+    { orderId: reward.orderId + " | extra" }, { amountCents: 5001 }]) {
     assert.equal(await inspectReefmasCards({ ...history, ...patch }), "ambiguous");
     assert.equal(await readReefmasCard({ ...details, ...patch }), false);
   }
@@ -135,13 +147,13 @@ test("delivery requires the exact intact card issued solely to the same customer
   assert.equal(await readReefmasCard(details), true);
   assert.deepEqual(calls[0].variables, { id: issued.id });
   assert.match(calls[0].query, /recipientAttributes \{ __typename \}/);
-  const higher = { ...details, label: "REEF100-004", amountCents: 10000 };
-  fixture.data = { shop, giftCard: { ...issued, initialValue: usd("100"), balance: usd("100.00"),
-    note: "Reefmas 2026 | " + higher.orderId + " | " + higher.label } };
+  const higher = { ...details, amountCents: 10000 };
+  fixture.data = { shop, giftCard: { ...issued, initialValue: usd("100"), balance: usd("100.00") } };
   assert.equal(await readReefmasCard(higher), true);
   for (const patch of [{ id: issued.id + "7" }, { customer: null }, { customer: { id: reward.customerId + "1" } },
     { initialValue: usd("50.001") }, { initialValue: { amount: "50", currencyCode: "CAD" } },
     { balance: usd("49.99") }, { note: issued.note + "." }, { note: "#123" }, { expiresOn: "2027-01-01" },
+    { note: issued.note + "0" }, { note: issued.note + " | REEF50-001" },
     { enabled: false }, { lastCharacters: "BB45" }, { order: { id: reward.orderId } },
     { recipientAttributes: {} }, { recipientAttributes: undefined }]) {
     fixture.data = { shop, giftCard: { ...issued, ...patch } };

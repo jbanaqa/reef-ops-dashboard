@@ -5,14 +5,14 @@ import { coralsShop } from "../lib/reefmas/program";
 
 const request: ReefmasCardRequest = {
   orderId: "gid://shopify/Order/101", customerId: "gid://shopify/Customer/7",
-  label: "REEF50-001", amountCents: 5000, code: "REEF50A123B456C789",
+  amountCents: 5000, code: "REEF50A123B456C789",
 };
 const giftCardId = "gid://shopify/GiftCard/123";
 function cardFor(row = request) {
   return {
     id: giftCardId, customer: { id: row.customerId }, enabled: true, expiresOn: null,
     initialValue: { currencyCode: "USD", amount: String(row.amountCents / 100) },
-    note: "Reefmas 2026 | " + row.orderId + " | " + row.label,
+    note: "Reefmas 2026 | " + row.orderId,
     lastCharacters: row.code.slice(-4).toLowerCase(),
   };
 }
@@ -111,12 +111,12 @@ test("direct issuance fails closed for flags, shop identity, USD and runtime sco
   assert.equal(mutations.length, 0);
 });
 
-test("invalid IDs, label, tier and secret code fail before accessing Shopify", async t => {
+test("invalid IDs, tier and secret code fail before accessing Shopify", async t => {
   const { queries, mutations } = mockShopify(t);
   for (const override of [
-    { orderId: request.customerId }, { customerId: "" }, { label: "REEF100-001" }, { label: request.code },
-    { label: "REEF50-001\n" }, { amountCents: 10000 as const }, { code: "REEF100A123B456C789" },
-    { code: request.label }, { code: request.code.toLowerCase() }, { code: "SIXSIX50A123B456C789" },
+    { orderId: request.customerId }, { customerId: "" }, { orderId: request.orderId + " | extra" },
+    { amountCents: 10000 as const }, { code: "REEF100A123B456C789" },
+    { code: "REEF50-001" }, { code: request.code.toLowerCase() }, { code: "SIXSIX50A123B456C789" },
     { code: "A50SHORT" }, { code: "REEF50A123B456C78!" },
   ]) await rejected({ ...request, ...override });
   assert.equal(queries.length, 0);
@@ -126,7 +126,7 @@ test("invalid IDs, label, tier and secret code fail before accessing Shopify", a
 test("both tiers issue only to the owner and return a verified, redacted confirmation", async t => {
   const { fixture, queries, mutations } = mockShopify(t);
   const second: ReefmasCardRequest = {
-    ...request, amountCents: 10000, label: "TAYLOR100-0001", code: "TAYLO100A123B456C789",
+    ...request, orderId: "gid://shopify/Order/112233445566778899", amountCents: 10000, code: "TAYLO100A123B456C789",
   };
   for (const row of [request, second]) {
     const card = cardFor(row);
@@ -154,6 +154,7 @@ test("never accept a partial result, a different card or an unverified amount or
   const overrides = [
     { id: request.orderId }, { customer: null }, { customer: { id: "gid://shopify/Customer/42" } },
     { enabled: false }, { expiresOn: "2027-01-01" }, { note: "Other reward" },
+    { note: cardFor().note + "0" }, { note: cardFor().note + " | REEF50-001" },
     { lastCharacters: "0000" }, { lastCharacters: request.code }, { initialValue: null },
     { initialValue: { amount: "50", currencyCode: "CAD" } },
     ...["50.001", "50e0", "100", "50.00x"].map(amount => ({ initialValue: { amount, currencyCode: "USD" } })),

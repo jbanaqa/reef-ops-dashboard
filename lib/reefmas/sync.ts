@@ -3,7 +3,7 @@ import type { Prisma, PrismaClient } from "../../app/generated/prisma/client";
 import { getShopifyShopDomain } from "../shopify";
 import { evaluateReefmasOrder } from "./eligibility";
 import { readReefmasOrder, readReefmasOrders, type ReefmasOrder } from "./orders";
-import { coralsShop as shop, endsAt, rewardLabel, ruleKey, rulesFor } from "./program";
+import { coralsShop as shop, endsAt, ruleKey, rulesFor } from "./program";
 
 type SyncOptions = {
   now?: Date;
@@ -27,20 +27,12 @@ async function recordOrder(tx: Prisma.TransactionClient, order: ReefmasOrder, no
   const locked = previous && previous.issuance !== "none";
   const changed = locked && (previous.email !== email || previous.customerId !== customerId ||
     rewardCents !== (previous.issuedCents || previous.claimedCents || previous.rewardCents) || row.status !== "eligible");
-  let label = previous?.label ?? null;
-  if (!locked) {
-    if (!rewardCents) label = null;
-    else if (!label || previous?.rewardCents !== rewardCents || previous.firstName !== firstName) {
-      label = await rewardLabel(row, async candidate =>
-        !(await tx.reefmasReward.findUnique({ where: { shop_label: { shop, label: candidate } } })));
-    }
-  }
   const data = {
     orderName, orderUpdatedAt, lastSeenAt: now, createdAt: new Date(row.createdAt),
     paidAt: row.paidAt ? new Date(row.paidAt) : null, readyAt: row.readyAt ? new Date(row.readyAt) : null,
     ...(locked ? { customerId: previous.customerId, email: previous.email, firstName: previous.firstName }
       : { customerId, email, firstName }),
-    subtotalCents, rewardCents, label,
+    subtotalCents, rewardCents,
     status: changed ? "review" : row.status,
     reason: changed && row.status === "eligible" ? "Order changed after the card was requested. Check Shopify." : row.reason,
   };
@@ -117,7 +109,7 @@ export async function syncReefmas(db: PrismaClient, options: SyncOptions = {}) {
         });
       }
       await db.$transaction(async tx => {
-        // Lock the cursor row before writing any labels. Roll back the entire
+        // Lock the cursor row before writing orders. Roll back the entire
         // page if a newer worker has taken over or any order fails to persist.
         const write = await tx.reefmasSync.updateMany({ where: { shop, leaseToken }, data: {
           cursor: page.next, error: null,

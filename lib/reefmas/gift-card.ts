@@ -11,7 +11,6 @@ export type ReefmasAccess = {
 export type ReefmasCardRequest = {
   orderId: string;
   customerId: string;
-  label: string;
   amountCents: 5000 | 10000;
   code: string;
 };
@@ -96,22 +95,25 @@ function enabled() {
   return automationEnabled() && getShopifyShopDomain().toLowerCase() === coralsShop;
 }
 
+export function reefmasCardNote(orderId: string) {
+  return `Reefmas 2026 | ${orderId}`;
+}
+
 // Only invoke after claiming the order. Never retry an unconfirmed mutation.
 // A reported failure may mean Shopify issued the card but its response was lost.
 export async function createReefmasCard(request: ReefmasCardRequest): Promise<ReefmasCardConfirmation> {
   try {
     if (!enabled()) throw new Error();
-    const { orderId, customerId, label, amountCents, code } = request;
+    const { orderId, customerId, amountCents, code } = request;
     const tier = String(amountCents / 100);
     if ((amountCents !== 5000 && amountCents !== 10000) ||
         typeof orderId !== "string" || !/^gid:\/\/shopify\/Order\/[1-9]\d*$/.test(orderId) ||
         typeof customerId !== "string" || !/^gid:\/\/shopify\/Customer\/[1-9]\d*$/.test(customerId) ||
-        typeof label !== "string" || /^[A-Z]{1,12}(50|100)-\d{3,4}$/.exec(label)?.[1] !== tier ||
         typeof code !== "string" || /^[A-Z]{1,5}(50|100)[A-Z0-9]{12}$/.exec(code)?.[1] !== tier)
       throw new Error();
     if (!(await readReefmasAccess()).canIssue || !enabled()) throw new Error();
 
-    const note = `Reefmas 2026 | ${orderId} | ${label}`;
+    const note = reefmasCardNote(orderId);
     // The owner is assigned, without recipientAttributes, notification or expiry.
     const input = { customerId, note, code, initialAmount: { amount: tier + ".00", currencyCode: "USD" } };
     const { data } = await shopifyGraphql<CreateResponse>(createMutation, { input });

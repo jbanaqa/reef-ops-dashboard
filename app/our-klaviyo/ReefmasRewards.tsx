@@ -39,6 +39,8 @@ const notificationName = {
 };
 const qualified = (row: ReefmasRow) => row.status === "eligible";
 const issued = (row: ReefmasRow) => row.issuance === "issued";
+const cardEnding = (row: ReefmasRow) => issued(row) && typeof row.lastCharacters === "string" &&
+  /^[A-Z0-9]{4}$/.test(row.lastCharacters) ? row.lastCharacters : null;
 const changed = (row: ReefmasRow) => issued(row) && row.rewardCents !== row.issuedCents;
 const review = (row: ReefmasRow) => row.status === "review" || row.issuance === "uncertain" ||
   row.notification === "uncertain" || changed(row) || (issued(row) && !qualified(row));
@@ -67,6 +69,7 @@ function Totals({ rows }: { rows: ReefmasRow[] }) {
 }
 
 function Order({ row }: { row: ReefmasRow }) {
+  const ending = cardEnding(row);
   return <tr>
     <td className="rr-order">
       <a href={row.orderUrl} target="_blank" rel="noopener noreferrer" aria-label={"Shopify order " + row.orderName}>
@@ -89,10 +92,8 @@ function Order({ row }: { row: ReefmasRow }) {
     </td>
     <td className="rr-card">
       <span className="rr-tag" data-tone={row.issuance}>{issuanceName[row.issuance]}{issued(row) && " · " + money(row.issuedCents)}</span>
-      {issued(row) && row.lastCharacters && /^[A-Z0-9]{4}$/.test(row.lastCharacters) &&
-        <small className="rr-mask">•••• {row.lastCharacters}</small>}
+      {ending && <small className="rr-mask">•••• {ending}</small>}
       {issued(row) && row.issuedAt && <small><Timestamp value={row.issuedAt} /></small>}
-      {row.label && <small>Ref <code>{row.label}</code></small>}
       {issued(row) && <small className="rr-notification" data-tone={row.notification}>
         {notificationName[row.notification]}
         {row.notification === "accepted" && row.notifiedAt && <> <Timestamp value={row.notifiedAt} /></>}
@@ -108,14 +109,14 @@ function Orders({ report }: { report: ReefmasReport }) {
   const [query, setQuery] = useState("");
   const search = query.trim().toLowerCase();
   const matches = report.rows.filter(row => filters[filter](row) &&
-    [row.orderName, row.firstName, row.email, row.label].some(field => field?.toLowerCase().includes(search)))
+    [row.orderName, row.firstName, row.email, cardEnding(row)].some(field => field?.toLowerCase().includes(search)))
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
   return <section className="rr-orders" aria-label="Reefmas orders">
     <div className="rr-filters">
       <h2>Orders <span role="status">{count(matches.length)} of {count(report.rows.length)}</span></h2>
       <label className="rr-search">
         <Search size={16} aria-hidden="true" />
-        <input type="search" aria-label="Search by order, name, email or reference" placeholder="Order, name, email or reference"
+        <input type="search" aria-label="Search by order, name, email or last 4 gift card characters" placeholder="Order, name, email or last 4"
           value={query} onChange={event => setQuery(event.target.value)} />
       </label>
       <select value={filter} aria-label="Filter orders by status" onChange={event => setFilter(event.target.value)}>
@@ -123,8 +124,8 @@ function Orders({ report }: { report: ReefmasReport }) {
       </select>
     </div>
     {matches.length > 0 ? <>
-      <p className="rr-note">Refs are internal. Customers redeem cards with their private Shopify code.
-        {report.rows.some(row => row.notification === "accepted") && " Shopify confirms email requests. Delivery is unverified."}</p>
+      {matches.some(row => row.notification === "accepted") &&
+        <p className="rr-note">Shopify confirms email requests. Delivery is unverified.</p>}
       <table aria-label="Reefmas order details">
         <thead><tr>{["Order", "Customer", "Eligible subtotal", "Tier", "Qualification", "Gift card"].map(name => <th key={name} scope="col">{name}</th>)}</tr></thead>
         <tbody>{matches.map(row => <Order key={row.orderId} row={row} />)}</tbody>

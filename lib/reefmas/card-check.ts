@@ -1,7 +1,8 @@
 import { getShopifyShopDomain, shopifyGraphql } from "../shopify";
+import { reefmasCardNote } from "./gift-card";
 import { coralsShop } from "./program";
 
-type Reward = { orderId: string; customerId: string; label: string; amountCents: number };
+type Reward = { orderId: string; customerId: string; amountCents: number };
 type Money = { amount: string; currencyCode: string };
 type Shop = { myshopifyDomain: string; currencyCode: string };
 type Card = {
@@ -62,13 +63,7 @@ const cardId = /^gid:\/\/shopify\/GiftCard\/[1-9]\d*$/;
 function validReward(input: Reward) {
   return (input.amountCents === 5000 || input.amountCents === 10000) &&
     typeof input.orderId === "string" && orderId.test(input.orderId) &&
-    typeof input.customerId === "string" && customerId.test(input.customerId) &&
-    typeof input.label === "string" &&
-    /^[A-Z]{1,12}(50|100)-\d{3,4}$/.exec(input.label)?.[1] === String(input.amountCents / 100);
-}
-
-function expectedNote(input: Reward) {
-  return "Reefmas 2026 | " + input.orderId + " | " + input.label;
+    typeof input.customerId === "string" && customerId.test(input.customerId);
 }
 
 function validShop(shop?: Shop) {
@@ -85,7 +80,7 @@ function cents(value?: Money) {
 
 function orderReference(name: string) {
   // Accept an order number with or without '#', never part of another
-  // number, a Shopify GID, a price or the digits in another reward label.
+  // number, a Shopify GID, a price or a hyphenated code.
   const escaped = name.replace(/^#(?=\d+$)/, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp("(?:^|#|[^A-Za-z0-9_$/-])" + escaped + "(?![A-Za-z0-9_-])", "i");
 }
@@ -100,6 +95,7 @@ export async function inspectReefmasCards(input: Reward & {
       return "ambiguous";
 
     const known = new Set(input.knownIds);
+    const note = reefmasCardNote(input.orderId);
     const reference = orderReference(input.orderName.trim());
     const query = "customer_id:" + customerId.exec(input.customerId)![1];
     const cursors = new Set<string>();
@@ -123,7 +119,9 @@ export async function inspectReefmasCards(input: Reward & {
             typeof card.createdAt !== "string" || !/^\d{4}-\d\d-\d\dT/.test(card.createdAt) ||
             !Number.isFinite(created)) throw new Error();
         seen.add(card.id);
-        if (card.note === expectedNote(input) || reference.test(card.note ?? "")) {
+        // Also block older notes with a suffix after the order ID. Require the
+        // delimiter so that order 101 never matches order 1010.
+        if (card.note === note || card.note?.startsWith(note + " | ") || reference.test(card.note ?? "")) {
           if (amount === input.amountCents) return "existing";
           ambiguous = true;
         }
@@ -159,7 +157,7 @@ export async function readReefmasCard(input: Reward & {
     // Native delivery must still target the intended customer alone.
     return card !== null && card.id === input.giftCardId && card.customer?.id === input.customerId &&
       card.recipientAttributes === null && card.order === null && card.enabled === true && card.expiresOn === null &&
-      card.note === expectedNote(input) && typeof card.lastCharacters === "string" &&
+      card.note === reefmasCardNote(input.orderId) && typeof card.lastCharacters === "string" &&
       card.lastCharacters.toUpperCase() === input.lastCharacters && cents(card.initialValue) === input.amountCents &&
       cents(card.balance) === input.amountCents;
   } catch {
