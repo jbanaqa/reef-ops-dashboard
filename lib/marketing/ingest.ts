@@ -14,6 +14,8 @@ import { orderPaymentDirtyUpdate } from "./order-payments";
 import { compactOrderEvidence, orderStateUpdate, type OrderEvidence } from "./order-evidence";
 import { deliveryReviewConfig, orderUpdateSkipReason } from "./order-update-review";
 import { applyMacroShopifyConsent, macroConsentObservationCurrent } from "./macro-subscriber-eligibility";
+import { currentMarketingBrand } from "./context";
+import { inMacroOrderScope } from "./macro-order-scope";
 
 type Customer = {
   id?: string | number;
@@ -279,6 +281,12 @@ export async function ingestShopify(
   p: Payload,
   historical = false,
 ) {
+  // Shopify can retry rejected deliveries after the connection is restored.
+  // Do not import earlier sales via that path, even on a later edit.
+  if (currentMarketingBrand() === "macroalgae-farms" &&
+      (topic === "orders/create" || topic === "orders/updated") &&
+      !inMacroOrderScope(String(p.id || ""), Date.parse(p.created_at || "")))
+    return { skipped: true };
   p = await hydrateCustomerTagPayload(topic, p);
   return atomic(async (tx) => {
     if (

@@ -1,5 +1,11 @@
 # Reef Ops / Our Klaviyo — account-switch handoff
 
+### Macroalgae Farms campaign order recovery — December 15, 2026
+
+Shopify reports `coralsanonymouswholesale.myshopify.com` for the existing `macroalgaefarms.myshopify.com` shop. Recognize those two names on signed Shopify marketing deliveries without changing the storage key or choosing credentials from a query parameter. Reject ambiguous stores. The customer requested recovery of **only #1463** plus future orders, not a sweep of prior sales. Preserve the shared creation-time boundary in `lib/marketing/macro-order-scope.ts` for Shopify retries and scheduled scans.
+
+The scheduled Macro worker reads one bounded Shopify page after regular processing with ingestion enabled. It checks the shop identity, matches existing Shopify customer IDs only, inserts missing compact ORDER events with Shopify net payment, and advances last purchase time only forward. The checkpoint in SYSTEM/campaign-order-recovery freezes a page range and overlaps the last day after completion. Do not run the sending worker manually to repair sales. Use `reconcileMacroOrders({ dryRun: true })` in the Macro brand context for preview. The campaign report still decides attribution from actual engagement, not a hardcoded campaign.
+
 ### Corals Anonymous Reefmas rewards simulation — December 15, 2026
 
 - User wants logic and verification first. The Corals-only Rewards tab at `/our-klaviyo/rewards?brand=corals-anonymous` reads a private ledger using an authenticated GET. This release has no live issuer, send action, gift-card code storage, or connection to marketing consent or sending. No changes to Macroalgae Farms.
