@@ -9,6 +9,12 @@ import {
   type BlackFridayCollection,
   type BlackFridayDesign,
 } from "@/lib/marketing/black-friday";
+import {
+  holidayDiscountPercent,
+  MACRO_HOLIDAY_EXPANDED_COUNT,
+  MACRO_HOLIDAY_PICK_COUNT,
+  macroHolidayCampaignTemplate,
+} from "@/lib/marketing/macro-holiday";
 import type { CampaignEmailProduct } from "@/lib/marketing/rules";
 import { useMarketingRequest } from "./MarketingBrand";
 
@@ -26,6 +32,15 @@ function productPath(value: string) {
   } catch {
     return value;
   }
+}
+
+function sameProduct(current: CampaignEmailProduct, product: CampaignEmailProduct) {
+  return current.id === product.id || productPath(current.url) === productPath(product.url);
+}
+
+function HolidayDiscount({ product }: { product: CampaignEmailProduct }) {
+  const percent = holidayDiscountPercent(product);
+  return percent > 0 ? <b className="mk-holiday-discount">{percent}% off</b> : null;
 }
 
 function ProductThumbnail({ product }: { product: CampaignEmailProduct }) {
@@ -57,7 +72,7 @@ function ProductSearch({ products, limit, onPick, showVariant, fixedGrid, curren
     if (current === currentSlot) return current.url === product.url &&
       current.salePrice === product.salePrice && current.compareAtPrice === product.compareAtPrice &&
       current.image === product.image;
-    return current.id === product.id || productPath(current.url) === productPath(product.url);
+    return sameProduct(current, product);
   });
 
   async function search() {
@@ -119,7 +134,12 @@ function ProductSearch({ products, limit, onPick, showVariant, fixedGrid, curren
         return <li key={fixedGrid === "macro-holiday" ? product.url : product.id}>
           <div className="mk-bf-product-info">
             <ProductThumbnail product={product} />
-            <div><strong>{product.title}</strong>{showVariant && product.variantLabel && <span>{product.variantLabel}</span>}{product.salePrice && <span>{product.salePrice}</span>}</div>
+            <div>
+              <strong>{product.title}</strong>
+              {showVariant && product.variantLabel && <span>{product.variantLabel}</span>}
+              {product.salePrice && <span>{product.salePrice}</span>}
+              {fixedGrid === "macro-holiday" && <HolidayDiscount product={product} />}
+            </div>
           </div>
           <button
             type="button"
@@ -133,13 +153,76 @@ function ProductSearch({ products, limit, onPick, showVariant, fixedGrid, curren
   </>;
 }
 
-export function BlackFridayProductPicker({ products, limit, onChange, editVariantLabel = false, fixedGrid, reservedProducts = [] }: {
+type OptionalHolidayRow = {
+  removed: CampaignEmailProduct[];
+  remember: (products: CampaignEmailProduct[]) => void;
+};
+
+function HolidayRowControl({ products, reserved, row, onChange }: {
+  products: CampaignEmailProduct[];
+  reserved: CampaignEmailProduct[];
+  row: OptionalHolidayRow;
+  onChange: (products: CampaignEmailProduct[]) => void;
+}) {
+  const [pending, setPending] = useState<CampaignEmailProduct[] | null>(null);
+  const expanded = products.length === MACRO_HOLIDAY_EXPANDED_COUNT;
+  const used = [...products, ...reserved];
+  const available = (product: CampaignEmailProduct) => !used.some(item => sameProduct(item, product));
+  const picks = pending?.filter(available);
+  function addRow(candidates: CampaignEmailProduct[]) {
+    const next: CampaignEmailProduct[] = [];
+    for (const pick of candidates) {
+      if (!available(pick) || next.some(item => sameProduct(item, pick))) continue;
+      next.push(pick);
+      if (next.length === MACRO_HOLIDAY_PICK_COUNT) {
+        setPending(null);
+        onChange([...products, ...next]);
+        return;
+      }
+    }
+    // A customized draft may already use most of the presets in another
+    // section. Keep the saved grid valid until the remaining picks are chosen.
+    setPending(next);
+  }
+  function toggle() {
+    if (picks) return setPending(null);
+    if (expanded) {
+      row.remember(products.slice(MACRO_HOLIDAY_PICK_COUNT));
+      onChange(products.slice(0, MACRO_HOLIDAY_PICK_COUNT));
+      return;
+    }
+    const defaults = macroHolidayCampaignTemplate.content.macroHoliday.sections[0].products;
+    addRow([
+      ...row.removed,
+      ...defaults.slice(MACRO_HOLIDAY_PICK_COUNT),
+      ...defaults.slice(0, MACRO_HOLIDAY_PICK_COUNT),
+    ]);
+  }
+  return <>
+    <div className="mk-bf-product-count mk-holiday-count">
+      <strong>{products.length} products</strong>
+      <button type="button" onClick={toggle}>
+        {picks ? "Cancel" : expanded ? "Remove second row" : "Add second row"}
+      </button>
+    </div>
+    {picks && <div className="mk-holiday-remaining">
+      <p role="status">Choose {MACRO_HOLIDAY_PICK_COUNT - picks.length} more to complete the second row.</p>
+      {picks.length > 0 && <p>{picks.map(product => product.title).join(" · ")}</p>}
+      <ProductSearch key={picks.length} fixedGrid="macro-holiday" showVariant
+        products={[...used, ...picks]} limit={MACRO_HOLIDAY_EXPANDED_COUNT}
+        onPick={product => addRow([...picks, product])} />
+    </div>}
+  </>;
+}
+
+export function BlackFridayProductPicker({ products, limit, onChange, editVariantLabel = false, fixedGrid, reservedProducts = [], optionalRow }: {
   products: CampaignEmailProduct[];
   limit: number;
   onChange: (products: CampaignEmailProduct[]) => void;
   editVariantLabel?: boolean;
   fixedGrid?: FixedGrid;
   reservedProducts?: CampaignEmailProduct[];
+  optionalRow?: OptionalHolidayRow;
 }) {
   const [replacing, setReplacing] = useState<number | null>(null);
   const [editingLabels, setEditingLabels] = useState<number | null>(null);
@@ -149,7 +232,15 @@ export function BlackFridayProductPicker({ products, limit, onChange, editVarian
     onChange(products.map((current, position) => position === index ? { ...current, ...patch } : current));
   }
   return <div className="mk-bf-product-picker">
-    <div className="mk-bf-product-count"><strong>Selected products</strong><span>{products.length} / {limit}</span></div>
+    {optionalRow ? (
+      <HolidayRowControl products={products} reserved={reservedProducts} row={optionalRow} onChange={next => {
+        setReplacing(null);
+        setEditingLabels(null);
+        onChange(next);
+      }} />
+    ) : (
+      <div className="mk-bf-product-count"><strong>Selected products</strong><span>{products.length} / {limit}</span></div>
+    )}
     {products.length === 0 && !fixedGrid && <p>Search Shopify to add products to this section.</p>}
     {products.length > 0 && <ul className="mk-bf-product-list" aria-label="Selected products">
       {products.map((product, index) => <li key={fixedGrid ? index : product.id}>
@@ -160,6 +251,7 @@ export function BlackFridayProductPicker({ products, limit, onChange, editVarian
             <strong>{product.title}</strong>
             {fixedGrid && product.variantLabel && <span>{product.variantLabel}</span>}
             {product.salePrice && <span>{product.salePrice}</span>}
+            {holiday && <HolidayDiscount product={product} />}
           </div>
         </div>
         {editVariantLabel && <label>Variant label

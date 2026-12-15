@@ -6,6 +6,7 @@ import {
   Content,
   defaultProductGridStyle,
   defaultCampaignContent,
+  type CampaignEmailProduct,
   type EmailLayout,
   escapeHtml,
   footerBackgroundColor,
@@ -24,7 +25,7 @@ import MacroNewsletterFields from "./MacroNewsletterFields";
 import BlackFridayFields, { BlackFridayProductPicker } from "./BlackFridayFields";
 import { applyCoralsReefDesign, reefDesignDefaults } from "@/lib/marketing/corals-reef";
 import { MACRO_BLACK_FRIDAY_FEATURED_LIMIT, MACRO_BLACK_FRIDAY_GRID_LIMIT } from "@/lib/marketing/macro-black-friday";
-import { MACRO_HOLIDAY_HERO, MACRO_HOLIDAY_PICK_COUNT, MACRO_HOLIDAY_TITLE_LIMIT, type MacroHolidaySection } from "@/lib/marketing/macro-holiday";
+import { MACRO_HOLIDAY_EXPANDED_COUNT, MACRO_HOLIDAY_HERO, MACRO_HOLIDAY_PICK_COUNT, MACRO_HOLIDAY_TITLE_LIMIT, type MacroHolidaySection } from "@/lib/marketing/macro-holiday";
 import { REEFMAS_PICK_COUNT } from "@/lib/marketing/reefmas";
 
 const emailLayoutNames: Record<EmailLayout, string> = {
@@ -125,6 +126,7 @@ export default function EmailDesigner({
   const [mobile, setMobile] = useState(false);
   const desktopWidth = reefmas ? 680 : 640;
   const [mobileWidth, setMobileWidth] = useState(fixedPicks ? 390 : 375);
+  const [removedHolidayRow, setRemovedHolidayRow] = useState<CampaignEmailProduct[]>([]);
   const [recipient, setRecipient] = useState("");
   const [work, setWork] = useState<"save" | "test" | null>(null);
   const working = work !== null;
@@ -1075,7 +1077,8 @@ export default function EmailDesigner({
                     <BlackFridayProductPicker
                       fixedGrid="macro-holiday"
                       products={section.products}
-                      limit={MACRO_HOLIDAY_PICK_COUNT}
+                      limit={index === 0 ? MACRO_HOLIDAY_EXPANDED_COUNT : MACRO_HOLIDAY_PICK_COUNT}
+                      optionalRow={index === 0 ? { removed: removedHolidayRow, remember: setRemovedHolidayRow } : undefined}
                       reservedProducts={[
                         MACRO_HOLIDAY_HERO,
                         ...macroHoliday.sections.flatMap((other, position) => position === index ? [] : other.products),

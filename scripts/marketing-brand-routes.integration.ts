@@ -35,7 +35,7 @@ async function isolatedCampaigns(context: Context, work: (coralsShop: string, ma
 }
 
 export function registerMarketingBrandRouteTests(context: () => Context) {
-  test("Macroalgae Farms Holiday Sale preserves edits to both rows in drafts, copies and previews only for that store", async () => isolatedCampaigns(context(), async (_coralsShop, macroShop) => {
+  test("Macroalgae Farms Holiday Sale preserves all three rows in drafts, copies and previews only for that store", async () => isolatedCampaigns(context(), async (_coralsShop, macroShop) => {
     const { prisma } = context();
     const api = await import("../app/api/marketing/route");
     const search = (brand: string) => api.GET(new Request("https://dashboard.example/api/marketing?view=macro-holiday-products&brand=" + brand));
@@ -55,6 +55,9 @@ export function registerMarketingBrandRouteTests(context: () => Context) {
       row.products[1] = { ...row.products[1], title: "New pick " + index, id: "pick-" + index,
         url: "https://www.macroalgaefarms.com/products/pick-" + index + "?variant=123" + index };
     });
+    const favorites = source.macroHoliday.sections[0].products;
+    assert.equal(favorites.length, 6);
+    favorites[4] = { ...favorites[4], title: "Second row special", salePrice: "$13.00", compareAtPrice: "$20.00" };
     const draft = {
       action: "save-campaign", name: "Holiday draft", subject: macroHolidayCampaignTemplate.subject,
       content: source, audience: { version: 2, includeKeys: [], excludeKeys: [] },
@@ -77,8 +80,10 @@ export function registerMarketingBrandRouteTests(context: () => Context) {
     const { html } = await rendered.json();
     for (const row of source.macroHoliday.sections) {
       assert.ok(html.includes(row.title));
-      assert.ok(html.includes(row.products[1].url));
+      for (const product of row.products) assert.ok(html.includes(product.url));
     }
+    assert.ok(html.includes("Second row special"));
+    assert.match(html, /35% OFF/);
     assert.ok(html.includes("https://dashboard.example/api/marketing/macro-holiday-assets/"));
     assert.deepEqual((await settings()).data, original, "The campaign footer leaves the shared settings unchanged");
     assert.equal(await prisma.marketingMessage.count({ where: { shop: macroShop } }), 0);

@@ -36,6 +36,33 @@
           "url": "https://www.macroalgaefarms.com/products/flaming-branches-macroalgae?variant=47886710440195",
           "image": "https://cdn.shopify.com/s/files/1/0667/7151/7699/files/ChatGPT_Image_Sep_21_2026_07_09_18_AM.png?v=1789999776",
           "salePrice": "$29.99"
+        },
+        {
+          "id": "fire-silk-macroalgae",
+          "title": "Fire Silk",
+          "variantLabel": "Full starter plant",
+          "url": "https://www.macroalgaefarms.com/products/fire-silk-macroalgae?variant=47815956889859",
+          "image": "https://cdn.shopify.com/s/files/1/0667/7151/7699/files/hf_20260821_204012_bba43831-ffba-487b-bce9-66a5ba70db18.jpg?v=1787344980",
+          "salePrice": "$8.99",
+          "compareAtPrice": "$14.99"
+        },
+        {
+          "id": "chaeto-spaghetti-algae-chaetomorpha",
+          "title": "Chaeto",
+          "variantLabel": "1½″ portion",
+          "url": "https://www.macroalgaefarms.com/products/chaeto-spaghetti-algae-chaetomorpha?variant=44370704367875",
+          "image": "https://cdn.shopify.com/s/files/1/0667/7151/7699/files/hf_20260903_032407_f559b2c8-69d1-4ff4-ba4c-a53ddb13ffca.jpg?v=1788405990",
+          "salePrice": "$10.19",
+          "compareAtPrice": "$16.99"
+        },
+        {
+          "id": "red-coral-macroalgae",
+          "title": "Red Coral",
+          "variantLabel": "Mature colony",
+          "url": "https://www.macroalgaefarms.com/products/red-coral-macroalgae?variant=50381116965123",
+          "image": "https://cdn.shopify.com/s/files/1/0667/7151/7699/files/hf_20260518_231300_041ffe7c-9f4c-4d56-96c0-6fdc8fb3426e.png?v=1779232952",
+          "salePrice": "$59.99",
+          "compareAtPrice": "$99.99"
         }
       ]
     },

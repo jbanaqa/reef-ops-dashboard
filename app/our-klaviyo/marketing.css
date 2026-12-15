@@ -339,6 +339,11 @@ button.mk-flow-node{font:inherit;text-align:left;cursor:pointer;color:inherit;wi
 .mk-fixed-picks-editor .mk-bf-product-list>li:has(> .mk-campaign-builder-actions [aria-expanded=true]){border-color:var(--brand)}
 .marketing .mk-designer .mk-holiday-section>label{margin-top:0}
 .mk-fixed-picks-editor .mk-holiday-section .mk-bf-product-picker{border-top:0;padding-top:0}
+.mk-holiday-discount{display:inline-block;margin:2px 0 0 6px;padding:2px 5px;border-radius:4px;background:#982537;color:#fffaf0;font-size:11px;line-height:1.25;white-space:nowrap}
+.mk-holiday-count{align-items:center;flex-wrap:wrap}
+.marketing .mk-holiday-count button{padding:7px 9px;font-size:12px}
+.mk-holiday-remaining{padding:10px;background:var(--surface-muted);border:1px solid var(--border);border-radius:7px;overflow-wrap:anywhere}
+.mk-holiday-remaining>button{margin-top:8px}
 .marketing .mk-campaign-builder-actions button,.marketing .mk-campaign-add-row button{padding:7px 9px;font-size:12px}
 .mk-campaign-products{display:grid;gap:8px;margin-top:12px}
 .mk-campaign-feed-card{display:grid;gap:7px;padding:13px;border:1px solid var(--border);border-radius:8px;background:var(--surface)}

@@ -16,12 +16,24 @@ const replacement = {
   url: "https://www.macroalgaefarms.com/products/red-gracilaria?variant=567",
   salePrice: "$299.00", compareAtPrice: "$1,099.00",
 };
+const secondRowPick = {
+  id: "holiday-pick", title: "Holiday pick", variantLabel: "Medium",
+  image: "https://cdn.shopify.com/s/files/1/0667/7151/7699/files/holiday.jpg",
+  url: "https://www.macroalgaefarms.com/products/holiday-pick?variant=568",
+  salePrice: "$12.50", compareAtPrice: "$25.00",
+};
 const variant = {
   ...companions[1], url: companions[1].url.split("?")[0] + "?variant=678", variantLabel: "Anemone · large",
   salePrice: "$12.00", compareAtPrice: "$20.00",
 };
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const choose = (scope, product) => button(scope, "Choose " + product.title + " · " + product.variantLabel);
+function badgeText(product) {
+  const amount = value => Number((value || "").replace(/[$,]/g, ""));
+  const now = amount(product.salePrice), was = amount(product.compareAtPrice);
+  const discount = was > now ? Math.round(100 * (was - now) / was) : 0;
+  return discount ? discount + "% off" : "";
+}
 
 async function verifyGrid(preview, width, expected) {
   await preview.locator('a.mh-card[href="' + expected[1].products[1].url + '"]').waitFor();
@@ -38,13 +50,19 @@ async function verifyGrid(preview, width, expected) {
         picks: Array.from(section.querySelectorAll("a.mh-card"), (card, slot) => {
           const [label, variant, prices] = [".mh-name", ".mh-variant", ".mh-prices"]
             .map(selector => section.querySelectorAll(selector)[slot]);
-          const { top, width, height } = card.getBoundingClientRect();
+          const { top, width, height, left, right, bottom } = card.getBoundingClientRect();
+          const badge = card.querySelector(".mh-discount");
+          const rect = badge?.getBoundingClientRect();
           return {
             top, width, height, title: label.textContent, variant: variant.textContent,
             urls: [card, label, variant, prices].map(el => el.href),
             image: new URL(card.querySelector(".mh-photo").src).pathname,
             labelY: label.getBoundingClientRect().top, variantY: variant.getBoundingClientRect().top,
-            priceY: prices.getBoundingClientRect().top,
+            priceY: prices.getBoundingClientRect().top, bottom: prices.getBoundingClientRect().bottom,
+            badge: badge?.textContent.trim().toLowerCase() || "",
+            badgeVisible: !badge || (rect.width > 0 && rect.height > 0 && rect.left >= left && rect.right <= right
+              && rect.top >= top && rect.bottom <= bottom
+              && badge.scrollWidth <= badge.clientWidth + 1 && badge.scrollHeight <= badge.clientHeight + 2),
             amounts: prices.textContent.match(/\$[\d,.]+/g),
             overflow: Math.max(...[label, variant, prices].map(el => el.scrollWidth - el.clientWidth)),
           };
@@ -59,10 +77,14 @@ async function verifyGrid(preview, width, expected) {
   for (const [i, { title, picks }] of view.rows.entries()) {
     const expectedRow = expected[i];
     assert.ok(title.includes(expectedRow.title));
-    assert.equal(picks.length, 3);
-    for (const key of ["top", "width", "height", "labelY", "variantY", "priceY"]) {
-      const positions = picks.map(p => p[key]);
-      assert.ok(Math.max(...positions) - Math.min(...positions) <= 1, key + " differs at " + width + ": " + positions);
+    assert.equal(picks.length, expectedRow.products.length);
+    for (let start = 0; start < picks.length; start += 3) {
+      const row = picks.slice(start, start + 3);
+      if (start) assert.ok(row[0].top > Math.max(...picks.slice(0, start).map(p => p.bottom)), "Rows overlap");
+      for (const key of ["top", "width", "height", "labelY", "variantY", "priceY"]) {
+        const positions = row.map(p => p[key]);
+        assert.ok(Math.max(...positions) - Math.min(...positions) <= 1, key + " differs at " + width + ": " + positions);
+      }
     }
     for (const [slot, pick] of picks.entries()) {
       const product = expectedRow.products[slot];
@@ -70,6 +92,8 @@ async function verifyGrid(preview, width, expected) {
       assert.equal(pick.variant, product.variantLabel);
       assert.deepEqual(pick.urls, Array(4).fill(product.url));
       assert.equal(pick.image, new URL(product.image).pathname);
+      assert.equal(pick.badge, badgeText(product), pick.title);
+      assert.ok(pick.badgeVisible, pick.title + " discount is clipped or missing at " + width);
       assert.deepEqual(pick.amounts, [product.salePrice, product.compareAtPrice].filter(Boolean));
       assert.ok(pick.overflow <= 1, pick.title + " text overflow at " + width + " by " + pick.overflow);
     }
@@ -100,9 +124,9 @@ async function verifyColors(context, source) {
   await mail.evaluate(() => {
     // Outlook adds markers on recolored elements or enclosing wrappers.
     document.body.setAttribute("data-ogsc", "");
-    for (const el of document.querySelectorAll(".mh-name,.mh-variant,.mh-heading,.mh-sale,.mh-nav"))
+    for (const el of document.querySelectorAll(".mh-name,.mh-variant,.mh-heading,.mh-sale,.mh-nav,.mh-discount"))
       el.style.color = "#eeeeee";
-    for (const el of document.querySelectorAll(".mh-footer,.mh-paper,.mh-section")) {
+    for (const el of document.querySelectorAll(".mh-footer,.mh-paper,.mh-section,.mh-discount")) {
       el.setAttribute("data-ogsb", "");
       el.style.backgroundColor = "#222222";
     }
@@ -118,11 +142,17 @@ async function verifyColors(context, source) {
     await mail.setViewportSize({ width, height: 800 });
     await verifyGrid(mail, width, sections);
   }
-  // Even with no embedded styles, the inline fallback must leave every
-  // footer link visible, particularly Unsubscribe on a narrow screen.
+  // Without stylesheet support, the labels fall below the photos. Check that
+  // they're still visible and the footer fits a narrow mail pane.
   await mail.setContent(source.replace(/<head>[\s\S]*?<\/head>/, ""));
   await mail.setViewportSize({ width: 320, height: 800 });
   assert.equal(await mail.evaluate(() => document.documentElement.scrollWidth), 320);
+  const inlineBadges = await mail.locator(".mh-discount").evaluateAll(badges => badges.map(badge => {
+    const image = badge.closest(".mh-card").querySelector(".mh-photo").getBoundingClientRect();
+    const rect = badge.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0 && rect.top >= image.bottom && rect.width <= image.width;
+  }));
+  assert.deepEqual(inlineBadges, Array(8).fill(true));
   assert.ok(await mail.getByRole("link", { name: "Unsubscribe" }).isVisible());
   await mail.close();
 }
@@ -194,7 +224,7 @@ async function verifyColors(context, source) {
           return route.fulfill({ json: { products: [] } });
         }
         return route.fulfill({ json: { products: [
-          { ...hero, image: replacement.image }, variant, replacement,
+          { ...hero, image: replacement.image }, variant, replacement, secondRowPick,
         ] } });
       }
       return route.fulfill({ json: data });
@@ -214,6 +244,9 @@ async function verifyColors(context, source) {
         assert.equal(await heading(index).inputValue(), title);
         const names = row(index).locator(":scope > li > .mk-bf-product-info > div > strong");
         assert.deepEqual(await names.allTextContents(), products.map(p => p.title));
+        const badges = await row(index).locator(".mk-holiday-discount").allTextContents();
+        assert.deepEqual(badges.map(label => label.toLowerCase()), products.map(badgeText).filter(Boolean));
+        for (const product of products) assert.ok(await button(row(index), "Replace " + product.title).isEnabled());
       }
     };
     await openDraft("corals-anonymous");
@@ -244,6 +277,7 @@ async function verifyColors(context, source) {
     await query.fill("red");
     await button(row(0), "Search products").click();
     await choose(row(0), replacement).waitFor();
+    assert.equal(await choose(row(0), replacement).locator("..").locator(".mk-holiday-discount").textContent(), "73% off");
     const finished = page.waitForEvent("requestfinished", request => request.url().includes("q=late"));
     release();
     await finished;
@@ -255,10 +289,23 @@ async function verifyColors(context, source) {
     }
     await choose(row(0), replacement).click();
     await button(row(0), "Move " + replacement.title + " up").click();
+    await button(row(0), "Replace " + algae[3].title).click();
+    await query.fill("holiday");
+    await query.press("Enter");
+    await choose(row(0), secondRowPick).click();
+    // Move between rows, then back. The second row shouldn't become an
+    // independent list with a separate duplicate check or locked positions.
+    await button(row(0), "Move " + secondRowPick.title + " up").click();
+    await checkEditor([
+      { title: titles[0], products: [replacement, algae[0], secondRowPick, algae[2], algae[4], algae[5]] },
+      { title: titles[1], products: companions },
+    ]);
+    await button(row(0), "Move " + secondRowPick.title + " down").click();
     await button(row(1), "Replace " + companions[1].title).click();
     const secondQuery = row(1).getByLabel("Find a Shopify product");
     await secondQuery.fill("large");
     await secondQuery.press("Enter");
+    assert.ok(await button(row(1), secondRowPick.title + " is selected").isDisabled());
     await choose(row(1), variant).click();
     await button(row(1), "Edit labels for " + variant.title).click();
     const custom = { ...variant, title: "Bubble Tip", variantLabel: "Large" };
@@ -266,12 +313,17 @@ async function verifyColors(context, source) {
     await row(1).getByLabel("Variant label").fill(custom.variantLabel);
     await button(row(1), "Close labels for " + custom.title).click();
     const expected = [
-      { title: titles[0], products: [replacement, algae[0], algae[2]] },
+      { title: titles[0], products: [replacement, algae[0], algae[2], secondRowPick, algae[4], algae[5]] },
       { title: titles[1], products: [companions[0], custom, companions[2]] },
     ];
     await checkEditor(expected);
-    assert.deepEqual(searches, [brand, brand, brand]);
+    assert.deepEqual(searches, [brand, brand, brand, brand]);
     await page.setViewportSize({ width: 1440, height: 1000 });
+    const compact = [{ ...expected[0], products: expected[0].products.slice(0, 3) }, expected[1]];
+    await button(editor, "Remove second row").click();
+    await checkEditor(compact);
+    await button(editor, "Add second row").click();
+    await checkEditor(expected);
     await button(editor, "Mobile").click();
     await verifyGrid(preview, 390, expected);
     await editor.getByLabel("Mobile preview width").selectOption("320");
@@ -287,13 +339,50 @@ async function verifyColors(context, source) {
     await button(editor, "Edit products and titles").click();
     await checkEditor(expected);
     await verifyGrid(preview, 640, expected);
+    // Saving the original 3 + 3 size must not cause another row to appear
+    // automatically when the draft is reopened.
+    await button(editor, "Remove second row").click();
+    await button(editor, "Save email").click();
+    await editor.getByRole("status").filter({ hasText: "Email saved" }).waitFor();
+    assert.deepEqual(writes[1].content.macroHoliday.sections, compact);
+    await openDraft(brand);
+    await button(page, "Edit email and preview").click();
+    await button(editor, "Edit products and titles").click();
+    await checkEditor(compact);
+    await verifyGrid(preview, 640, compact);
+    await button(editor, "Add second row").click();
+    await checkEditor([{ ...compact[0], products: [...compact[0].products, ...algae.slice(3)] }, compact[1]]);
+    // A legacy draft can already feature one of the new favorites elsewhere.
+    // Staging must leave the preview intact until a third unused pick is chosen.
+    const overlap = [
+      { ...sections[0], products: algae.slice(0, 3) },
+      { ...sections[1], products: [algae[3], ...companions.slice(1)] },
+    ];
+    const saved = data.campaigns[0].content;
+    data.campaigns[0].content = { ...saved, macroHoliday: { ...saved.macroHoliday, sections: overlap } };
+    await openDraft(brand);
+    await button(page, "Edit email and preview").click();
+    await button(editor, "Edit products and titles").click();
+    await button(editor, "Add second row").click();
+    const remaining = editor.locator(".mk-holiday-remaining");
+    await remaining.getByText("Choose 1 more to complete the second row.").waitFor();
+    await verifyGrid(preview, 640, overlap);
+    const fillRow = remaining.getByLabel("Find a Shopify product");
+    await fillRow.fill("holiday");
+    await fillRow.press("Enter");
+    await choose(remaining, secondRowPick).click();
+    const completed = [{ ...overlap[0], products: [...algae.slice(0, 3), ...algae.slice(4), secondRowPick] }, overlap[1]];
+    await checkEditor(completed);
+    await preview.locator('a.mh-card[href="' + secondRowPick.url + '"]').waitFor();
+    await verifyGrid(preview, 640, completed);
     await page.goto(origin + "/?tab=templates&brand=" + brand);
     const preset = page.locator(".mk-template-card").filter({ hasText: "Holiday Sale" });
     await button(preset, "Customize preset").click();
     await button(editor, "Products").click();
     await checkEditor(sections);
     assert.deepEqual(errors, []);
-    console.log("Macro holiday editor, both product rows, preset isolation, saved content and dark/light rendering passed.");
+    assert.deepEqual(writes.map(write => write.action), ["save-campaign", "save-campaign"]);
+    console.log("Holiday editor, discounts, three editable rows, legacy drafts and dark/light rendering passed.");
   } finally {
     await browser.close();
   }

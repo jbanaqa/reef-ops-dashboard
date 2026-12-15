@@ -7,7 +7,7 @@ import { runWithMarketingBrand } from "../lib/marketing/context";
 import { emailBody } from "../lib/marketing/delivery";
 import { validateFlow } from "../lib/marketing/flow-config";
 import {
-  MACRO_HOLIDAY_ALGAE, MACRO_HOLIDAY_HERO, MACRO_HOLIDAY_SALE, macroHolidayCampaignTemplate,
+  MACRO_HOLIDAY_ALGAE, MACRO_HOLIDAY_HERO, MACRO_HOLIDAY_SALE, holidayDiscountPercent, macroHolidayCampaignTemplate,
 } from "../lib/marketing/macro-holiday";
 import { content, render, type Content } from "../lib/marketing/rules";
 
@@ -28,13 +28,41 @@ function fixtureEnv(t: TestContext, settings: Record<string, string>) {
   }
 }
 
+test("Holiday discounts use the selected variant's prices, hiding unverifiable or rounded-zero savings", () => {
+  const product = preset().macroHoliday.sections[0].products[0];
+  const percent = (salePrice?: string, compareAtPrice?: string) =>
+    holidayDiscountPercent({ ...product, salePrice, compareAtPrice });
+  assert.equal(percent("$27.59", "$45.99"), 40);
+  assert.equal(percent("$1,299.99", "$2,000.00"), 35);
+  assert.equal(percent("$19.10", "$20.00"), 5);
+  assert.equal(percent("$0.01", "$20.00"), 99);
+  for (const [sale, regular] of [
+    ["$19.95", "$20.00"], ["$17.00", "$17.00"], ["$19.00", "$17.00"], ["$0.00", "$17.00"],
+    ["$4.00", "$0.00"], [undefined, "$9.99"], ["$12.50", undefined], ["$2 off", "$6.99"], ["$2.99", "N/A"],
+  ]) assert.equal(percent(sale, regular), 0, String(sale) + " vs " + regular);
+});
+
+test("Existing Holiday Sale drafts keep their three favorites without silently adding products", () => {
+  const source = preset();
+  const favorites = source.macroHoliday.sections[0];
+  favorites.products = favorites.products.slice(0, 3).reverse();
+  favorites.title = "My original favorites";
+  const saved = content(JSON.parse(JSON.stringify(source)));
+  assert.deepEqual(saved.macroHoliday, source.macroHoliday);
+  const doc = new JSDOM(render(saved, unsubscribe, "", undefined, "Macroalgae Farms", undefined, origin)).window.document;
+  assert.equal(doc.querySelectorAll(".mh-card").length, 6);
+  assert.deepEqual(Array.from(doc.querySelector(".mh-section")!.querySelectorAll<HTMLAnchorElement>(".mh-card"), a => a.href),
+    favorites.products.map(p => p.url));
+});
+
 test("Macro holiday preserves both custom section titles, order and independent variant choices", async () => {
   const source = preset();
   const sections = source.macroHoliday.sections;
   assert.deepEqual(sections.map(s => s.title), ["Macroalgae favorites", "Complete Your Aquascape"]);
-  assert.deepEqual(sections.map(s => s.products.map(p => p.title)), [
-    ["Codium", "Pom Pom", "Emberweb"], ["Flying Flame", "Green Bubble Tip", "Black Brittle Star"],
-  ]);
+  assert.deepEqual(sections.map(s => s.products.length), [6, 3]);
+  assert.deepEqual(sections[0].products.map(p => p.title), ["Codium", "Pom Pom", "Emberweb", "Fire Silk", "Chaeto", "Red Coral"]);
+  assert.deepEqual(sections[0].products.map(holidayDiscountPercent), [40, 40, 0, 40, 40, 40]);
+  assert.deepEqual(sections[1].products.map(p => p.title), ["Flying Flame", "Green Bubble Tip", "Black Brittle Star"]);
   sections[0].title = 'Snow & "Sea" <b>Specials</b>';
   sections[1].title = "On the sand";
   sections[0].products.reverse();
@@ -54,7 +82,7 @@ test("Macro holiday preserves both custom section titles, order and independent 
     const section = doc.querySelectorAll(".mh-section")[index];
     assert.ok(section.querySelector(".mh-heading")?.textContent?.includes(row.title));
     const picks = section.querySelectorAll<HTMLAnchorElement>("a.mh-card");
-    assert.equal(picks.length, 3);
+    assert.equal(picks.length, row.products.length);
     for (const [slot, product] of row.products.entries()) {
       const pick = picks[slot];
       const [name, variant, amounts] = [".mh-name", ".mh-variant", ".mh-prices"].map(selector =>
@@ -62,6 +90,9 @@ test("Macro holiday preserves both custom section titles, order and independent 
       for (const link of [pick, name, variant, amounts]) assert.equal(link.href, product.url);
       assert.equal(name.textContent, product.title);
       assert.equal(variant.textContent, product.variantLabel);
+      const percent = holidayDiscountPercent(product);
+      const badges = Array.from(pick.querySelectorAll(".mh-discount"), el => el.textContent?.trim().toLowerCase());
+      assert.deepEqual(badges, percent ? [percent + "% off"] : [], product.title);
       const prices = amounts.textContent || "";
       assert.deepEqual(prices.match(/\$[\d,.]+/g), [product.salePrice, product.compareAtPrice].filter(Boolean));
       const photo = new URL(pick.querySelector<HTMLImageElement>("img.mh-photo")!.src);
@@ -80,6 +111,17 @@ test("Macro holiday rejects incomplete sections, duplicate products, external li
     assert.throws(() => content(source));
   };
   invalid(d => d.sections.pop());
+  invalid(d => d.sections[0].products.pop());
+  invalid(d => d.sections[0].products.splice(4));
+  invalid(d => d.sections[0].products.splice(2));
+  invalid(d => {
+    const products = d.sections[0].products;
+    products.splice(3);
+    products.push(products[0]);
+  });
+  invalid(d => { d.sections[0].products[5] = d.sections[0].products[1]; });
+  invalid(d => { d.sections[1].products[1] = d.sections[0].products[4]; });
+  invalid(d => { [d.sections[0].products, d.sections[1].products] = [d.sections[1].products, d.sections[0].products]; });
   invalid(d => d.sections[1].products.pop());
   invalid(d => { d.sections[0].title = " "; });
   invalid(d => { d.sections[1].title = "a".repeat(61); });
@@ -131,6 +173,9 @@ test("Macro holiday delivers linked artwork, live card text and recipient-specif
       assert.ok(result.text.includes(title));
       for (const product of products) {
         assert.ok(links.includes(product.url));
+        const productLine = result.text.split("\n").find(line => line.includes(product.url)) || "";
+        const percent = holidayDiscountPercent(product);
+        assert.deepEqual(productLine.match(/\d+% OFF/g) || [], percent ? [percent + "% OFF"] : [], product.title);
         for (const field of [product.title, product.variantLabel, product.salePrice, product.url]) {
           assert.ok(field && result.text.includes(field), field);
         }

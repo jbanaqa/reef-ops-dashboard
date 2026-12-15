@@ -4,10 +4,27 @@ import type { CampaignEmailProduct, Content } from "./rules";
 
 export const MACRO_HOLIDAY_TITLE_LIMIT = 60;
 export const MACRO_HOLIDAY_PICK_COUNT = 3;
+export const MACRO_HOLIDAY_EXPANDED_COUNT = 2 * MACRO_HOLIDAY_PICK_COUNT;
 export const MACRO_HOLIDAY_PHOTO_PREFIX = "https://cdn.shopify.com/s/files/1/0667/7151/7699/";
 export const MACRO_HOLIDAY_SALE = MACROALGAE_STOREFRONT + "/collections/weekly-sale";
 export const MACRO_HOLIDAY_ALGAE = MACROALGAE_STOREFRONT + "/collections/all-macroalgae";
 export const MACRO_HOLIDAY_HERO = defaults.hero satisfies CampaignEmailProduct;
+
+// Compare the prices captured for this variant. A checkout-only code does
+// not lower the displayed Shopify price and should not affect this badge.
+function cents(price?: string) {
+  if (!price || !/^\$(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{2})?$/.test(price)) return 0;
+  const [units, fraction = "00"] = price.slice(1).replaceAll(",", "").split(".");
+  const value = Number(units + fraction);
+  return Number.isSafeInteger(value) ? value : 0;
+}
+
+export function holidayDiscountPercent(p: CampaignEmailProduct) {
+  const current = cents(p.salePrice);
+  const original = cents(p.compareAtPrice);
+  if (!current || current >= original) return 0;
+  return Math.min(99, Math.round((original - current) * 100 / original));
+}
 
 export type MacroHolidaySection = {
   title: string;
@@ -45,9 +62,13 @@ function holidaySections(value: MacroHolidayDesign | undefined): MacroHolidaySec
     const title = typeof section?.title === "string" ? section.title.trim() : "";
     if (!title || title.length > MACRO_HOLIDAY_TITLE_LIMIT)
       throw new Error(`Enter a section ${index + 1} title of 1–${MACRO_HOLIDAY_TITLE_LIMIT} characters.`);
-    const products = macroProductCards(section.products, MACRO_HOLIDAY_PICK_COUNT);
-    if (products.length !== MACRO_HOLIDAY_PICK_COUNT)
-      throw new Error(`Choose three different products for section ${index + 1}.`);
+    // Keep a saved three-card selection intact, even when opening old drafts.
+    const limit = index === 0 ? MACRO_HOLIDAY_EXPANDED_COUNT : MACRO_HOLIDAY_PICK_COUNT;
+    const products = macroProductCards(section.products, limit);
+    if ((products.length !== MACRO_HOLIDAY_PICK_COUNT && products.length !== limit) ||
+        products.length !== section.products.length)
+      throw new Error(index === 0 ? "Choose three or six different products for section 1."
+        : "Choose three different products for section 2.");
     for (const product of products) {
       const url = new URL(product.url);
       const handle = url.pathname.split("/")[2].toLowerCase();

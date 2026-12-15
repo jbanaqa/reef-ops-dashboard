@@ -2,7 +2,7 @@ import { escapeHtml as e, type CampaignEmailProduct, type Content } from "./rule
 import { MACROALGAE_STOREFRONT } from "./macro-black-friday";
 import {
   MACRO_HOLIDAY_ALGAE, MACRO_HOLIDAY_HERO as fern, MACRO_HOLIDAY_SALE,
-  type MacroHolidaySection,
+  holidayDiscountPercent, MACRO_HOLIDAY_PICK_COUNT, type MacroHolidaySection,
 } from "./macro-holiday";
 
 type Options = { assetBaseUrl: string; unsubscribe: string; address: string; organizationName: string };
@@ -21,14 +21,13 @@ const terms = "Prices shown before code · $150 minimum order";
 
 function prices(p: CampaignEmailProduct) {
   const now = p.salePrice || "";
-  const was = p.compareAtPrice || "";
-  const amount = (value: string) => /^\$[\d,]+(?:\.\d{2})?$/.test(value) ? Number(value.slice(1).replaceAll(",", "")) : 0;
-  return { now, was: amount(now) > 0 && amount(was) > amount(now) ? was : "" };
+  const discount = holidayDiscountPercent(p);
+  return { now, was: discount ? p.compareAtPrice : "", discount };
 }
 
 function productText(p: CampaignEmailProduct) {
-  const { now, was } = prices(p);
-  return [p.title, p.variantLabel, now, was && "Was " + was, p.url].filter(Boolean).join(" · ");
+  const { now, was, discount } = prices(p);
+  return [p.title, p.variantLabel, now, was && "Was " + was, discount && discount + "% OFF", p.url].filter(Boolean).join(" · ");
 }
 
 export function macroHolidayPlainText(c: Content, unsubscribe: string, address: string, organizationName: string) {
@@ -50,6 +49,7 @@ const palette = Object.entries({
   heading: "color:" + ink,
   star: "color:#b68d40",
   card: "color:" + ink,
+  discount: "background-color:#982537!important;color:#fffaf0",
   name: "color:" + ink,
   variant: "color:#58685e",
   sale: "color:#982537",
@@ -98,15 +98,20 @@ function squarePhoto(source: string) {
 // Share each line of a card across the row. A long name or a wider fallback
 // font can wrap without hiding the rest of a name or shifting a single price.
 function productGrid(products: CampaignEmailProduct[]) {
-  const gap = '<td class="mh-gap" width="3.26%" style="width:3.26%;padding:0;font-size:0;line-height:0">&nbsp;</td>';
+  const gap = '<td class="mh-gap" width="4.25%" style="width:4.25%;padding:0;font-size:0;line-height:0">&nbsp;</td>';
   const row = (part: string, style: string, contents: (p: CampaignEmailProduct) => string) =>
-    `<tr>${products.map(p => `<td align="center" valign="top" class="mh-cell" width="31.16%" style="width:31.16%;padding:0">
+    `<tr>${products.map(p => `<td align="center" valign="top" class="mh-cell" width="30.5%" style="width:30.5%;padding:0">
       <a class="mh-${part}" href="${e(p.url)}" style="display:block;text-align:center;text-decoration:none;overflow-wrap:anywhere;word-break:break-word;${style}">${contents(p)}</a>
     </td>`).join(gap)}</tr>`;
   return [
-    row("card", `color:${ink};font-family:${sans}`, p =>
-      `<img class="mh-photo" width="177" src="${e(squarePhoto(p.image!))}" alt="${e(p.title)}" style="display:block;width:100%;height:auto;aspect-ratio:1;object-fit:cover;border:0">`),
-    row("name", `padding-top:12px;color:${ink};font:600 17.7px/21px ${sans};letter-spacing:-.01em`, p => e(p.title)),
+    row("card", `color:${ink};font-family:${sans};line-height:0`, p => {
+      const discount = holidayDiscountPercent(p);
+      const tag = discount
+        ? `<span class="mh-discount" style="display:inline-block;vertical-align:top;padding:4px 9px 3px;border-bottom:2px solid #dfbd75;background-color:#982537;color:#fffaf0;font:700 12px/16px ${sans};letter-spacing:.055em;white-space:nowrap">${discount}% OFF</span>`
+        : "";
+      return `<img class="mh-photo" width="168" src="${e(squarePhoto(p.image!))}" alt="${e(p.title)}" style="display:block;width:100%;height:auto;aspect-ratio:1;object-fit:cover;border:0">${tag}`;
+    }),
+    row("name", `padding-top:10px;color:${ink};font:600 17px/20px ${sans};letter-spacing:-.01em`, p => e(p.title)),
     row("variant", `padding-top:4px;color:#58685e;font:400 13.7px/16px ${sans}`, p => p.variantLabel ? e(p.variantLabel) : "&nbsp;"),
     row("prices", `padding-top:6px;font:600 18px/22px ${sans};color:${ink}`, p => {
       const { now, was } = prices(p);
@@ -117,15 +122,21 @@ function productGrid(products: CampaignEmailProduct[]) {
 }
 
 function section(row: MacroHolidaySection, index: number) {
+  const rows = [];
+  for (let start = 0; start < row.products.length; start += MACRO_HOLIDAY_PICK_COUNT) {
+    const picks = row.products.slice(start, start + MACRO_HOLIDAY_PICK_COUNT);
+    const more = start + picks.length < row.products.length;
+    rows.push(`<tr><td class="mh-grid${more ? " mh-between" : ""}" style="padding:0 1.6% ${more ? 25 : 33}px">
+      <table ${table} style="table-layout:fixed">${productGrid(picks)}</table>
+    </td></tr>`);
+  }
   const star = `<span aria-hidden="true" class="mh-star" style="font:400 .35em/1 Georgia,serif;color:#b68d40;vertical-align:middle">✦</span>`;
   return `<tr><td class="mh-inset" style="padding:0 5.55%">
     <table ${table} class="mh-section mh-row-${index + 1}" bgcolor="${paper}" style="background-color:${paper};table-layout:fixed;border-top:1px solid #d9c6a0">
       <tr><td align="center" class="mh-header" style="padding:32px 0 23px">
         <h2 class="mh-heading" style="margin:0;color:${ink};font:600 41px/1.06 ${serif};letter-spacing:-.03em;text-align:center;overflow-wrap:anywhere;word-break:break-word">${star}<span style="padding:0 .42em">${e(row.title)}</span>${star}</h2>
       </td></tr>
-      <tr><td class="mh-grid" style="padding:0 0 36px">
-        <table ${table} style="table-layout:fixed">${productGrid(row.products)}</table>
-      </td></tr>
+      ${rows.join("")}
     </table></td></tr>`;
 }
 
@@ -143,6 +154,13 @@ function footer(assets: string, unsubscribe: string, address: string, name: stri
 }
 
 const responsive = `<style>
+  /* Readers without positioning keep the live discount just below the photo. */
+  @supports (position:absolute){
+    .mh-card{position:relative}
+    .mh-discount{position:absolute;left:0;top:8px}
+  }
+</style>
+<style>
   table{border-spacing:0;mso-table-lspace:0;mso-table-rspace:0}
   img{-ms-interpolation-mode:bicubic}
   @media only screen and (min-width:501px) and (max-width:610px){
@@ -158,12 +176,14 @@ const responsive = `<style>
     .mh-header{padding:25px 0 18px!important}
     .mh-heading{font-size:28px!important}
     .mh-row-2 .mh-heading{font-size:26px!important}
-    .mh-grid{padding-bottom:25px!important}
-    .mh-name{font-size:13px!important;letter-spacing:-.014em!important;line-height:15px!important;padding-top:11px!important}
+    .mh-grid{padding:0 1% 23px!important}
+    .mh-between{padding-bottom:18px!important}
+    .mh-discount{top:6px!important;font-size:10px!important;line-height:14px!important;padding:2px 6px!important;letter-spacing:.03em!important}
+    .mh-name{font-size:13px!important;letter-spacing:-.014em!important;line-height:15px!important;padding-top:9px!important}
     .mh-variant{font-size:11px!important;line-height:13px!important}
     .mh-prices{padding-top:5px!important;font-size:13.6px!important;line-height:18px!important}
-    .mh-cell{width:31.6%!important}
-    .mh-gap{width:2.6%!important}
+    .mh-cell{width:31.2%!important}
+    .mh-gap{width:3.2%!important}
     .mh-was{font-size:11px!important}
     .mh-footer{padding:24px 2% 23px!important;font-size:13.4px!important;line-height:15px!important}
     .mh-brand{font-size:11px!important;line-height:14px!important}
@@ -172,9 +192,10 @@ const responsive = `<style>
   @media only screen and (max-width:374px){
     .mh-inset{padding:0 3.8%!important}
     .mh-header{padding:21px 0 14px!important}
-    .mh-cell{width:32%!important}
-    .mh-gap{width:2%!important}
-    .mh-grid{padding-bottom:18px!important}
+    .mh-cell{width:31.6%!important}
+    .mh-discount{top:5px!important;font-size:9px!important;line-height:13px!important;padding:2px 4px!important}
+    .mh-gap{width:2.6%!important}
+    .mh-grid{padding:0 .5% 18px!important}
     .mh-row-2 .mh-heading{font-size:21.6px!important}
     .mh-name{font-size:11.5px!important;letter-spacing:-.02em!important;padding-top:9px!important}
     .mh-variant{font-size:10px!important;padding-top:3px!important}

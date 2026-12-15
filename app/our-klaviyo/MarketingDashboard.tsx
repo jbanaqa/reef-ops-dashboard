@@ -909,7 +909,7 @@ export default function MarketingDashboard({ tab }: { tab: string }) {
                         <span>{campaign.content.layout === "reefmas" && !isMacro
                           ? "Open the editor to change your Reefmas picks and preview the email."
                           : campaign.content.layout === "macro-holiday" && isMacro
-                          ? "Open Products in the editor to change both section titles and all six picks."
+                          ? "Open Products to edit both titles, swap picks or choose one or two rows of favorites."
                           : "Open the editor to update content, artwork, buttons, products, and preview."}</span>
                       </div>
                       <button onClick={() => setEditingEmail(true)}>
