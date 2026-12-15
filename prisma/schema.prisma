@@ -7,6 +7,48 @@ datasource db {
   provider = "postgresql"
 }
 
+// One record per Corals Anonymous Reefmas 2026 order, even if its tier changes.
+model ReefmasReward {
+  shop           String
+  orderId        String
+  orderName      String
+  createdAt      DateTime
+  orderUpdatedAt DateTime
+  lastSeenAt     DateTime
+  paidAt         DateTime?
+  readyAt        DateTime?
+  customerId     String?
+  firstName      String
+  email          String
+  subtotalCents  Int
+  rewardCents    Int
+  status         String
+  reason         String
+  label          String?
+  issuance       String    @default("none")
+  claimedAt      DateTime?
+  issuedAt       DateTime?
+  issuedCents    Int       @default(0)
+  giftCardId     String?   @unique
+
+  @@id([shop, orderId])
+  @@unique([shop, label])
+}
+
+model ReefmasSync {
+  shop        String    @id
+  startsAt    DateTime
+  ruleKey     String
+  lastSyncAt  DateTime?
+  lastFullAt  DateTime?
+  since       DateTime?
+  until       DateTime?
+  cursor      String?
+  leaseToken  String?
+  leaseUntil  DateTime?
+  error       String?
+}
+
 model BrokenLinkReportState {
   id         String    @id
   report     Json?

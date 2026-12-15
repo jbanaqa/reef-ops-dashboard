@@ -26,6 +26,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const activePath = pathname === "/our-klaviyo" ? "/our-klaviyo/overview" : pathname;
   const active = pages.find(item => item.href === activePath);
   const inMarketing = activePath.startsWith("/our-klaviyo/");
+  // Rewards is discoverable only inside the Corals Anonymous brand tabs.
+  const pageTitle = active?.label ?? (activePath === "/our-klaviyo/rewards" ? "Reefmas rewards" : "Reef Ops");
   const group = groups.find(group => group.items.includes(active ?? overview));
 
   function closeMenu() {
@@ -131,8 +133,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               aria-expanded={!wide} onClick={() => setWide(!wide)}>
               <ReefIcon name="panel" size={19} />
             </button>
-            <span className="reef-crumb-group">{group?.label ?? "Workspace"}<ReefIcon name="right" size={14} /></span>
-            <strong className="reef-current-page">{active?.label ?? "Reef Ops"}</strong>
+            <span className="reef-crumb-group">{group?.label ?? (inMarketing ? "Marketing" : "Workspace")}<ReefIcon name="right" size={14} /></span>
+            <strong className="reef-current-page">{pageTitle}</strong>
             <Link href="/" className="reef-mobile-brand" aria-label="Reef Ops home">Reef<span>Ops</span></Link>
           </div>
           <WorkspaceSearch />

@@ -1,5 +1,14 @@
 # Reef Ops / Our Klaviyo — account-switch handoff
 
+### Corals Anonymous Reefmas rewards simulation — December 15, 2026
+
+- User wants logic and verification first. The Corals-only Rewards tab at `/our-klaviyo/rewards?brand=corals-anonymous` reads a private ledger using an authenticated GET. This release has no live issuer, send action, gift-card code storage, or connection to marketing consent or sending. No changes to Macroalgae Farms.
+- The cutoff is the first Corals worker scan persisted as `ReefmasSync.startsAt`, inclusive. Preserve that row on redeploys. Never backfill preceding orders, even if paid or edited later. Those belong to a separate manual review. The window ends at midnight starting December 26, 2026 Pacific. Check Shopify order creation time.
+- One $50 reward at $500 or one $100 reward at $1,000. Use current pre-tax merchandise after all discounts, excluding box and protection products, gift card purchases, shipping and tax. Gift card tender counts as payment. Wait five minutes after full payment, then check on a worker tick. Review uncertain payment, risk, customer mismatches and partial refunds. Reconcile edits, cancellations and refunds independently of marketing flows. The storefront cart can show an earlier estimate before a checkout discount.
+- The scheduled reader pages over Shopify updates, rechecks elapsed timers and runs a daily sweep. Only relevant order summaries persist. The dashboard refresh reads that snapshot. A short reference like JADEN100-842 is for identification only. Shopify holds the redemption code. Issuance claims are covered by synthetic tests only. Never blindly retry an interrupted or uncertain claim.
+- Before any future activation, reconcile prior manual cards, confirm which simulation rows should receive cards, arrange Shopify gift card permissions and verify the private gift card notification path. Do not enable real issuance or email by changing the simulation badge.
+- Validation includes `npm run marketing:test` (isolated PostgreSQL, no production credentials), `node scripts/reefmas-rewards.browser.test.cjs` and `npm run build:check`.
+
 ### Macroalgae Farms Holiday Sale email — December 15, 2026
 
 The Shop Macroalgae button links to `/collections/all-macroalgae` once beneath the favorites grid in either layout. The plain-text version includes the same link. Flying Flame Scallop uses its full title without a subtitle. The editor and renderer recognize the old preset label without overwriting custom labels or saved product choices.

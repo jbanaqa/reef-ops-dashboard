@@ -119,6 +119,14 @@ async function main() {
     }
   }
 
+  if (Date.now() - tickStartedAt < 225_000) {
+    try {
+      await run(process.execPath, [runner, "scripts/run-reefmas-rewards.ts"]);
+    } catch {
+      console.error("[scheduled] Reefmas simulation did not refresh. The prior report remains available.");
+    }
+  }
+
   if (failures.length) {
     const summary = failures
       .map(({ job, error }) => `${job}: ${error.message}`)

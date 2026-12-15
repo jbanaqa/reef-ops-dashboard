@@ -1,0 +1,40 @@
+import type { PrismaClient } from "../../app/generated/prisma/client";
+import { coralsShop as shop, ruleKey, rulesFor } from "./program";
+import type { ReefmasReport, ReefmasRow } from "./types";
+
+export async function readReefmasReport(db: PrismaClient, now = new Date()): Promise<ReefmasReport> {
+  const [state, records] = await db.$transaction([
+    db.reefmasSync.findUnique({ where: { shop } }),
+    db.reefmasReward.findMany({
+      where: { shop },
+      orderBy: [{ createdAt: "desc" }, { orderId: "desc" }],
+    }),
+  ], { isolationLevel: "RepeatableRead" });
+  const rules = rulesFor(state?.startsAt ?? now);
+  const current = state?.ruleKey === ruleKey;
+  const complete = current && state.lastSyncAt;
+  const staleAfter = now.getTime() > Date.parse(rules.endsAt) + 86_400_000 ? 26 * 60 : 20;
+  const stale = complete && now.getTime() - complete.getTime() > staleAfter * 60_000;
+  const warnings = [
+    state?.error || (stale && "Shopify data may be out of date. Check the scheduled worker."),
+    (!complete || state?.until) && "The order scan is incomplete. Totals may change.",
+    !state && "Waiting for the first scheduled Shopify scan. Earlier orders will stay outside this report.",
+  ].filter(Boolean);
+  const rows: ReefmasRow[] = current ? records.filter(r => r.createdAt >= state.startsAt && r.createdAt.getTime() < Date.parse(rules.endsAt)).map(record => ({
+    orderId: record.orderId, orderName: record.orderName,
+    orderUrl: "https://admin.shopify.com/store/corals-anonymous/orders/" + encodeURIComponent(record.orderId.split("/").pop()!),
+    firstName: record.firstName, email: record.email, createdAt: record.createdAt.toISOString(),
+    updatedAt: record.orderUpdatedAt.toISOString(), paidAt: record.paidAt?.toISOString() ?? null,
+    readyAt: record.readyAt?.toISOString() ?? null, subtotalCents: record.subtotalCents,
+    rewardCents: record.rewardCents as ReefmasRow["rewardCents"], status: record.status as ReefmasRow["status"],
+    reason: record.reason, label: record.label, issuedAt: record.issuedAt?.toISOString() ?? null,
+    issuedCents: record.issuedCents,
+    issuance: record.issuance === "issuing" && (!record.claimedAt ||
+      record.claimedAt.getTime() < now.getTime() - 10 * 60_000) ? "uncertain" : record.issuance as ReefmasRow["issuance"],
+  })) : [];
+  return {
+    rules, mode: "simulation", windowConfirmed: !!state,
+    lastSyncAt: complete ? complete.toISOString() : null,
+    pendingSync: !complete || !!state?.until || !!stale, warning: warnings.join(" ") || null, rows,
+  };
+}
