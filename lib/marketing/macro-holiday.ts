@@ -52,6 +52,20 @@ export const macroHolidayCampaignTemplate = {
   } satisfies Content,
 };
 
+// Only retire the exact old preset label. Preserve merchant edits, including
+// their own variant descriptions, when opening a draft in the editor.
+export function holidaySectionLabels(section: MacroHolidaySection): MacroHolidaySection {
+  const products = section.products.map(p => {
+    if (p.title !== "Flying Flame" || p.variantLabel !== "Scallop · expert care" ||
+        !/^https:\/\/(?:www\.)?macroalgaefarms\.com\/products\/flying-flame-scallop\/?(?:\?|$)/i.test(p.url))
+      return p;
+    const updated = { ...p, title: "Flying Flame Scallop" };
+    delete updated.variantLabel;
+    return updated;
+  });
+  return { ...section, products };
+}
+
 // Keep the chosen Shopify variant, image and price together. An incomplete row
 // must not fall back to the original product or change after scheduling.
 function holidaySections(value: MacroHolidayDesign | undefined): MacroHolidaySection[] {
@@ -80,7 +94,7 @@ function holidaySections(value: MacroHolidayDesign | undefined): MacroHolidaySec
       if (!product.image?.startsWith(MACRO_HOLIDAY_PHOTO_PREFIX) || !product.salePrice)
         throw new Error("Choose Holiday Sale products with a Macroalgae Farms photo and a price.");
     }
-    return { title, products };
+    return holidaySectionLabels({ title, products });
   });
 }
 

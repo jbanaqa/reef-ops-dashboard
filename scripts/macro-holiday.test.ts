@@ -17,6 +17,17 @@ const store = "https://www.macroalgaefarms.com";
 const cdn = "https://cdn.shopify.com/s/files/1/0667/7151/7699/files/";
 const preset = () => structuredClone(macroHolidayCampaignTemplate.content);
 
+function checkCollectionButton(doc: Document) {
+  const buttons = doc.querySelectorAll<HTMLAnchorElement>("a.mh-shop");
+  assert.equal(buttons.length, 1);
+  assert.equal(buttons[0].href, MACRO_HOLIDAY_ALGAE);
+  assert.match(buttons[0].textContent?.trim() || "", /^shop macroalgae\s*→$/i);
+  const sections = doc.querySelectorAll(".mh-section");
+  const prices = sections[0].querySelectorAll(".mh-prices");
+  assert.ok(prices[prices.length - 1].compareDocumentPosition(buttons[0]) & doc.DOCUMENT_POSITION_FOLLOWING);
+  assert.ok(buttons[0].compareDocumentPosition(sections[1]) & doc.DOCUMENT_POSITION_FOLLOWING);
+}
+
 function fixtureEnv(t: TestContext, settings: Record<string, string>) {
   for (const [key, value] of Object.entries(settings)) {
     const old = process.env[key];
@@ -51,8 +62,41 @@ test("Existing Holiday Sale drafts keep their three favorites without silently a
   assert.deepEqual(saved.macroHoliday, source.macroHoliday);
   const doc = new JSDOM(render(saved, unsubscribe, "", undefined, "Macroalgae Farms", undefined, origin)).window.document;
   assert.equal(doc.querySelectorAll(".mh-card").length, 6);
+  checkCollectionButton(doc);
   assert.deepEqual(Array.from(doc.querySelector(".mh-section")!.querySelectorAll<HTMLAnchorElement>(".mh-card"), a => a.href),
     favorites.products.map(p => p.url));
+});
+
+test("Only the old stock Flying Flame label is replaced when opening an existing Holiday Sale draft", () => {
+  const source = preset();
+  const picks = source.macroHoliday.sections[1].products;
+  const scallop = picks[0];
+  assert.equal(scallop.title, "Flying Flame Scallop");
+  assert.equal(scallop.variantLabel, undefined);
+  const old = { ...scallop, title: "Flying Flame", variantLabel: "Scallop · expert care" };
+  picks[0] = old;
+  const saved = content(source);
+  assert.deepEqual(saved.macroHoliday?.sections[1].products[0], scallop);
+  assert.deepEqual(content(saved), saved);
+  const html = render(source, unsubscribe, "", undefined, "Macroalgae Farms", undefined, origin);
+  assert.match(html, /Flying Flame Scallop/);
+  assert.doesNotMatch(html, /expert care/);
+  assert.equal(old.title, "Flying Flame", "Opening this draft must not mutate the stored object");
+  const otherVariant = { ...old, id: "selected", url: store + "/products/flying-flame-scallop?variant=678" };
+  const reordered = preset();
+  reordered.macroHoliday.sections[0].products[4] = otherVariant;
+  reordered.macroHoliday.sections[1].products[0] = preset().macroHoliday.sections[0].products[4];
+  assert.deepEqual(content(reordered).macroHoliday?.sections[0].products[4], {
+    ...scallop, id: otherVariant.id, url: otherVariant.url,
+  });
+  for (const custom of [
+    { ...old, title: "Flame scallop" },
+    { ...old, variantLabel: "Large" },
+    { ...old, url: store + "/products/flying-flame-scallop-pair?variant=101" },
+  ]) {
+    picks[0] = custom;
+    assert.deepEqual(content(source).macroHoliday?.sections[1].products[0], custom);
+  }
 });
 
 test("Macro holiday preserves both custom section titles, order and independent variant choices", async () => {
@@ -62,7 +106,7 @@ test("Macro holiday preserves both custom section titles, order and independent 
   assert.deepEqual(sections.map(s => s.products.length), [6, 3]);
   assert.deepEqual(sections[0].products.map(p => p.title), ["Codium", "Pom Pom", "Emberweb", "Fire Silk", "Chaeto", "Red Coral"]);
   assert.deepEqual(sections[0].products.map(holidayDiscountPercent), [40, 40, 0, 40, 40, 40]);
-  assert.deepEqual(sections[1].products.map(p => p.title), ["Flying Flame", "Green Bubble Tip", "Black Brittle Star"]);
+  assert.deepEqual(sections[1].products.map(p => p.title), ["Flying Flame Scallop", "Green Bubble Tip", "Black Brittle Star"]);
   sections[0].title = 'Snow & "Sea" <b>Specials</b>';
   sections[1].title = "On the sand";
   sections[0].products.reverse();
@@ -78,6 +122,7 @@ test("Macro holiday preserves both custom section titles, order and independent 
   assert.equal(preset().macroHoliday.sections[0].products[0].title, "Codium");
   const doc = new JSDOM(render(saved, unsubscribe, "", undefined, "Macroalgae Farms", undefined, origin)).window.document;
   assert.equal(doc.querySelectorAll(".mh-section").length, 2);
+  checkCollectionButton(doc);
   for (const [index, row] of sections.entries()) {
     const section = doc.querySelectorAll(".mh-section")[index];
     assert.ok(section.querySelector(".mh-heading")?.textContent?.includes(row.title));
@@ -89,7 +134,7 @@ test("Macro holiday preserves both custom section titles, order and independent 
         section.querySelectorAll<HTMLAnchorElement>(selector)[slot]);
       for (const link of [pick, name, variant, amounts]) assert.equal(link.href, product.url);
       assert.equal(name.textContent, product.title);
-      assert.equal(variant.textContent, product.variantLabel);
+      assert.equal(variant.textContent?.trim(), product.variantLabel ?? "");
       const percent = holidayDiscountPercent(product);
       const badges = Array.from(pick.querySelectorAll(".mh-discount"), el => el.textContent?.trim().toLowerCase());
       assert.deepEqual(badges, percent ? [percent + "% off"] : [], product.title);
@@ -150,6 +195,7 @@ test("Macro holiday delivers linked artwork, live card text and recipient-specif
     source.macroHoliday.sections[1].title = "More reef picks";
     const result = body(source);
     const doc = new JSDOM(result.html).window.document;
+    checkCollectionButton(doc);
     assert.equal(result.attachments, undefined);
     assert.ok(Buffer.byteLength(result.html) < 90 * 1024);
     assert.doesNotMatch(result.html, /data:image|<script|<video|<iframe|forced-color-adjust\s*:\s*none/i);
@@ -168,7 +214,12 @@ test("Macro holiday delivers linked artwork, live card text and recipient-specif
     assert.equal(links.filter(link => link === unsubscribe).length, 1);
     assert.ok(links.every(link => link === unsubscribe || new URL(link).origin === store));
     assert.match(result.text, /MERRYMACRO/);
-    assert.doesNotMatch(result.text, /all seven picks/i);
+    assert.doesNotMatch(result.text, /all seven picks|expert care|undefined/i);
+    const [favorites, companions] = source.macroHoliday.sections;
+    const lastPick = favorites.products[favorites.products.length - 1].url;
+    const between = result.text.slice(result.text.indexOf(lastPick) + lastPick.length, result.text.indexOf(companions.title));
+    assert.match(between, /shop macroalgae/i);
+    assert.ok(between.includes(MACRO_HOLIDAY_ALGAE));
     for (const { title, products } of source.macroHoliday.sections) {
       assert.ok(result.text.includes(title));
       for (const product of products) {
@@ -176,7 +227,8 @@ test("Macro holiday delivers linked artwork, live card text and recipient-specif
         const productLine = result.text.split("\n").find(line => line.includes(product.url)) || "";
         const percent = holidayDiscountPercent(product);
         assert.deepEqual(productLine.match(/\d+% OFF/g) || [], percent ? [percent + "% OFF"] : [], product.title);
-        for (const field of [product.title, product.variantLabel, product.salePrice, product.url]) {
+        if (product.variantLabel) assert.ok(productLine.includes(product.variantLabel));
+        for (const field of [product.title, product.salePrice, product.url]) {
           assert.ok(field && result.text.includes(field), field);
         }
       }

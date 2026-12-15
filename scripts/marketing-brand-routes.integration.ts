@@ -7,7 +7,7 @@ import { defaultMacroCampaignContent } from "../lib/marketing/brands";
 import { blackFridayCampaignTemplate } from "../lib/marketing/black-friday";
 import { reefmasCampaignTemplate } from "../lib/marketing/reefmas";
 import { macroBlackFridayCampaignTemplate } from "../lib/marketing/macro-black-friday";
-import { macroHolidayCampaignTemplate } from "../lib/marketing/macro-holiday";
+import { MACRO_HOLIDAY_ALGAE, macroHolidayCampaignTemplate } from "../lib/marketing/macro-holiday";
 import { defaultContent, withBranding } from "../lib/marketing/rules";
 import { newsletterTextDocument } from "../lib/marketing/newsletter-rich-text";
 import { paidOrderFixture } from "./paid-order.fixture";
@@ -84,6 +84,9 @@ export function registerMarketingBrandRouteTests(context: () => Context) {
     }
     assert.ok(html.includes("Second row special"));
     assert.match(html, /35% OFF/);
+    assert.ok(html.includes('class="mh-shop" href="' + MACRO_HOLIDAY_ALGAE + '"'));
+    assert.match(html, /Flying Flame Scallop/);
+    assert.doesNotMatch(html, /expert care/);
     assert.ok(html.includes("https://dashboard.example/api/marketing/macro-holiday-assets/"));
     assert.deepEqual((await settings()).data, original, "The campaign footer leaves the shared settings unchanged");
     assert.equal(await prisma.marketingMessage.count({ where: { shop: macroShop } }), 0);

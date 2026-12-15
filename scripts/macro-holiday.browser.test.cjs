@@ -8,6 +8,7 @@ const { GET } = require("tsx/cjs/api").require("../app/api/marketing/macro-holid
 
 const origin = "https://holiday.invalid";
 const brand = "macroalgae-farms";
+const collection = "https://www.macroalgaefarms.com/collections/all-macroalgae";
 const [algae, companions] = sections.map(s => s.products);
 const replacement = {
   id: "red-gracilaria", title: "Red Gracilaria with Fine Branches and Long Fronds",
@@ -27,12 +28,28 @@ const variant = {
   salePrice: "$12.00", compareAtPrice: "$20.00",
 };
 const button = (page, name) => page.getByRole("button", { name, exact: true });
-const choose = (scope, product) => button(scope, "Choose " + product.title + " · " + product.variantLabel);
+const choose = (scope, product) => button(scope, "Choose " + product.title + (product.variantLabel ? " · " + product.variantLabel : ""));
 function badgeText(product) {
   const amount = value => Number((value || "").replace(/[$,]/g, ""));
   const now = amount(product.salePrice), was = amount(product.compareAtPrice);
   const discount = was > now ? Math.round(100 * (was - now) / was) : 0;
   return discount ? discount + "% off" : "";
+}
+
+async function verifyCollectionButton(preview) {
+  const link = preview.locator("a.mh-shop");
+  assert.equal(await link.count(), 1);
+  assert.equal(await link.getAttribute("href"), collection);
+  assert.match(await link.innerText(), /^shop macroalgae\s*→$/i);
+  assert.ok(await link.isVisible());
+  assert.ok(await link.evaluate(el => {
+    const sections = document.querySelectorAll(".mh-section");
+    const lastPrice = Math.max(...Array.from(sections[0].querySelectorAll(".mh-prices"), price => price.getBoundingClientRect().bottom));
+    const nextTitle = sections[1].querySelector(".mh-heading").getBoundingClientRect().top;
+    const rect = el.getBoundingClientRect();
+    return rect.top >= lastPrice && rect.bottom <= nextTitle && rect.left >= 0 &&
+      rect.right <= document.documentElement.clientWidth && el.scrollWidth <= el.clientWidth + 1;
+  }), "Shop Macroalgae overlaps the grids or exceeds the mail pane");
 }
 
 async function verifyGrid(preview, width, expected) {
@@ -74,6 +91,7 @@ async function verifyGrid(preview, width, expected) {
   assert.equal(view.overflow, 0);
   assert.deepEqual(view.panels, Array(4).fill(width > 500 ? "mh-desktop" : "mh-mobile"));
   assert.equal(view.rows.length, 2);
+  await verifyCollectionButton(preview);
   for (const [i, { title, picks }] of view.rows.entries()) {
     const expectedRow = expected[i];
     assert.ok(title.includes(expectedRow.title));
@@ -89,7 +107,7 @@ async function verifyGrid(preview, width, expected) {
     for (const [slot, pick] of picks.entries()) {
       const product = expectedRow.products[slot];
       assert.equal(pick.title, product.title);
-      assert.equal(pick.variant, product.variantLabel);
+      assert.equal(pick.variant.trim(), product.variantLabel || "");
       assert.deepEqual(pick.urls, Array(4).fill(product.url));
       assert.equal(pick.image, new URL(product.image).pathname);
       assert.equal(pick.badge, badgeText(product), pick.title);
@@ -124,9 +142,9 @@ async function verifyColors(context, source) {
   await mail.evaluate(() => {
     // Outlook adds markers on recolored elements or enclosing wrappers.
     document.body.setAttribute("data-ogsc", "");
-    for (const el of document.querySelectorAll(".mh-name,.mh-variant,.mh-heading,.mh-sale,.mh-nav,.mh-discount"))
+    for (const el of document.querySelectorAll(".mh-name,.mh-variant,.mh-heading,.mh-sale,.mh-nav,.mh-discount,.mh-shop"))
       el.style.color = "#eeeeee";
-    for (const el of document.querySelectorAll(".mh-footer,.mh-paper,.mh-section,.mh-discount")) {
+    for (const el of document.querySelectorAll(".mh-footer,.mh-paper,.mh-section,.mh-discount,.mh-shop")) {
       el.setAttribute("data-ogsb", "");
       el.style.backgroundColor = "#222222";
     }
@@ -153,6 +171,7 @@ async function verifyColors(context, source) {
     return rect.width > 0 && rect.height > 0 && rect.top >= image.bottom && rect.width <= image.width;
   }));
   assert.deepEqual(inlineBadges, Array(8).fill(true));
+  await verifyCollectionButton(mail);
   assert.ok(await mail.getByRole("link", { name: "Unsubscribe" }).isVisible());
   await mail.close();
 }
@@ -264,6 +283,9 @@ async function verifyColors(context, source) {
     await preview.getByText("123 Ocean Avenue", { exact: false }).first().waitFor({ state: "hidden" });
     await button(editor, "Products").click();
     await checkEditor(sections);
+    await button(row(1), "Edit labels for Flying Flame Scallop").click();
+    assert.equal(await row(1).getByLabel("Variant label").inputValue(), "");
+    await button(row(1), "Close labels for Flying Flame Scallop").click();
     const titles = ["Winter algae & reef favorites", "From the sand to the surface"];
     await heading(0).fill(titles[0]);
     assert.equal(await heading(1).inputValue(), sections[1].title);
@@ -345,6 +367,10 @@ async function verifyColors(context, source) {
     await button(editor, "Save email").click();
     await editor.getByRole("status").filter({ hasText: "Email saved" }).waitFor();
     assert.deepEqual(writes[1].content.macroHoliday.sections, compact);
+    const legacy = structuredClone(data.campaigns[0].content);
+    legacy.macroHoliday.sections[1].products[0].title = "Flying Flame";
+    legacy.macroHoliday.sections[1].products[0].variantLabel = "Scallop · expert care";
+    data.campaigns[0].content = legacy;
     await openDraft(brand);
     await button(page, "Edit email and preview").click();
     await button(editor, "Edit products and titles").click();
@@ -382,7 +408,7 @@ async function verifyColors(context, source) {
     await checkEditor(sections);
     assert.deepEqual(errors, []);
     assert.deepEqual(writes.map(write => write.action), ["save-campaign", "save-campaign"]);
-    console.log("Holiday editor, discounts, three editable rows, legacy drafts and dark/light rendering passed.");
+    console.log("Holiday editor, discounts, grids, Shop Macroalgae, legacy labels and dark/light rendering passed.");
   } finally {
     await browser.close();
   }

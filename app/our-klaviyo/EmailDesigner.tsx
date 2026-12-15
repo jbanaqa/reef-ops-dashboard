@@ -25,7 +25,7 @@ import MacroNewsletterFields from "./MacroNewsletterFields";
 import BlackFridayFields, { BlackFridayProductPicker } from "./BlackFridayFields";
 import { applyCoralsReefDesign, reefDesignDefaults } from "@/lib/marketing/corals-reef";
 import { MACRO_BLACK_FRIDAY_FEATURED_LIMIT, MACRO_BLACK_FRIDAY_GRID_LIMIT } from "@/lib/marketing/macro-black-friday";
-import { MACRO_HOLIDAY_EXPANDED_COUNT, MACRO_HOLIDAY_HERO, MACRO_HOLIDAY_PICK_COUNT, MACRO_HOLIDAY_TITLE_LIMIT, type MacroHolidaySection } from "@/lib/marketing/macro-holiday";
+import { holidaySectionLabels, MACRO_HOLIDAY_EXPANDED_COUNT, MACRO_HOLIDAY_HERO, MACRO_HOLIDAY_PICK_COUNT, MACRO_HOLIDAY_TITLE_LIMIT, type MacroHolidaySection } from "@/lib/marketing/macro-holiday";
 import { REEFMAS_PICK_COUNT } from "@/lib/marketing/reefmas";
 
 const emailLayoutNames: Record<EmailLayout, string> = {
@@ -111,7 +111,9 @@ export default function EmailDesigner({
   const isReef = visualLayout === "corals-reef" && !isMacro;
   const blackFriday = visualLayout === "black-friday" && !isMacro ? content.blackFriday : undefined;
   const macroBlackFriday = visualLayout === "macro-black-friday" && isMacro ? content.macroBlackFriday : undefined;
-  const macroHoliday = visualLayout === "macro-holiday" && isMacro ? content.macroHoliday : undefined;
+  const macroHoliday = visualLayout === "macro-holiday" && isMacro && content.macroHoliday
+    ? { ...content.macroHoliday, sections: content.macroHoliday.sections.map(holidaySectionLabels) }
+    : undefined;
   const reefmas = visualLayout === "reefmas" && !isMacro ? content.reefmas : undefined;
   const fixedPicks = reefmas ?? macroHoliday;
   const isSalePreset = !!(blackFriday || macroBlackFriday || fixedPicks);

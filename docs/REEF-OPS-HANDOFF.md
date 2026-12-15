@@ -2,6 +2,8 @@
 
 ### Macroalgae Farms Holiday Sale email — December 15, 2026
 
+The Shop Macroalgae button links to `/collections/all-macroalgae` once beneath the favorites grid in either layout. The plain-text version includes the same link. Flying Flame Scallop uses its full title without a subtitle. The editor and renderer recognize the old preset label without overwriting custom labels or saved product choices.
+
 The Macroalgae Farms campaign and template pickers include **Holiday Sale** (`macro-holiday-sale`, layout `macro-holiday`). The approved v16 hero, MERRYMACRO offer through December 25, Red Fern feature and closing are linked desktop and phone panels in `public/macro-holiday`. Keep the versioned artwork and font URLs available to sent messages. Both headings and all product slots are editable. New emails start with two rows of three favorites and a single row of three aquascape picks. Existing three-favorite drafts keep their products. Use Products → Add second row or Remove second row to change the first section. Fire Silk, Chaeto and Red Coral are the default additional picks.
 
 The sale badges use the selected variant’s price and compare-at price, excluding the MERRYMACRO code. A product without a verified markdown, such as Emberweb, has no badge. The badge sits under the photo in readers that drop positioning CSS. Variant prices and photos are snapshots. Recheck stock, pricing and the dated offer before scheduling. The address checkbox defaults on and is scoped to this design. The unsubscribe link remains recipient-specific.

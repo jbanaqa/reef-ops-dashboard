@@ -33,7 +33,10 @@ function productText(p: CampaignEmailProduct) {
 export function macroHolidayPlainText(c: Content, unsubscribe: string, address: string, organizationName: string) {
   return [
     hero, MACRO_HOLIDAY_SALE, offer, MACRO_HOLIDAY_ALGAE, feature, productText(fern),
-    ...(c.macroHoliday?.sections ?? []).flatMap(row => [row.title, ...row.products.map(productText)]),
+    ...(c.macroHoliday?.sections ?? []).flatMap((row, index) => [
+      row.title, ...row.products.map(productText),
+      index === 0 && "Shop Macroalgae: " + MACRO_HOLIDAY_ALGAE,
+    ]),
     "Shop all holiday deals: " + MACRO_HOLIDAY_SALE, "Happy holidays!", organizationName,
     "Contact us: " + contact, "Shipping & policies: " + shipping, terms,
     c.macroHoliday?.showPostalAddress && address, "Unsubscribe: " + unsubscribe,
@@ -50,6 +53,7 @@ const palette = Object.entries({
   star: "color:#b68d40",
   card: "color:" + ink,
   discount: "background-color:#982537!important;color:#fffaf0",
+  shop: "background-color:#982537!important;color:#fffaf0",
   name: "color:" + ink,
   variant: "color:#58685e",
   sale: "color:#982537",
@@ -137,6 +141,13 @@ function section(row: MacroHolidaySection, index: number) {
         <h2 class="mh-heading" style="margin:0;color:${ink};font:600 41px/1.06 ${serif};letter-spacing:-.03em;text-align:center;overflow-wrap:anywhere;word-break:break-word">${star}<span style="padding:0 .42em">${e(row.title)}</span>${star}</h2>
       </td></tr>
       ${rows.join("")}
+      ${index === 0 ? `<tr><td align="center" class="mh-shop-row" style="padding:0 0 32px">
+        <table role="presentation" align="center" border="0" cellpadding="0" cellspacing="0">
+          <tr><td align="center" bgcolor="#982537" style="background-color:#982537;mso-padding-alt:13px 30px">
+            <a class="mh-shop" href="${e(MACRO_HOLIDAY_ALGAE)}" style="display:inline-block;background-color:#982537;color:${paper};padding:13px 30px;text-decoration:none;text-transform:uppercase;font:600 14px/20px ${sans};letter-spacing:.09em">Shop Macroalgae →</a>
+          </td></tr>
+        </table>
+      </td></tr>` : ""}
     </table></td></tr>`;
 }
 
@@ -178,6 +189,8 @@ const responsive = `<style>
     .mh-row-2 .mh-heading{font-size:26px!important}
     .mh-grid{padding:0 1% 23px!important}
     .mh-between{padding-bottom:18px!important}
+    .mh-shop-row{padding-bottom:23px!important}
+    .mh-shop{font-size:12.5px!important;padding:12px 24px!important}
     .mh-discount{top:6px!important;font-size:10px!important;line-height:14px!important;padding:2px 6px!important;letter-spacing:.03em!important}
     .mh-name{font-size:13px!important;letter-spacing:-.014em!important;line-height:15px!important;padding-top:9px!important}
     .mh-variant{font-size:11px!important;line-height:13px!important}
