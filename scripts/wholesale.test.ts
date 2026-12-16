@@ -88,6 +88,28 @@ test("rejects a spoofed or oversized permit and recognizes common formats", asyn
   assert.throws(()=>readPermit(png,"pdf"));
 });
 
+test("storefront embedding opens only intake on the public email host", async t => {
+  const host = "unsubscribe.coralsanonymous.com";
+  const origin = "https://" + host;
+  const old = process.env;
+  process.env = {...old, MARKETING_UNSUBSCRIBE_ORIGIN:origin, WHOLESALE_STOREFRONT_EMBED:"true"};
+  t.after(()=> { process.env = old; });
+  const visit = (p:string) => proxy(new NextRequest(origin+p, {headers:{host}}));
+  assert.equal(visit("/api/marketing/unsubscribe").status,200);
+  for (const p of ["/api/wholesale/apply", "/wholesale/apply?embed=1", "/wholesale-assets/banner.png"]) {
+    assert.equal(visit(p).status,200);
+    assert.match(visit(p).headers.get("content-security-policy") || "", /frame-ancestors 'self' https:\/\/coralsanonymous\.com /);
+  }
+  for (const p of ["/","/wholesale","/api/wholesale","/api/wholesale/export","/api/wholesale/1/permit","/api/marketing"]) {
+    assert.equal(visit(p).status,404);
+  }
+  const req = new Request("http://localhost/api/wholesale/apply",{method:"POST", headers:{origin}});
+  assert.equal((await handle(req,async()=>json({ok:true}),true)).status,200);
+  process.env.WHOLESALE_STOREFRONT_EMBED="false";
+  assert.equal(visit("/wholesale/apply").status,404);
+  assert.equal(visit("/api/marketing/unsubscribe").status,200);
+});
+
 test("isolated intake, private review, idempotency, retries, filtering and edit conflicts", {timeout:60000}, async () => {
   const pg = await PGlite.create();
   const socket = new PGLiteSocketServer({db:pg,host:"127.0.0.1",port:0,maxConnections:1});

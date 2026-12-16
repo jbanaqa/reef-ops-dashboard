@@ -57,6 +57,10 @@ async function main() {
     const fits = async p=>assert(await p.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
     await fits(page);
     await page.screenshot({path:join(out,"apply-mobile.png")});
+    await page.goto(origin+"/wholesale/apply?embed=1");
+    await page.locator("button[type=submit]:enabled").waitFor();
+    await fits(page);
+    assert.equal(await page.locator("header").count(),0);
     const fields = {
       contactName:"Taylor Example", companyName:"Pacific Reef Example", email:"applicant@example.invalid",
       address1:"123 Example Blvd", city:"San Diego", state:"CA", zip:"92101", phone:"555-555-0104",

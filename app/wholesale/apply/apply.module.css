@@ -118,6 +118,9 @@
 
 .submit:hover:not(:disabled) { background: #0b365f }
 .submit:disabled { cursor: wait }
+.page[data-embedded="true"] { padding: 0; background: white; }
+.page[data-embedded="true"] .card { margin: 0 auto; width: 100%; padding: 16px clamp(12px, 3vw, 24px) 30px; }
+.page[data-embedded="true"] :where(input, textarea, button, a, [tabindex]) { scroll-margin-top: 20px; }
 
 @media (max-width: 640px) {
   .page { padding-bottom: 0; background: white }

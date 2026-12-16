@@ -12,13 +12,14 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default function WholesaleSignupPage() {
+export default async function WholesaleSignupPage({ searchParams }: { searchParams: Promise<{embed?: string}> }) {
+  const embedded = (await searchParams).embed === "1";
   return (
-    <div className={styles.page}>
-      <header className={styles.header}>
+    <div className={styles.page} data-embedded={embedded}>
+      {!embedded && <header className={styles.header}>
         <Image src="/wholesale-assets/logo.png" alt="" width={49} height={32} unoptimized />
         Corals Anonymous Wholesale
-      </header>
+      </header>}
       <main className={styles.card}>
         <div className={styles.content}>
           <Image

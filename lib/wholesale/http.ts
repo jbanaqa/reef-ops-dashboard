@@ -1,5 +1,5 @@
 import { isDashboardRequestAuthorized } from "@/lib/dashboard-request-auth";
-import { signupOrigin } from "./signup";
+import { embedOrigin, signupOrigin } from "./signup";
 
 export const privateHeaders = {
   "Cache-Control": "private, no-store",
@@ -21,7 +21,7 @@ export class RequestError extends Error {
 function allowedOrigin(request: Request, publicSignup: boolean) {
   const origin = request.headers.get("origin");
   if (!origin || request.headers.get("sec-fetch-site") === "cross-site") return false;
-  if (publicSignup && origin === signupOrigin()) return true;
+  if (publicSignup && (origin === signupOrigin() || origin === embedOrigin())) return true;
   const railway = [process.env.RAILWAY_PUBLIC_DOMAIN, process.env.RAILWAY_SERVICE_REEF_OPS_DASHBOARD_URL]
     .filter(Boolean).map(domain => "https://" + domain);
   return [request.url, process.env.REEF_OPS_PUBLIC_URL, process.env.APP_BASE_URL, ...railway]

@@ -19,3 +19,11 @@ export function signupPath(path: string) {
   return path === "/wholesale/apply" || path === "/wholesale-assets/logo.png" ||
     path === "/wholesale-assets/banner.png";
 }
+
+// Reuse the isolated public web host for a storefront embed. The existing
+// subscription handler stays on its own path, with no dashboard access.
+export function embedOrigin() {
+  return process.env.WHOLESALE_STOREFRONT_EMBED === "true" &&
+    process.env.MARKETING_UNSUBSCRIBE_ORIGIN?.replace(/\/$/, "") === "https://unsubscribe.coralsanonymous.com"
+    ? "https://unsubscribe.coralsanonymous.com" : undefined;
+}

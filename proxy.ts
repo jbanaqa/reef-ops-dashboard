@@ -1,16 +1,22 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDashboardRequestAuthorized } from "@/lib/dashboard-request-auth";
-import { signupOrigin, signupPath } from "@/lib/wholesale/signup";
+import { embedOrigin, signupOrigin, signupPath } from "@/lib/wholesale/signup";
 
 export function proxy(request: NextRequest) {
   const publicOrigin = process.env.MARKETING_UNSUBSCRIBE_ORIGIN;
   const requestHost = request.headers.get("host")?.split(":", 1)[0]?.toLowerCase();
+  const path = request.nextUrl.pathname;
   if (publicOrigin && requestHost === new URL(publicOrigin).hostname.toLowerCase()) {
-    if (request.nextUrl.pathname !== "/api/marketing/unsubscribe")
+    if (embedOrigin() && (signupPath(path) || path === "/api/wholesale/apply")) {
+      const res = NextResponse.next();
+      res.headers.set("Content-Security-Policy", "frame-ancestors 'self' https://coralsanonymous.com https://www.coralsanonymous.com");
+      res.headers.set("Referrer-Policy", "no-referrer");
+      return res;
+    }
+    if (path !== "/api/marketing/unsubscribe")
       return new NextResponse("Not found", { status: 404 });
     return NextResponse.next();
   }
-  const path = request.nextUrl.pathname;
   const customerOrigin = signupOrigin();
   if (customerOrigin && requestHost === new URL(customerOrigin).hostname) {
     if (path === "/") return NextResponse.redirect(new URL("/wholesale/apply", customerOrigin));

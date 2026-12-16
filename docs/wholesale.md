@@ -22,6 +22,10 @@ The public signup is at `/wholesale/apply`; the staff inbox is at `/wholesale`. 
 6. For a dedicated customer-facing domain, connect a separate HTTPS hostname to the same web service and set WHOLESALE_SIGNUP_ORIGIN to that origin only (not the dashboard or unsubscribe host). Its root redirects to the form, and staff routes are unavailable on it. Without this setting the signup uses the dashboard’s own origin. Prefer the isolated host and check that other dashboard routes have appropriate access protection before sharing a public link.
 7. Test a controlled application, actual staff alert, attachment and review over HTTPS before switching the customer link. Verify the historical totals and compare for new submissions or decisions during the transition. Retain the old service until sign-off. To pause new intake turn off the flag; records remain available. Track pending alerts when pausing retries.
 
+## Storefront embed
+
+For the Corals Anonymous storefront embed set WHOLESALE_STOREFRONT_EMBED=true on web only, using the existing isolated MARKETING_UNSUBSCRIBE_ORIGIN at https://unsubscribe.coralsanonymous.com. No WHOLESALE_SIGNUP_ORIGIN is needed for this arrangement. Embed /wholesale/apply?embed=1 on the Corals Anonymous wholesale page. The public host serves only the form, its two assets, its submit endpoint, framework assets and the existing unsubscribe endpoint. Revert the storefront link before disabling the embed. The staff alert always uses REEF_OPS_PUBLIC_URL.
+
 ## Local checks
 
 Run `npm run wholesale:test` for an isolated migration, intake, review, retry and import test. After a production build, run `npm run wholesale:browser` with Playwright Chromium installed (or WHOLESALE_TEST_CHANNEL=chrome for installed Chrome). This suite uses a disposable database, fake alert delivery, synthetic applicant details and a loopback server. Do not supply production data for browser tests.
