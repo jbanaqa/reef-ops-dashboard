@@ -3,7 +3,7 @@ export type ReefmasRules = {
   startsAt: string;
   endsAt: string;
   timing: "paid";
-  discounts: "all";
+  cartTiersFrom: string | null; // earlier orders keep the after-discount rule
 };
 
 export type ReefmasEvaluation = {

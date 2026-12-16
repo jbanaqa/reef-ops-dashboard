@@ -25,7 +25,7 @@ function order(id, patch) {
 const report = {
   mode: "simulation", windowConfirmed: true, liveFrom: null, lastSyncAt: issuedAt,
   warning: "Gift card access is unavailable in Shopify.", pendingSync: false,
-  rules: { startsAt: "2026-12-10T08:00:00Z", endsAt: "2026-12-26T08:00:00Z", discounts: "all", timing: "paid" },
+  rules: { startsAt: "2026-12-10T08:00:00Z", endsAt: "2026-12-26T08:00:00Z", cartTiersFrom: null, timing: "paid" },
   rows: [
     // Ignore obsolete references even if an older report includes them.
     order(101, { firstName: "Morgan", label: "MORGAN100-842", issuedCents: 10000, issuedAt, issuance: "issued", subtotalCents: 105000, rewardCents: 10000 }),
@@ -39,6 +39,7 @@ const report = {
 const card = { issuance: "issued", issuedAt, issuedCents: 5000 };
 const live = {
   ...report, mode: "live", liveFrom: createdAt, warning: null, lastSyncAt: "2026-12-16T00:16:00Z",
+  rules: { ...report.rules, cartTiersFrom: paidAt },
   rows: [
     order(201, { ...card, notification: "accepted", notifiedAt: "2026-12-16T00:15:00Z", lastCharacters: "Y8A2" }),
     order(202, { ...card, notification: "shopify" }),
@@ -153,6 +154,10 @@ const live = {
     result = live;
     await refresh.click();
     await page.getByText(/Automatic issuance began/).waitFor();
+    await page.locator(".rr-rules summary").click();
+    assert.match(await page.locator(".rr-rules p").innerText(), /Dec 15, 4:09 PM PT.*final cart.*Checkout codes don’t lower it.*Earlier orders.*after all discounts/i);
+    await checkWidths();
+    await page.locator(".rr-rules summary").click();
     assert.match(await page.locator(".rr-period").textContent(), /Tracking Dec 10.*25, 2026/);
     assert.match(await page.locator(".rr-workspace > .rr-note").innerText(), /Dec 15, 4:05 PM PT.*Earlier orders/);
     assert.match(await page.locator(".rr-orders .rr-note").innerText(), /Shopify handles gift card emails.*can’t verify inbox delivery/);

@@ -2,9 +2,55 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launch, later, order, pageOf, withLedger } from "./reefmas-fixtures";
 import { processReefmasRewards } from "../lib/reefmas/issuance";
-import { coralsShop } from "../lib/reefmas/program";
+import { coralsShop, endsAt } from "../lib/reefmas/program";
 import { readReefmasReport } from "../lib/reefmas/report";
 import { syncReefmas } from "../lib/reefmas/sync";
+
+test("switch cart pricing once, without repricing an earlier order on retries or full scans", async () => {
+  process.env.SHOPIFY_SHOP_DOMAIN = coralsShop;
+  await withLedger(async db => {
+    const where = { shop: coralsShop };
+    await db.reefmasSync.create({ data: {
+      ...where, startsAt: launch, liveFrom: launch, ruleKey: JSON.stringify({ version: 1, endsAt }), lastSyncAt: later(1),
+    } });
+    const before = await readReefmasReport(db, later(1));
+    assert.equal(before.mode, "live");
+    assert.equal(before.rules.cartTiersFrom, null);
+    const old = order(1, "900");
+    old.lineItems.nodes[0].discountedTotalSet.shopMoney.amount = "1000";
+    const oldLow = order(2, "450");
+    oldLow.lineItems.nodes[0].discountedTotalSet.shopMoney.amount = "500";
+    const cutoff = later(2);
+    const current = order(3, "900", cutoff);
+    current.lineItems.nodes[0].discountedTotalSet.shopMoney.amount = "1000";
+    // Even a late payment on an earlier order still uses the original rule.
+    for (const item of [old, oldLow, current]) {
+      item.updatedAt = item.transactions[0].processedAt = later(4).toISOString();
+    }
+    await assert.rejects(syncReefmas(db, { now: cutoff, page: async () => { throw new Error("interrupted"); } }));
+    const page = pageOf(old, oldLow, current);
+    const scan = async (now: Date) => {
+      await syncReefmas(db, { now, page });
+      const report = await readReefmasReport(db, now);
+      assert.equal(report.rules.cartTiersFrom, cutoff.toISOString());
+      assert.equal(report.rules.startsAt, launch.toISOString());
+      assert.equal(report.liveFrom, launch.toISOString());
+      assert.deepEqual(report.rows.map(r => [r.orderId, r.subtotalCents, r.rewardCents, r.status]), [
+        [current.id, 100000, 10000, "eligible"], [old.id, 90000, 5000, "eligible"],
+      ]);
+    };
+    await scan(later(10));
+    await db.reefmasReward.update({
+      where: { shop_orderId: { ...where, orderId: old.id } },
+      data: { issuance: "issued", issuedCents: 5000, notification: "shopify", issuedAt: later(10) },
+    });
+    old.updatedAt = later(15).toISOString();
+    await scan(later(1500));
+    const earlier = await db.reefmasReward.findUniqueOrThrow({ where: { shop_orderId: { ...where, orderId: old.id } } });
+    assert.equal(earlier.issuance, "issued");
+    assert.equal(earlier.issuedCents, 5000);
+  });
+});
 
 test("the order ID survives a tier change and legacy simulation labels stay private", async () => {
   process.env.SHOPIFY_SHOP_DOMAIN = coralsShop;

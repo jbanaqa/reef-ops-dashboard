@@ -20,7 +20,8 @@ export function order(id: number, amount = "1000.00", created = later(1)): Reefm
     transactions: [{ kind: "CAPTURE", status: "SUCCESS", test: false,
       processedAt: later(1).toISOString(), amountSet: money(amount) }],
     lineItems: { pageInfo: { hasNextPage: false }, nodes: [{
-      product: { id: "gid://shopify/Product/1" }, currentQuantity: 1, isGiftCard: false,
+      product: { id: "gid://shopify/Product/1" }, quantity: 1, currentQuantity: 1, isGiftCard: false,
+      discountedTotalSet: money(amount),
       priceAfterAllDiscountsBeforeTaxesSet: money(amount),
     }] },
   };
@@ -35,6 +36,7 @@ export async function withLedger(run: (db: PrismaClient) => Promise<void>) {
     await database.exec(await readFile("prisma/migrations/20260907000000_add_our_klaviyo/migration.sql", "utf8"));
     await database.exec(await readFile("prisma/migrations/20261215120000_reefmas_rewards/migration.sql", "utf8"));
     await database.exec(await readFile("prisma/migrations/20261215194000_reefmas_issuance/migration.sql", "utf8"));
+    await database.exec(await readFile("prisma/migrations/20261216214500_reefmas_cart_tiers/migration.sql", "utf8"));
     await socket.start();
     const db = client = new PrismaClient({
       adapter: new PrismaPg({ connectionString: "postgresql://postgres:postgres@" + socket.getServerConn() + "/postgres", max: 1 }),

@@ -78,7 +78,10 @@ test("Shopify sends one native email per Reefmas card, including across worker r
   let now = launch;
   const history: string[] = [];
   const earlier = order(1);
-  const paid = order(2, "500", later(9));
+  // Exercise both checkout-code boundaries through the real scan, re-read
+  // and creation adapters with every Shopify request intercepted.
+  const paid = order(2, "450", later(9));
+  paid.lineItems.nodes[0].discountedTotalSet.shopMoney.amount = "500";
   paid.updatedAt = paid.transactions[0].processedAt = later(9).toISOString();
   paid.customer!.firstName = null;
   let scopes = ["write_customers"];
@@ -195,6 +198,7 @@ test("Shopify sends one native email per Reefmas card, including across worker r
     assert.equal(report50.rows[0].notification, "shopify");
     assert.equal(report50.rows[0].notifiedAt, null);
     assert.equal(report50.rows[0].issuedCents, 5000);
+    assert.equal(report50.rows[0].subtotalCents, 50000);
     assert.ok(!JSON.stringify(report50).includes(generated));
     assert.ok(!JSON.stringify(await db.reefmasReward.findMany()).includes(generated));
     await scan(18, earlier, paid);
@@ -256,7 +260,8 @@ test("Shopify sends one native email per Reefmas card, including across worker r
 
     const where = await subscriber(db);
     const nextOrder = async (id: number, mins: number, beforeFinalRead?: () => Promise<void>) => {
-      selected = order(id, "1000", later(mins));
+      selected = order(id, "900", later(mins));
+      selected.lineItems.nodes[0].discountedTotalSet.shopMoney.amount = "1000";
       selected.updatedAt = selected.transactions[0].processedAt = later(mins).toISOString();
       selected.customer!.defaultEmailAddress!.marketingState = "SUBSCRIBED";
       await scan(mins + 5, selected);
@@ -279,6 +284,7 @@ test("Shopify sends one native email per Reefmas card, including across worker r
     assert.match(generated, /^JADEN100[A-Z0-9]{12}$/);
     const report100 = (await report()).rows[0];
     assert.equal(report100.issuedCents, 10000);
+    assert.equal(report100.subtotalCents, 100000);
     assert.equal(report100.notification, "shopify");
     assert.equal(report100.notifiedAt, null);
 

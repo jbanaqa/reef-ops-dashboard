@@ -17,25 +17,30 @@ function cents(money: ReefmasOrder["netPaymentSet"]): number | null {
   return Number.isSafeInteger(amount) ? amount : null;
 }
 
-function merchandise({ lineItems }: ReefmasOrder) {
-  let subtotal = 0;
+function merchandise({ lineItems }: ReefmasOrder, cartTiers: boolean) {
+  const totals = { subtotal: 0, netSubtotal: 0 };
   if (!Array.isArray(lineItems?.nodes) || lineItems.pageInfo?.hasNextPage !== false)
-    return { subtotal, issue: "Order items are incomplete" };
+    return { ...totals, issue: "Order items are incomplete" };
   for (const item of lineItems.nodes) {
     if (!Number.isSafeInteger(item?.currentQuantity) || item.currentQuantity < 0)
-      return { subtotal, issue: "Check item quantities" };
+      return { ...totals, issue: "Check item quantities" };
     if (!item.currentQuantity || item.isGiftCard || isCartServiceLine(item)) continue;
-    // This is Shopify's line TOTAL after all allocated discounts, including
-    // checkout codes. It already excludes refunded and removed units.
-    const amount = cents(item.priceAfterAllDiscountsBeforeTaxesSet);
+    // The drawer sums final_line_price: sale and line discounts still apply,
+    // but a code entered at checkout must not undo an unlocked tier. Shopify's
+    // pre-code total includes removed units; never prorate a partially edited line.
+    if (cartTiers && item.quantity !== item.currentQuantity)
+      return { ...totals, issue: "Check the cart subtotal after a quantity change" };
+    const net = cents(item.priceAfterAllDiscountsBeforeTaxesSet);
+    const amount = cartTiers ? cents(item.discountedTotalSet) : net;
     // The report persists subtotalCents in a PostgreSQL integer.
-    if (amount === null || subtotal + amount > 2_147_483_647)
-      return { subtotal, issue: "Check item prices" };
+    if (net === null || amount === null || net > amount || totals.subtotal + amount > 2_147_483_647)
+      return { ...totals, issue: "Check item prices" };
     if (amount && (item.isGiftCard !== false || !/^gid:\/\/shopify\/Product\/[1-9]\d*$/.test(item.product?.id ?? "")))
-      return { subtotal, issue: "Check an unidentified item" };
-    subtotal += amount;
+      return { ...totals, issue: "Check an unidentified item" };
+    totals.subtotal += amount;
+    totals.netSubtotal += net;
   }
-  return { subtotal, issue: "" };
+  return { ...totals, issue: "" };
 }
 
 function address(value: string | null | undefined) {
@@ -69,7 +74,9 @@ function fullPayment(order: ReefmasOrder, paid: number | null) {
 }
 
 export function evaluateReefmasOrder(order: ReefmasOrder, rules: ReefmasRules, now: Date): ReefmasEvaluation {
-  const { subtotal, issue } = merchandise(order);
+  const created = Date.parse(order.createdAt);
+  const cartTiers = rules.cartTiersFrom !== null && created >= Date.parse(rules.cartTiersFrom);
+  const { subtotal, netSubtotal, issue } = merchandise(order, cartTiers);
   const total = cents(order.currentTotalPriceSet);
   const paid = cents(order.netPaymentSet);
   const refunded = cents(order.totalRefundedSet);
@@ -82,7 +89,8 @@ export function evaluateReefmasOrder(order: ReefmasOrder, rules: ReefmasRules, n
   const tier = issue ? 0 : subtotal >= upperTier ? 10_000 : subtotal >= firstTier ? 5_000 : 0;
   // Do not fill the review queue with ordinary small orders. Include borderline
   // totals and orders that previously qualified but now have a refund.
-  const relevant = total === null || Math.max(subtotal, total, (paid ?? 0) + (refunded ?? 0)) >= firstTier;
+  const relevant = (cartTiers && !!issue) || total === null ||
+    Math.max(subtotal, total, (paid ?? 0) + (refunded ?? 0)) >= firstTier;
   function result(status: ReefmasEvaluation["status"], reason: string): ReefmasEvaluation {
     return {
       orderId: order.id, orderName: order.name, createdAt: order.createdAt, updatedAt: order.updatedAt,
@@ -93,7 +101,6 @@ export function evaluateReefmasOrder(order: ReefmasOrder, rules: ReefmasRules, n
       status, reason, relevant,
     };
   }
-  const created = Date.parse(order.createdAt);
   const start = Date.parse(rules.startsAt), end = Date.parse(rules.endsAt);
   if (![created, start, end, Date.parse(order.updatedAt), now.getTime()].every(Number.isFinite) || start >= end)
     return result("review", "Check order and sale dates");
@@ -113,7 +120,8 @@ export function evaluateReefmasOrder(order: ReefmasOrder, rules: ReefmasRules, n
   if (!total) return result("excluded", "No payment due");
   if (financial && ["PENDING", "AUTHORIZED", "PARTIALLY_PAID"].includes(financial))
     return result("waiting", "Awaiting full payment");
-  if (financial !== "PAID" || !order.fullyPaid || !paid || paid !== total || subtotal > total)
+  // Payment must cover the actual discounted order, not its pre-code tier.
+  if (financial !== "PAID" || !order.fullyPaid || !paid || paid !== total || !netSubtotal || netSubtotal > total)
     return result("review", "Check payment against order total");
   if (order.transactions?.some(t => t.kind === "REFUND" && !["FAILURE", "ERROR"].includes(t.status)))
     return result("review", "Check refund before issuing");

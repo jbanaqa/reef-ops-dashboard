@@ -46,6 +46,7 @@ model ReefmasSync {
   shop        String    @id
   startsAt    DateTime
   liveFrom    DateTime?
+  cartTiersFrom DateTime?
   automationError String?
   ruleKey     String
   lastSyncAt  DateTime?

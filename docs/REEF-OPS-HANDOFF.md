@@ -1,5 +1,11 @@
 # Reef Ops / Our Klaviyo — account-switch handoff
 
+### Reefmas cart reward thresholds — December 16, 2026
+
+Apply the additive `20261216214500_reefmas_cart_tiers` migration before the updated scheduled worker runs. On the first claimed scan it saves `ReefmasSync.cartTiersFrom` once. Order creation time determines pricing on every scan and both pre-issuance checks. Do not reset this timestamp, `startsAt` or `liveFrom`. Earlier orders retain the after-discount rule. No historical upgrades or resends.
+
+The Corals drawer sums `final_line_price` on eligible products. For new orders use Shopify's [discountedTotalSet(withCodeDiscounts: false)](https://shopify.dev/docs/api/admin-graphql/2026-07/objects/LineItem) to reconstruct that cart from the items purchased. Keep item markdowns, exclude checkout codes and order-wide discounts, and do not count box fees, protection, gift card purchases, shipping or tax. This is not a record of whether the drawer was opened. A $500 cart discounted at checkout to $450 earns $50; $1,000 discounted to $900 earns one $100 card. Verify the actual discounted payment separately. Ignore fully removed lines; hold partial quantity edits for review because Shopify's pre-code total includes removed units. Existing payment delay, refund, risk, duplicate and notification safeguards still apply.
+
 ### Corals Anonymous Reefmas reward notifications — December 15, 2026
 
 Keep both activation switches off until launch is approved. No backfill. The two versioned hero images and the small copy icon are public static design assets. They contain no name, code, or customer link. The worker checks the purchase thresholds, waits five minutes after full payment, claims the order once and verifies the issued card.

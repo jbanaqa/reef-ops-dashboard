@@ -6,14 +6,15 @@ import type { ReefmasRules } from "../lib/reefmas/types";
 
 const rules: ReefmasRules = {
   startsAt: "2026-12-10T08:00:00.000Z", endsAt: "2026-12-26T08:00:00.000Z",
-  timing: "paid", discounts: "all",
+  timing: "paid", cartTiersFrom: null,
 };
 const paidAt = "2026-12-15T11:00:00.000Z";
 const now = new Date("2026-12-15T11:05:00.000Z");
 const money = (amount: string, currencyCode = "USD") => ({ shopMoney: { amount, currencyCode } });
-function line(amount: string, id = "100") {
+function line(amount: string, id = "100", cart = amount) {
   return {
-    currentQuantity: 1, isGiftCard: false, product: { id: "gid://shopify/Product/" + id },
+    quantity: 1, currentQuantity: 1, isGiftCard: false, product: { id: "gid://shopify/Product/" + id },
+    discountedTotalSet: money(cart),
     priceAfterAllDiscountsBeforeTaxesSet: money(amount),
   };
 }
@@ -34,6 +35,66 @@ function fixture(amount = "500.00"): ReefmasOrder {
 }
 const check = (overrides: Partial<ReefmasOrder> = {}, asOf = now) =>
   evaluateReefmasOrder({ ...fixture(), ...overrides }, rules, asOf);
+const cartCheck = (order: ReefmasOrder) =>
+  evaluateReefmasOrder(order, { ...rules, cartTiersFrom: rules.startsAt }, now);
+
+test("cart tiers survive checkout codes at both thresholds without stacking or backdating", () => {
+  for (const [cart, net, reward] of [
+    ["499.99", "449.99", 0], ["500", "450", 5000],
+    ["999.99", "899.99", 5000], ["1000", "900", 10000],
+  ] as const) {
+    const order = fixture(net);
+    order.lineItems.nodes = [line(net, "100", cart)];
+    const row = cartCheck(order);
+    assert.equal(row.subtotalCents, Math.round(Number(cart) * 100));
+    assert.equal(row.rewardCents, reward);
+    assert.equal(row.relevant, !!reward);
+    assert.equal(row.status, reward ? "eligible" : "excluded");
+    assert.equal(check(order).rewardCents, Number(net) < 500 ? 0 : 5000);
+  }
+});
+
+test("use cart line totals once, excluding box, protection, gift cards and removed products", () => {
+  const order = fixture("913.79");
+  order.lineItems.nodes = [
+    { ...line("800", "101", "890"), quantity: 2, currentQuantity: 2 },
+    line("77.78", "102", "85.30"), line("4.49", "8216362287330", "4.99"),
+    line("31.52", "9275587821794", "35.03"),
+    { ...line("0", "103", "500"), currentQuantity: 0 },
+  ];
+  assert.equal(cartCheck(order).subtotalCents, 97530);
+  assert.equal(cartCheck(order).rewardCents, 5000);
+  assert.equal(cartCheck(order).status, "eligible");
+  order.lineItems.nodes.push({ ...line("0", "104", "50"), isGiftCard: true });
+  assert.equal(cartCheck(order).subtotalCents, 97530);
+  order.lineItems.nodes[0].currentQuantity = 0;
+  assert.equal(cartCheck(order).rewardCents, 0);
+});
+
+test("cart pricing never bypasses full payment or estimates changed or incomplete lines", () => {
+  const order = fixture("450");
+  const discounted = line("450", "100", "500");
+  order.lineItems.nodes = [discounted];
+  for (const override of [
+    { quantity: 2 }, { discountedTotalSet: money("500", "EUR") }, { discountedTotalSet: money("499.999") },
+    { discountedTotalSet: money("400") }, { product: null },
+  ]) {
+    const result = cartCheck({ ...order, lineItems: { ...order.lineItems, nodes: [{ ...discounted, ...override }] } });
+    assert.equal(result.status, "review");
+    assert.equal(result.relevant, true);
+    assert.equal(result.rewardCents, 0);
+  }
+  for (const override of [
+    { currentTotalPriceSet: money("500") }, { netPaymentSet: money("500") },
+    { transactions: [sale] }, { totalRefundedSet: money("1") }, { fullyPaid: false },
+    { risk: { recommendation: "INVESTIGATE", assessments: [] } },
+  ]) assert.equal(cartCheck({ ...order, ...override }).status, "review");
+  assert.equal(cartCheck({ ...order, cancelledAt: paidAt }).status, "excluded");
+  assert.equal(cartCheck({ ...order, displayFinancialStatus: "REFUNDED" }).status, "excluded");
+  const feesOnly = fixture("4.99");
+  feesOnly.lineItems.nodes = [line("0", "100", "500"), line("4.99", "8216362287330")];
+  assert.equal(cartCheck(feesOnly).status, "review");
+});
 
 test("one highest tier per order, exact cents and no accumulation", () => {
   for (const [amount, expected] of [
@@ -208,6 +269,8 @@ test("read-only Shopify queries cover all updates, enforce cursors and re-read t
   assert.equal(await readReefmasOrder(order.id), null);
   for (const { query } of requests) {
     assert.match(query, /^query ReefmasOrder/);
+    assert.match(query, /quantity currentQuantity/);
+    assert.match(query, /discountedTotalSet\(withCodeDiscounts: false\)/);
     assert.match(query, /priceAfterAllDiscountsBeforeTaxesSet/);
     assert.match(query, /transactions \{[^}]+amountSet/);
     assert.doesNotMatch(query, /mutation/);

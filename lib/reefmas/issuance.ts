@@ -13,6 +13,7 @@ const provider = {
   clock: () => new Date(),
 };
 type Provider = typeof provider;
+type RewardWindow = { liveFrom: Date; cartTiersFrom: Date };
 const freshness = 15 * 60_000;
 
 function available() {
@@ -29,10 +30,10 @@ async function hold(db: PrismaClient, row: ReefmasReward, reason: string) {
 
 // The order and eligibility must still agree with the snapshot. Any order edit
 // waits for the next scheduled scan, even if the tier would stay the same.
-async function matchingOrder(row: ReefmasReward, liveFrom: Date, api: Provider) {
+async function matchingOrder(row: ReefmasReward, window: RewardWindow, api: Provider) {
   const order = await api.read(row.orderId);
   if (!order || order.id !== row.orderId) return null;
-  const fresh = evaluateReefmasOrder(order, rulesFor(liveFrom), api.clock());
+  const fresh = evaluateReefmasOrder(order, rulesFor(window.liveFrom, window.cartTiersFrom), api.clock());
   const unchanged = fresh.status === "eligible" && fresh.rewardCents === row.rewardCents &&
     fresh.customerId === row.customerId && fresh.email === row.email &&
     fresh.subtotalCents === row.subtotalCents && Date.parse(fresh.createdAt) === row.createdAt.getTime() &&
@@ -42,11 +43,11 @@ async function matchingOrder(row: ReefmasReward, liveFrom: Date, api: Provider) 
 
 // Recheck the activation boundary and the most recent completed scan under a
 // row lock after external reads. No Shopify call runs inside the transaction.
-async function claim(db: PrismaClient, row: ReefmasReward, liveFrom: Date, at: Date) {
+async function claim(db: PrismaClient, row: ReefmasReward, { liveFrom, cartTiersFrom }: RewardWindow, at: Date) {
   if (!available() || row.createdAt < liveFrom || row.createdAt.getTime() >= Date.parse(endsAt)) return false;
   return db.$transaction(async tx => {
     const locked = await tx.reefmasSync.updateMany({
-      where: { shop, ruleKey, liveFrom, startsAt: { lte: liveFrom }, error: null, automationError: null,
+      where: { shop, ruleKey, liveFrom, cartTiersFrom, startsAt: { lte: liveFrom }, error: null, automationError: null,
         leaseToken: null, until: null, lastSyncAt: { gte: new Date(at.getTime() - freshness), lte: at } },
       data: { liveFrom },
     });
@@ -62,7 +63,7 @@ async function claim(db: PrismaClient, row: ReefmasReward, liveFrom: Date, at: D
   });
 }
 
-async function issueOnce(db: PrismaClient, row: ReefmasReward, liveFrom: Date, api: Provider) {
+async function issueOnce(db: PrismaClient, row: ReefmasReward, window: RewardWindow, api: Provider) {
   const { orderId, orderName, customerId, createdAt, rewardCents: amountCents } = row;
   if (!customerId || (amountCents !== 5000 && amountCents !== 10000)) return false;
   const others = await db.reefmasReward.findMany({ where: {
@@ -75,12 +76,12 @@ async function issueOnce(db: PrismaClient, row: ReefmasReward, liveFrom: Date, a
       : "Possible manual gift card. Confirm in Shopify before issuing.");
     return false;
   }
-  const order = await matchingOrder(row, liveFrom, api);
+  const order = await matchingOrder(row, window, api);
   if (!order) return false;
   // Shopify emails the assigned customer when the card is created. Perform
   // the final recipient and consent checks before this single side effect.
   const shopping = await allowReefmasShopping(db, order, api.clock());
-  const current = await matchingOrder(row, liveFrom, api);
+  const current = await matchingOrder(row, window, api);
   if (!current) {
     await hold(db, row, "Order or recipient changed before issuance. Check Shopify.");
     return false;
@@ -88,7 +89,7 @@ async function issueOnce(db: PrismaClient, row: ReefmasReward, liveFrom: Date, a
   const templateSuffix = shopping && await allowReefmasShopping(db, current, api.clock())
     ? shoppingTemplate : rewardTemplate;
   const claimedAt = api.clock();
-  if (!await claim(db, row, liveFrom, claimedAt)) return false;
+  if (!await claim(db, row, window, claimedAt)) return false;
   const where = { shop, orderId, issuance: "issuing", claimedAt };
   try {
     const code = redemptionCode(row.firstName, amountCents);
@@ -139,7 +140,8 @@ export async function processReefmasRewards(db: PrismaClient, api: Provider = pr
     }
     return stats;
   }
-  if (state.ruleKey !== ruleKey || state.until || state.leaseToken || state.error || !state.lastSyncAt ||
+  const { cartTiersFrom } = state;
+  if (state.ruleKey !== ruleKey || !cartTiersFrom || state.until || state.leaseToken || state.error || !state.lastSyncAt ||
       state.lastSyncAt > api.clock() || api.clock().getTime() - state.lastSyncAt.getTime() > freshness) return stats;
 
   const access = await api.access().catch(() => null);
@@ -150,7 +152,7 @@ export async function processReefmasRewards(db: PrismaClient, api: Provider = pr
   const liveFrom = state.liveFrom ?? api.clock();
   if (liveFrom < state.startsAt || liveFrom.getTime() >= Date.parse(endsAt) || !available()) return stats;
   const active = await db.reefmasSync.updateMany({
-    where: { shop, liveFrom: state.liveFrom, ruleKey, error: null, leaseToken: null, until: null, lastSyncAt: state.lastSyncAt },
+    where: { shop, liveFrom: state.liveFrom, cartTiersFrom, ruleKey, error: null, leaseToken: null, until: null, lastSyncAt: state.lastSyncAt },
     data: { liveFrom, automationError: null },
   });
   if (!active.count) return stats;
@@ -166,7 +168,7 @@ export async function processReefmasRewards(db: PrismaClient, api: Provider = pr
   for (const row of rows) {
     if (Date.now() >= deadline || !available()) break;
     try {
-      if (await issueOnce(db, row, liveFrom, api)) stats.issued++;
+      if (await issueOnce(db, row, { liveFrom, cartTiersFrom }, api)) stats.issued++;
     } catch {
       // Never include a provider exception, order details or card code in logs.
       interrupted = true;

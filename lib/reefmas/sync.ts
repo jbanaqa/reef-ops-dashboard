@@ -57,9 +57,12 @@ export async function syncReefmas(db: PrismaClient, options: SyncOptions = {}) {
   const state = existing ?? await db.reefmasSync.upsert({
     where: { shop }, create: { shop, ruleKey, startsAt: now }, update: {},
   });
-  const rules = rulesFor(state.startsAt);
   if (now < state.startsAt) return;
-  const reset = state.ruleKey !== ruleKey;
+  // Anchor the switch to the first claimed scan, not the most recent restart,
+  // payment, edit or reactivation. A full sweep must not upgrade past orders.
+  const cartTiersFrom = state.cartTiersFrom ?? now;
+  const rules = rulesFor(state.startsAt, cartTiersFrom);
+  const reset = state.ruleKey !== ruleKey || !state.cartTiersFrom;
   // Restart an interrupted search if the saved cursor has gone stale.
   const continuing = !reset && !!state.until && now.getTime() - state.until.getTime() < 60 * minute;
   const age = now.getTime() - (state.lastSyncAt?.getTime() ?? 0);
@@ -74,9 +77,9 @@ export async function syncReefmas(db: PrismaClient, options: SyncOptions = {}) {
   let cursor = continuing ? state.cursor : null;
   const leaseToken = randomUUID();
   const claim = await db.reefmasSync.updateMany({
-    where: { shop, ruleKey: state.ruleKey, lastSyncAt: state.lastSyncAt, cursor: state.cursor,
+    where: { shop, ruleKey: state.ruleKey, cartTiersFrom: state.cartTiersFrom, lastSyncAt: state.lastSyncAt, cursor: state.cursor,
       OR: [{ leaseUntil: null }, { leaseUntil: { lt: now } }] },
-    data: { leaseToken, leaseUntil: new Date(now.getTime() + 2 * minute), since, until, cursor, ruleKey,
+    data: { leaseToken, leaseUntil: new Date(now.getTime() + 2 * minute), since, until, cursor, ruleKey, cartTiersFrom,
       ...(reset && { lastSyncAt: null, lastFullAt: null }) },
   });
   if (!claim.count) return;

@@ -10,8 +10,11 @@ export async function readReefmasReport(db: PrismaClient, now = new Date()): Pro
       orderBy: [{ createdAt: "desc" }, { orderId: "desc" }],
     }),
   ], { isolationLevel: "RepeatableRead" });
-  const rules = rulesFor(state?.startsAt ?? now);
-  const current = state?.ruleKey === ruleKey;
+  const rules = rulesFor(state?.startsAt ?? now, state?.cartTiersFrom ?? null);
+  // The dashboard can deploy before the scheduler. Keep the existing ledger
+  // visible under its original terms until the first cart-tier scan starts.
+  const current = state?.ruleKey === ruleKey || (!!state && !state.cartTiersFrom &&
+    state.ruleKey === JSON.stringify({ version: 1, endsAt: rules.endsAt }));
   const complete = current && state.lastSyncAt;
   const staleAfter = now.getTime() > Date.parse(rules.endsAt) + 86_400_000 ? 26 * 60 : 20;
   const stale = complete && now.getTime() - complete.getTime() > staleAfter * 60_000;

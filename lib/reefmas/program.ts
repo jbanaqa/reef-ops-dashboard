@@ -9,10 +9,10 @@ export type ReefmasTemplate = typeof rewardTemplate | typeof shoppingTemplate;
 // The end is exclusive, so all of Christmas Day in Los Angeles counts.
 // The worker persists its first production start once, before reading Shopify.
 export const endsAt = "2026-12-26T08:00:00.000Z";
-export function rulesFor(startsAt: Date): ReefmasRules {
-  return { startsAt: startsAt.toISOString(), endsAt, timing: "paid", discounts: "all" };
+export function rulesFor(startsAt: Date, cartTiersFrom: Date | null): ReefmasRules {
+  return { startsAt: startsAt.toISOString(), endsAt, timing: "paid", cartTiersFrom: cartTiersFrom?.toISOString() ?? null };
 }
-export const ruleKey = JSON.stringify({ version: 1, endsAt });
+export const ruleKey = JSON.stringify({ version: 2, endsAt });
 
 function prefix(name: string) {
   return name.normalize("NFKD").toUpperCase().replace(/[^A-Z]/g, "") || "REEF";

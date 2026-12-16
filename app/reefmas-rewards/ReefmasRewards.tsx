@@ -189,7 +189,11 @@ export default function ReefmasRewards() {
         <Totals rows={report.rows} />
         <details className="rr-rules">
           <summary><Gift size={16} aria-hidden="true" /><span>$500+ earns $50 · $1,000+ earns $100</span><strong>How orders qualify</strong></summary>
-          <p>Reef Ops uses the merchandise subtotal after all discounts. Fees, shipping, tax, protection and gift card purchases don’t count.
+          <p>{report.rules.cartTiersFrom ? <>
+            From <Timestamp value={report.rules.cartTiersFrom} />, the final cart’s merchandise subtotal sets the reward.
+            Checkout codes don’t lower it. Earlier orders use the subtotal after all discounts.
+          </> : "Reef Ops uses the merchandise subtotal after all discounts."}{" "}
+            Fees, shipping, tax, protection and gift card purchases don’t count.
             Orders become ready five minutes after full payment. Shopify emails the gift card to the customer when it’s issued.</p>
         </details>
       </div>
