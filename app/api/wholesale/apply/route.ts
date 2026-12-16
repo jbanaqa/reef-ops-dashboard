@@ -15,5 +15,5 @@ export function POST(request: Request) {
       catch { console.error("[wholesale] Staff alert deferred to the scheduler."); }
     });
     return json({ok:true}, 201);
-  }, true);
+  }, "signup");
 }

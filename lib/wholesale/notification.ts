@@ -1,4 +1,5 @@
 import type { PrismaClient } from "@/app/generated/prisma/client";
+import { accessConfig, issueLink } from "./access";
 import { signupOrigin } from "./signup";
 
 export function intakeEnabled() {
@@ -43,6 +44,8 @@ export async function notifyApplication(db: PrismaClient, id: string, send = fet
     const review = new URL("/wholesale", settings.origin);
     review.searchParams.set("id", id);
     try {
+      const config = accessConfig();
+      if (config) await issueLink(db, config, review, {id, submittedAt});
       const response = await send("https://api.resend.com/emails", {
         method: "POST", signal: AbortSignal.timeout(8000), redirect: "error",
         headers: { Authorization: "Bearer " + settings.apiKey, "Content-Type": "application/json",
@@ -52,7 +55,8 @@ export async function notifyApplication(db: PrismaClient, id: string, send = fet
           subject: test ? "[TEST] Reef Ops wholesale signup — no action needed" :
             "Wholesale application W-" + number + " is ready for review",
           text: (test ? "This is a test of the new wholesale application workflow. No action is needed." :
-            "A new wholesale application and reseller permit are ready for staff review in Reef Ops.") + "\n\n" + review.href,
+            "A new wholesale application and reseller permit are ready for staff review in Reef Ops.") + "\n\n" + review.href +
+            (config ? "\n\nPrivate staff link. Do not forward. Opens once within 24 hours and remembers this browser for 30 days." : ""),
         }),
       });
       delivered = response.ok && !!(await response.json()).id;

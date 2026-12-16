@@ -20,6 +20,24 @@
 .heading h1 { margin: 0 0 6px; font-size: clamp(25px, 3vw, 30px); letter-spacing: -.035em; }
 .heading p, .dialogHeader p { margin: 0; color: var(--text-muted); }
 .heading a, .permit a { gap: 7px; }
+.access {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  max-width: 460px;
+  margin: clamp(20px, 8vh, 90px) auto;
+  padding: clamp(22px, 4vw, 36px);
+  text-align: center;
+  color: var(--text-muted);
+}
+.access > svg { color: var(--brand); }
+.access h1 { margin: 0; font-size: 23px; letter-spacing: -.025em; }
+.access p { margin: 0; }
+.access small { font-size: 13px; }
+.access [role="alert"], .forget [role="alert"] { color: var(--danger); }
+.forget { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; font-size: 13px; }
+.forget button { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; color: var(--text-muted); }
+.forget button:hover { color: var(--brand-dark); text-decoration: underline; }
 .queue { container-type: inline-size; min-width: 0; font-size: 14px; }
 .queue ul, .history ul { margin: 0; padding: 0; list-style: none; }
 .toolbar { padding: var(--inset); }

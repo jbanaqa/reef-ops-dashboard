@@ -1,4 +1,4 @@
-import { isDashboardRequestAuthorized } from "@/lib/dashboard-request-auth";
+import { wholesaleAccess } from "./access";
 import { embedOrigin, signupOrigin } from "./signup";
 
 export const privateHeaders = {
@@ -34,14 +34,14 @@ function allowedOrigin(request: Request, publicSignup: boolean) {
     });
 }
 
-export async function handle(request: Request, run: () => Promise<Response>, publicSignup = false) {
-  if (!publicSignup && !isDashboardRequestAuthorized(request, { allowDisabled: false })) {
-    return json({ error: "Sign in to Reef Ops to view wholesale applications." }, 401);
-  }
-  if (request.method === "POST" && !allowedOrigin(request, publicSignup)) {
-    return json({ error: "Please reload this page and try again." }, 403);
-  }
+export async function handle(request: Request, run: () => Promise<Response>, mode: "staff" | "signup" | "access" = "staff") {
   try {
+    if (mode === "staff" && !await wholesaleAccess(request.headers)) {
+      return json({ error: "Reopen Wholesale to request a new staff email link." }, 401);
+    }
+    if (request.method === "POST" && !allowedOrigin(request, mode === "signup")) {
+      return json({ error: "Please reload this page and try again." }, 403);
+    }
     return await run();
   } catch (error) {
     if (error instanceof RequestError) return json({ error: error.message, field: error.field }, error.status);

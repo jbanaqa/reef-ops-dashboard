@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDashboardRequestAuthorized } from "@/lib/dashboard-request-auth";
+import { accessConfig } from "@/lib/wholesale/access";
 import { embedOrigin, signupOrigin, signupPath } from "@/lib/wholesale/signup";
 
 export function proxy(request: NextRequest) {
@@ -27,9 +28,10 @@ export function proxy(request: NextRequest) {
   }
   if (path.startsWith("/api/")) return NextResponse.next();
   if (signupPath(path)) return NextResponse.next();
-  // Other workspaces can opt out of login. Permit records must stay private.
+  // The Wholesale page handles its own passwordless entry. Its API routes
+  // always check staff access, even when the rest of the dashboard is open.
   const privateWholesale = path === "/wholesale" || path.startsWith("/wholesale/");
-  if (isDashboardRequestAuthorized(request, { allowDisabled: !privateWholesale })) {
+  if (isDashboardRequestAuthorized(request, {allowDisabled: !privateWholesale || !!accessConfig()})) {
     return NextResponse.next();
   }
 
