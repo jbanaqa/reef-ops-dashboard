@@ -67,9 +67,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     };
   }, [menuOpen]);
 
+  if (pathname === "/wholesale/apply") return <>{children}</>;
+
   function pageLink(item: typeof overview) {
     return (
-      <Link key={item.href} href={item.href} aria-current={activePath === item.href ? "page" : undefined}
+      <Link key={item.href} href={item.href} prefetch={item.href === "/wholesale" ? false : null} aria-current={activePath === item.href ? "page" : undefined}
         className="reef-nav-link" onClick={() => setMenuOpen(false)}>
         <ReefIcon name={item.icon} size={18} />
         <span>{item.label}</span>

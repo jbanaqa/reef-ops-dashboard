@@ -11,6 +11,7 @@ export const operations: Workspace[] = [
   { label: "Pick list", href: "/pick-list", icon: "pick", description: "Prepare delivery and pickup orders" },
   { label: "SKU sync", href: "/sku-sync", icon: "sku", description: "Match SKUs across both stores" },
   { label: "Restock alerts", href: "/restock-waitlist", icon: "restock", description: "Manage customer stock requests" },
+  { label: "Wholesale", href: "/wholesale", icon: "shop", description: "Review applications and reseller permits" },
 ];
 
 export const storefront: Workspace[] = [

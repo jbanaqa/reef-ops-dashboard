@@ -127,6 +127,14 @@ async function main() {
     }
   }
 
+  if (process.env.WHOLESALE_APPLICATIONS_ENABLED === "true" && Date.now() - tickStartedAt < 250_000) {
+    try {
+      await run(process.execPath, [runner, "scripts/run-wholesale-alerts.ts"]);
+    } catch {
+      console.error("[scheduled] Wholesale alert retries did not complete. Applications remain in the inbox.");
+    }
+  }
+
   if (failures.length) {
     const summary = failures
       .map(({ job, error }) => `${job}: ${error.message}`)

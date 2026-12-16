@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDashboardRequestAuthorized } from "@/lib/dashboard-request-auth";
+import { signupOrigin, signupPath } from "@/lib/wholesale/signup";
 
 export function proxy(request: NextRequest) {
   const publicOrigin = process.env.MARKETING_UNSUBSCRIBE_ORIGIN;
@@ -9,8 +10,20 @@ export function proxy(request: NextRequest) {
       return new NextResponse("Not found", { status: 404 });
     return NextResponse.next();
   }
-  if (request.nextUrl.pathname.startsWith("/api/")) return NextResponse.next();
-  if (isDashboardRequestAuthorized(request)) {
+  const path = request.nextUrl.pathname;
+  const customerOrigin = signupOrigin();
+  if (customerOrigin && requestHost === new URL(customerOrigin).hostname) {
+    if (path === "/") return NextResponse.redirect(new URL("/wholesale/apply", customerOrigin));
+    if (!signupPath(path) && path !== "/api/wholesale/apply") {
+      return new NextResponse("Not found", {status:404});
+    }
+    return NextResponse.next();
+  }
+  if (path.startsWith("/api/")) return NextResponse.next();
+  if (signupPath(path)) return NextResponse.next();
+  // Other workspaces can opt out of login. Permit records must stay private.
+  const privateWholesale = path === "/wholesale" || path.startsWith("/wholesale/");
+  if (isDashboardRequestAuthorized(request, { allowDisabled: !privateWholesale })) {
     return NextResponse.next();
   }
 

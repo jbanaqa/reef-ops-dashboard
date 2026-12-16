@@ -1114,3 +1114,67 @@ model SpeciesSyncCheckpoint {
 
   @@index([lastCompletedAt])
 }
+
+model WholesaleApplication {
+  id                 String   @id @default(cuid())
+  number             Int      @unique @default(autoincrement())
+  submissionId       String?  @unique
+  legacyNumber       Int?     @unique
+  legacyId           String?  @unique
+  legacyFingerprint  String?
+  setupPending       Boolean  @default(false)
+  setupCompletedAt   DateTime?
+  submittedAt        DateTime @default(now())
+  status             String   @default("PENDING_APPROVAL")
+  version            Int      @default(1)
+  contactName        String
+  companyName        String
+  email              String
+  address1           String
+  address2           String
+  city               String
+  state              String
+  zip                String
+  phone              String
+  website            String
+  referral           String
+  supplierChallenges String
+  productInterests   String
+  permit             WholesalePermit?
+  events             WholesaleEvent[]
+  notification       String   @default("pending")
+  notifyAttempts     Int      @default(0)
+  notifyAfter        DateTime @default(now())
+
+  @@index([notification, notifyAfter])
+  @@index([status, submittedAt])
+  @@index([submittedAt])
+}
+
+model WholesalePermit {
+  applicationId String @id
+  application   WholesaleApplication @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+  mime          String
+  sha256        String
+  bytes         Bytes
+}
+
+model WholesaleEvent {
+  id            Int      @id @default(autoincrement())
+  applicationId String
+  application   WholesaleApplication @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+  status        String
+  comment       String   @default("")
+  imported      Boolean  @default(false)
+  createdAt     DateTime @default(now())
+
+  @@index([applicationId, createdAt])
+}
+
+model WholesaleLimit {
+  key       String   @id
+  expiresAt DateTime
+  attempts  Int
+
+  @@index([expiresAt])
+}
