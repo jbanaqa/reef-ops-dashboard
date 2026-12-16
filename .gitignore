@@ -57,3 +57,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Private, local-only search snapshots and comparisons
+/.reef-search/
