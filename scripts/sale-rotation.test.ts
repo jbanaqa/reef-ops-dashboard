@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { buildSaleSelection, mixSaleOffers, saleOrderMoves, type SaleRotationPlanProduct } from "../lib/sale-rotation-plan";
+import { buildSaleSelection, isSaleRotationExcluded, mixSaleOffers, saleOrderMoves, type SaleRotationPlanProduct } from "../lib/sale-rotation-plan";
 import { isDashboardMutationAuthorized } from "../lib/dashboard-request-auth";
 
 const settings = { discountCount5: 30, discountCount10: 17, discountCount15: 9, discountCount20: 4 };
@@ -16,6 +16,14 @@ function product(id: number, options: Partial<SaleRotationPlanProduct> = {}): Sa
     ...options,
   };
 }
+
+test("manual price exclusions override the sale tag without excluding normal sale items", () => {
+  assert.equal(isSaleRotationExcluded({ isGiftCard: false, tags: ["#shared", "sale-rotator-exclude"] }), true);
+  assert.equal(isSaleRotationExcluded({ isGiftCard: false, tags: ["sale-rotator", " Sale-Rotator-Exclude "] }), true);
+  assert.equal(isSaleRotationExcluded({ isGiftCard: false, tags: ["sale-rotator", "sale-rotator-exclude-old"] }), false);
+  assert.equal(isSaleRotationExcluded({ isGiftCard: false, tags: [] }), false);
+  assert.equal(isSaleRotationExcluded({ isGiftCard: true, tags: [] }), true);
+});
 
 test("allocates exactly 60 products across configured tiers", () => {
   const products = [

@@ -2,6 +2,10 @@ export const ROTATING_DISCOUNTS = [5, 10, 15, 20] as const;
 export const SALE_ROTATION_DISCOUNTS = [...ROTATING_DISCOUNTS, 40] as const;
 export type SaleRotationDiscount = (typeof SALE_ROTATION_DISCOUNTS)[number];
 
+export function isSaleRotationExcluded(product: { isGiftCard: boolean; tags: string[] }) {
+  return product.isGiftCard || product.tags.some((tag) => tag.trim().toLowerCase() === "sale-rotator-exclude");
+}
+
 export type SaleRotationPlanProduct = {
   id: string;
   shopifyProductId: string;

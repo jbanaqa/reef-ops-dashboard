@@ -5,6 +5,7 @@ import { macroalgaeGraphql } from "@/lib/macroalgae-shopify";
 import { assertSpeciesLibraryShop } from "@/lib/species-library";
 import {
   buildSaleSelection,
+  isSaleRotationExcluded,
   saleOrderMoves,
   SALE_ROTATION_DISCOUNTS,
   shuffleValues,
@@ -22,6 +23,7 @@ type CatalogNode = {
   handle: string;
   status: string;
   isGiftCard: boolean;
+  tags: string[];
   totalInventory: number | null;
   tracksInventory: boolean;
   featuredImage: { url: string } | null;
@@ -122,7 +124,7 @@ export async function searchSaleCatalog(search = "") {
     query SaleRotationCatalog($query: String!) {
       products(first: 50, query: $query, sortKey: TITLE) {
         nodes {
-          id title handle status isGiftCard totalInventory tracksInventory featuredImage { url }
+          id title handle status isGiftCard tags totalInventory tracksInventory featuredImage { url }
           variants(first: 20) { nodes { id title price compareAtPrice } }
         }
       }
@@ -134,7 +136,7 @@ export async function searchSaleCatalog(search = "") {
     select: { shopifyProductId: true },
   });
   const importedIds = new Set(imported.map((item) => item.shopifyProductId));
-  return data.products.nodes.filter((product) => !product.isGiftCard).map((product) => ({
+  return data.products.nodes.filter((product) => !isSaleRotationExcluded(product)).map((product) => ({
     ...product,
     alreadyImported: importedIds.has(product.id),
     variants: product.variants.nodes.map((variant) => ({
@@ -165,15 +167,15 @@ export async function importSaleProducts(items: unknown) {
     query ValidateSaleProducts($ids: [ID!]!) {
       nodes(ids: $ids) {
         ... on Product {
-          id title handle status isGiftCard featuredImage { url }
+          id title handle status isGiftCard tags featuredImage { url }
           variants(first: 100) { nodes { id title price compareAtPrice } }
         }
       }
     }
   `, { ids: requested.map((item) => item.productId) });
   const data = gqlData(response, "Shopify could not validate the selected products.");
-  if (data.nodes.some((product) => product?.isGiftCard)) {
-    throw new Error("Gift cards are excluded from the sale rotation.");
+  if (data.nodes.some((product) => product && isSaleRotationExcluded(product))) {
+    throw new Error("Gift cards and products tagged sale-rotator-exclude cannot be imported into the sale rotation.");
   }
   const shop = assertSpeciesLibraryShop();
   const imported = [];
@@ -233,7 +235,7 @@ export async function listSaleProducts() {
       query SyncSaleProducts($after: String) {
         products(first: 100, after: $after, query: "status:active", sortKey: TITLE) {
           nodes {
-            id title handle status isGiftCard totalInventory tracksInventory featuredImage { url }
+            id title handle status isGiftCard tags totalInventory tracksInventory featuredImage { url }
             variants(first: 1) { nodes { id title price compareAtPrice } }
           }
           pageInfo { hasNextPage endCursor }
@@ -246,9 +248,10 @@ export async function listSaleProducts() {
     if (connection.pageInfo.hasNextPage && !after) throw new Error("Shopify reported another product page without a cursor.");
   } while (after);
 
+  const excludedIds = new Set(catalog.filter(isSaleRotationExcluded).map((product) => product.id));
   const inStock = catalog.filter((product) =>
     product.status === "ACTIVE" &&
-    !product.isGiftCard &&
+    !excludedIds.has(product.id) &&
     (!product.tracksInventory || (product.totalInventory ?? 0) > 0) &&
     product.variants.nodes.length > 0,
   );
@@ -285,13 +288,23 @@ export async function listSaleProducts() {
     },
     { maxWait: 10_000, timeout: 30_000 },
   );
-  return prisma.saleRotationProduct.findMany({ where: { shop }, orderBy: [{ active: "desc" }, { title: "asc" }] });
+  // Omit even historical rows. An inactive row still in the collection would
+  // otherwise produce a REMOVE action that resets its manually managed price.
+  return prisma.saleRotationProduct.findMany({
+    where: { shop, shopifyProductId: { notIn: [...excludedIds] } },
+    orderBy: [{ active: "desc" }, { title: "asc" }],
+  });
 }
 
 export async function updateSaleProduct(id: string, input: Record<string, unknown>) {
   const shop = assertSpeciesLibraryShop();
   const existing = await prisma.saleRotationProduct.findFirst({ where: { id, shop } });
   if (!existing) throw new Error("Sale product not found.");
+  const response = await macroalgaeGraphql<Gql<{ product: Pick<CatalogNode, "isGiftCard" | "tags"> | null }>>(`
+    query SaleProductEligibility($id: ID!) { product(id: $id) { isGiftCard tags } }
+  `, { id: existing.shopifyProductId });
+  const { product } = gqlData(response, "Shopify could not verify sale eligibility.");
+  if (!product || isSaleRotationExcluded(product)) throw new Error("This product is unavailable for sale rotation.");
   const requestedDiscount = input.discountPercent === undefined ? undefined : Number(input.discountPercent);
   if (requestedDiscount !== undefined && !SALE_DISCOUNTS.includes(requestedDiscount as SaleDiscount)) throw new Error("Discount must be 5, 10, 15, 20, or 40 percent.");
   const fixedForty = (requestedDiscount ?? existing.discountPercent) === 40;
@@ -578,9 +591,9 @@ async function capturePrices(actions: Awaited<ReturnType<typeof buildSaleRotatio
   for (let offset = 0; offset < productIds.length; offset += 9) {
     const batch = productIds.slice(offset, offset + 9);
     const declarations = batch.map((_, index) => `$id${index}: ID!`);
-    const fields = batch.map((_, index) => `p${index}: product(id: $id${index}) { id tags variants(first: 100) { nodes { id price compareAtPrice } pageInfo { hasNextPage } } }`);
+    const fields = batch.map((_, index) => `p${index}: product(id: $id${index}) { id isGiftCard tags variants(first: 100) { nodes { id price compareAtPrice } pageInfo { hasNextPage } } }`);
     const variables = Object.fromEntries(batch.map((id, index) => [`id${index}`, id]));
-    const response = await macroalgaeGraphql<Gql<Record<string, null | { id: string; tags: string[]; variants: { nodes: Array<{ id: string; price: string; compareAtPrice: string | null }>; pageInfo: { hasNextPage: boolean } } }>>>(
+    const response = await macroalgaeGraphql<Gql<Record<string, null | { id: string; isGiftCard: boolean; tags: string[]; variants: { nodes: Array<{ id: string; price: string; compareAtPrice: string | null }>; pageInfo: { hasNextPage: boolean } } }>>>(
       `query CaptureSalePrices(${declarations.join(", ")}) { ${fields.join("\n")} }`,
       variables,
     );
@@ -589,6 +602,7 @@ async function capturePrices(actions: Awaited<ReturnType<typeof buildSaleRotatio
       const productId = batch[index];
       const product = data[`p${index}`];
       if (!product) throw new Error(`Shopify product ${productId} was not found while preparing variant pricing.`);
+      if (isSaleRotationExcluded(product)) throw new Error(`Shopify product ${productId} was excluded after planning. Rebuild the rotation before applying prices.`);
       const variants = product.variants.pageInfo.hasNextPage ? await getAllProductVariants(productId) : product.variants.nodes;
       if (!variants.length) throw new Error(`Shopify product ${productId} has no variants to price.`);
       const hadSaleTag = product.tags.some((tag) => tag.toLowerCase() === SALE_TAG);
