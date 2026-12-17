@@ -8,13 +8,17 @@ const { chromium } = require("playwright");
 
 (async () => {
   const script = await fs.readFile("public/reef-marketing.js");
-  const artwork = await fs.readFile("public/welcome-popup-art.png");
+  const artwork = await fs.readFile("public/welcome-popup-art.webp");
   const html = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head>
   <body><main><h1>Storefront</h1></main><script>
     const realTimeout = window.setTimeout.bind(window);
     window.testTimeoutDelays = [];
     window.setTimeout = (fn, delay) => {
       window.testTimeoutDelays.push(delay);
+      if (window.testHoldDelay && delay > 0) {
+        window.releasePopupTimer = fn;
+        return;
+      }
       return realTimeout(fn, 0);
     };
     if (window.testTyping) {
@@ -41,10 +45,14 @@ const { chromium } = require("playwright");
       if (!String(url).endsWith("/api")) throw new Error("Unexpected request in popup fixture");
       const body = JSON.parse(init.body);
       window.storefrontCalls.push(body);
-      if (body.action === "config") return Response.json({
-        enabled: true, singleOptIn: true, couponDays: 14,
-        dismissalDays: window.testDismissalDays ?? 7, delaySeconds: window.testDelaySeconds ?? 10,
-      });
+      if (body.action === "config") {
+        // Simulate time since navigation when the settings arrive, without a real sleep.
+        if (window.testElapsedMs !== undefined) performance.now = () => window.testElapsedMs;
+        return Response.json({
+          enabled: window.testEnabled ?? true, singleOptIn: true, couponDays: 14,
+          dismissalDays: window.testDismissalDays ?? 7, delaySeconds: window.testDelaySeconds ?? 10,
+        });
+      }
       if (body.action === "signup" && window.respondToSignup) return window.respondToSignup();
       return Response.json({ ok: true, completed: true, message: "Offer queued." });
     };
@@ -54,8 +62,8 @@ const { chromium } = require("playwright");
       response.writeHead(200, { "content-type": "application/javascript" });
       return response.end(script);
     }
-    if (request.url === "/welcome-popup-art.png") {
-      response.writeHead(200, { "content-type": "image/png" });
+    if (request.url === "/welcome-popup-art.webp") {
+      response.writeHead(200, { "content-type": "image/webp", "cache-control": "public, max-age=0" });
       return response.end(artwork);
     }
     response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
@@ -82,6 +90,14 @@ const { chromium } = require("playwright");
     });
     const address = server.address();
     const url = `http://127.0.0.1:${address.port}`;
+    const artUrl = url + "/welcome-popup-art.webp";
+    const watchArtwork = (page) => {
+      const requests = [];
+      page.on("request", request => {
+        if (request.url().includes("/welcome-popup-art.")) requests.push(request.url());
+      });
+      return requests;
+    };
     for (const viewport of [
       { width: 1280, height: 800, mobile: false },
       { width: 390, height: 844, mobile: true },
@@ -145,6 +161,7 @@ const { chromium } = require("playwright");
       await page.close();
     }
     const typing = await browser.newPage();
+    const typingArtwork = watchArtwork(typing);
     await typing.addInitScript(() => { window.testTyping = true; });
     await typing.goto(url);
     const reopen = typing.getByRole("button", { name: "Open email signup — get 10% off", exact: true });
@@ -152,17 +169,20 @@ const { chromium } = require("playwright");
     assert.equal(await typing.locator("dialog[open]").count(), 0);
     assert.ok(await typing.getByRole("searchbox").evaluate(el => document.activeElement === el && el.value === "acropora"));
     assert.equal(await typing.evaluate(() => window.storefrontCalls.some(r => r.type === "FORM_VIEWED")), false);
+    assert.deepEqual(typingArtwork, [], "typing in search does not preload a hidden offer");
     await reopen.click();
     await typing.getByRole("dialog").waitFor();
     await typing.close();
 
     for (const state of ["cart", "visible", "hidden", "offscreen"]) {
       const page = await browser.newPage();
+      const requests = watchArtwork(page);
       await page.addInitScript(mode => { window.testOverlay = mode; }, state);
       await page.goto(url);
       await page.locator(".reef-signup-dialog").waitFor({ state: "attached" });
       assert.equal(await page.locator("dialog[open]").count(), ["hidden","offscreen"].includes(state) ? 1 : 0,
         "only active drawers or dialogs prevent automatic opening: " + state);
+      if (state === "cart" || state === "visible") assert.deepEqual(requests, [], state);
       if (state === "cart") {
         assert.ok(await page.locator(".reef-signup-launcher").isHidden());
         await page.evaluate(() => document.body.classList.remove("ca-cart-drawer-open"));
@@ -172,6 +192,8 @@ const { chromium } = require("playwright");
     }
 
     const submitting = await browser.newPage();
+    const failedArtwork = watchArtwork(submitting);
+    await submitting.route(artUrl, route => route.abort());
     await submitting.goto(url);
     await submitting.evaluate(() => {
       window.respondToSignup = () => new Promise(resolve => {
@@ -195,6 +217,7 @@ const { chromium } = require("playwright");
     await submitting.evaluate(() => window.finishSignup());
     const success = submitting.getByRole("heading", { name: /Check your inbox/i });
     await success.waitFor();
+    assert.ok(failedArtwork.includes(artUrl), "signup succeeds even when the artwork fails");
     assert.ok(await success.evaluate(el => document.activeElement === el), "success must receive keyboard focus");
     await submitting.getByRole("button", { name: "Back to shopping", exact: true }).click();
     await submitting.locator("dialog[open]").waitFor({ state: "hidden" });
@@ -231,6 +254,7 @@ const { chromium } = require("playwright");
     await retry.close();
 
     const paused = await browser.newPage();
+    const pausedArtwork = watchArtwork(paused);
     await paused.addInitScript(() => {
       localStorage.setItem("reef-marketing-dismissed", String(Date.now()));
       window.testDismissalDays = 7;
@@ -239,20 +263,74 @@ const { chromium } = require("playwright");
     await paused.waitForTimeout(100);
     assert.equal(await paused.locator("dialog.reef-signup-dialog[open]").count(), 0);
     assert.ok(await paused.locator(".reef-signup-launcher").isVisible());
-    await paused.locator(".reef-signup-launcher").click();
+    assert.deepEqual(pausedArtwork, [], "the seven-day pause suppresses image loading");
+    await Promise.all([
+      paused.waitForResponse(artUrl),
+      paused.locator(".reef-signup-launcher").click(),
+    ]);
+    assert.deepEqual(pausedArtwork, [artUrl], "reopening loads the illustration on demand");
     assert.ok(await paused.locator("dialog.reef-signup-dialog").isVisible(), "manual reopen bypasses the seven-day automatic pause");
     await paused.close();
 
     const repeat = await browser.newPage();
+    const repeatArtwork = watchArtwork(repeat);
     await repeat.addInitScript(() => {
       localStorage.setItem("reef-marketing-dismissed", String(Date.now()));
       window.testDismissalDays = 0;
       window.testDelaySeconds = 25;
+      window.testElapsedMs = 21500;
+      window.testHoldDelay = true;
     });
-    await repeat.goto(url);
+    const [prefetch] = await Promise.all([repeat.waitForResponse(artUrl), repeat.goto(url)]);
+    assert.equal(prefetch.status(), 200);
+    await prefetch.finished();
+    assert.deepEqual(await repeat.evaluate(() => window.testTimeoutDelays), [3500],
+      "time spent loading the page and settings counts toward the configured delay");
+    assert.equal(await repeat.locator("dialog[open]").count(), 0, "artwork loads before the offer opens");
+    await repeat.evaluate(() => { window.releasePopupTimer(); });
     await repeat.locator("dialog.reef-signup-dialog").waitFor();
-    assert.ok(await repeat.evaluate(() => window.testTimeoutDelays.includes(25000)));
+    await repeat.evaluate(() => Promise.all(document.querySelector("dialog").getAnimations().map(a => a.finished)));
+    assert.deepEqual(repeatArtwork, [artUrl], "opening reuses the downloaded image");
     await repeat.close();
+    for (const state of ["cart", "dismissed", "submitted"]) {
+      const during = await browser.newPage();
+      await during.addInitScript(() => {
+        window.testHoldDelay = true;
+        window.testElapsedMs = 1200;
+        window.testDelaySeconds = 5;
+      });
+      await during.goto(url);
+      await during.waitForFunction(() => typeof window.releasePopupTimer === "function");
+      await during.evaluate(change => {
+        if (change === "cart") document.body.classList.add("ca-cart-drawer-open");
+        else localStorage.setItem("reef-marketing-" + change, String(Date.now()));
+        window.releasePopupTimer();
+      }, state);
+      assert.equal(await during.locator("dialog[open]").count(), 0, state + " during countdown");
+      assert.equal(await during.evaluate(() => window.storefrontCalls.some(r => r.type === "FORM_VIEWED")), false);
+      assert.equal(await during.locator(".reef-signup-launcher").count(), state === "submitted" ? 0 : 1);
+      await during.close();
+    }
+    for (const enabled of [true, false]) {
+      const late = await browser.newPage();
+      const requests = watchArtwork(late);
+      await late.addInitScript(on => {
+        window.testEnabled = on;
+        window.testElapsedMs = 7100;
+        window.testDelaySeconds = 5;
+      }, enabled);
+      await late.goto(url);
+      assert.equal(await late.evaluate(() => window.testTimeoutDelays.some(ms => ms > 0)), false,
+        "settings after the deadline never add a second countdown");
+      if (enabled) {
+        await late.locator("dialog[open]").waitFor();
+        assert.equal(await late.evaluate(() => window.storefrontCalls.filter(r => r.type === "FORM_VIEWED").length), 1);
+      } else {
+        assert.equal(await late.locator(".reef-signup-dialog, .reef-signup-launcher").count(), 0);
+        assert.deepEqual(requests, [], "disabled configuration blocks both the popup and its artwork");
+      }
+      await late.close();
+    }
     for (const mode of ["subscribed", "not-subscribed"]) {
       const page = await browser.newPage();
       await page.goto(url + "?customer=" + mode);
@@ -289,6 +367,8 @@ const { chromium } = require("playwright");
     });
     await pending.goto(url);
     await pending.waitForTimeout(100);
+    assert.equal(await pending.evaluate(() => window.testTimeoutDelays.some(ms => ms > 0)), false,
+      "a pending confirmation bypasses the normal page delay");
     assert.equal(await pending.locator("dialog.reef-signup-dialog[open]").count(), 0, "pending confirmation respects dismissal");
     assert.ok(await pending.locator(".reef-signup-launcher").isVisible());
     await pending.close();

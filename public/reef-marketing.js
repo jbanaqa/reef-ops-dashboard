@@ -37,7 +37,7 @@
   storage.set("reef-marketing-anon", anonymousId);
   const artwork = (() => {
     try {
-      return new URL("welcome-popup-art.png", script.src).href;
+      return new URL("welcome-popup-art.webp", script.src).href;
     } catch {
       return "";
     }
@@ -103,13 +103,33 @@
       } catch {
         return;
       }
-      await new Promise((resolve) =>
-        setTimeout(resolve, pending ? 0 : delaySeconds * 1000),
-      );
-      if (storage.get("reef-marketing-submitted")) return;
       const dismissed = () => dismissalDays > 0 &&
         Date.now() - Number(storage.get("reef-marketing-dismissed") || 0) <
           dismissalDays * 86400000;
+      const launcherOnly = () => {
+        if (dismissed() || document.activeElement?.matches("input, textarea, select") ||
+            document.activeElement?.isContentEditable ||
+            document.querySelector(".ca-cart-drawer-open, .m-cart-drawer--active, .ca-mobile-menu-open")) return true;
+        return [...document.querySelectorAll('dialog[open], [role="dialog"][aria-modal="true"]')]
+          .some(el => {
+            if (el.closest('[hidden], [inert], [aria-hidden="true"]') || getComputedStyle(el).visibility === "hidden") return false;
+            const box = el.getBoundingClientRect();
+            return box.width > 0 && box.height > 0 && box.right > 0 && box.left < innerWidth && box.bottom > 0 && box.top < innerHeight;
+          });
+      };
+      // Count deferred script execution and the settings request toward the page delay.
+      const remaining = pending ? 0 : delaySeconds * 1000 - performance.now();
+      if (remaining > 0) {
+        const deadline = new Promise(resolve => setTimeout(resolve, remaining));
+        if (artwork && !storage.get("reef-marketing-submitted") && !launcherOnly()) {
+          const image = new Image();
+          image.fetchPriority = "low";
+          image.decoding = "async";
+          image.src = artwork;
+        }
+        await deadline;
+      }
+      if (storage.get("reef-marketing-submitted")) return;
       const style = document.createElement("style");
       style.textContent = `
         .reef-signup-launcher, .reef-signup-dialog {
@@ -338,15 +358,15 @@
           .reef-signup-art { grid-area: 1 / 1; background: #95e7e6; }
           .reef-signup-art::before {
             left: auto;
-            width: min(49%,185px);
-            background-position: right 31%;
+            width: min(40%,138px);
+            background-position: right 22%;
             background-size: 100% auto;
             mask-image: linear-gradient(90deg,transparent,#000 23%);
           }
           .reef-signup-art .reef-signup-wave { display: none; }
           .reef-signup-art .reef-signup-crest { display: block; position: absolute; width: 100%; height: 20px; bottom: -1px; }
           .reef-signup-dialog .reef-signup-close { top: 9px; right: 9px; width: 40px; height: 40px; }
-          .reef-signup-copy { grid-area: 1 / 1; padding: 31px 20px 36px; display: flex; flex-direction: column; justify-content: center; min-height: 192px; }
+          .reef-signup-copy { grid-area: 1 / 1; padding: 22px 20px 29px; display: flex; flex-direction: column; justify-content: center; min-height: 160px; }
           .reef-signup-dialog .reef-signup-brand { font-size: 10px; gap: 5px; letter-spacing: 1px; color: #104c53; }
           .reef-signup-brand svg { width: 19px; }
           .reef-signup-dialog .reef-signup-title { font-size: clamp(17px, 5.45vw, 23px); margin-top: 10px; letter-spacing: -.65px; }
@@ -360,8 +380,8 @@
           .reef-signup-step .reef-signup-success { margin-top: 8px; }
         }
         @media (max-width: 355px), (max-width: 660px) and (max-height: 600px) {
-          .reef-signup-copy { min-height: 166px; padding: 21px 16px 28px; }
-          .reef-signup-art::before { width: min(48%,156px); background-position: right 26%; }
+          .reef-signup-copy { min-height: 144px; padding: 16px 16px 23px; }
+          .reef-signup-art::before { width: min(40%,126px); background-position: right 16%; }
           .reef-signup-dialog .reef-signup-brand { font-size: 9px; letter-spacing: .75px; }
           .reef-signup-brand svg { display: none; }
           .reef-signup-step { padding: 0 17px 17px; }
@@ -678,16 +698,8 @@
       if (session) {
         waiting();
       } else emailForm();
-      // Do not interrupt a search, another form, or an open storefront dialog.
-      const editing = document.activeElement?.matches("input, textarea, select") || document.activeElement?.isContentEditable;
-      const drawer = document.querySelector(".ca-cart-drawer-open, .m-cart-drawer--active, .ca-mobile-menu-open");
-      const otherDialog = [...document.querySelectorAll('dialog[open], [role="dialog"][aria-modal="true"]')]
-        .some(el => {
-          if (el.closest('[hidden], [inert], [aria-hidden="true"]') || getComputedStyle(el).visibility === "hidden") return false;
-          const box = el.getBoundingClientRect();
-          return box.width > 0 && box.height > 0 && box.right > 0 && box.left < innerWidth && box.bottom > 0 && box.top < innerHeight;
-        });
-      if (dismissed() || editing || drawer || otherDialog) launcher.hidden = false;
+      // The shopper may have started typing or opened a drawer during the countdown.
+      if (launcherOnly()) launcher.hidden = false;
       else open();
     })();
 })();
