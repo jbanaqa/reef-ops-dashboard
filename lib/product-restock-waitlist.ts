@@ -74,23 +74,6 @@ function buildStoreProductUrl(
   )}/products/${productHandle}`;
 }
 
-function buildUnsubscribeUrl(token: string) {
-  const appBaseUrl = process.env.APP_BASE_URL;
-
-  if (!appBaseUrl) {
-    return `/api/restock-waitlist/unsubscribe?token=${encodeURIComponent(
-      token
-    )}`;
-  }
-
-  return `${appBaseUrl.replace(
-    /\/$/,
-    ""
-  )}/api/restock-waitlist/unsubscribe?token=${encodeURIComponent(
-    token
-  )}`;
-}
-
 function createUnsubscribeToken() {
   return crypto.randomBytes(32).toString("hex");
 }
@@ -262,9 +245,7 @@ export async function manuallySendProductRestockWaitlistEntry(
     productTitle,
     productUrl:
       buildStoreProductUrl(productHandle),
-    unsubscribeUrl: buildUnsubscribeUrl(
-      subscription.unsubscribeToken
-    ),
+    unsubscribeToken: subscription.unsubscribeToken,
   });
 
   if (!emailResult.sent) {
@@ -466,9 +447,7 @@ export async function processProductRestockWaitlist(
         productTitle,
         productUrl:
           buildStoreProductUrl(productHandle),
-        unsubscribeUrl: buildUnsubscribeUrl(
-          subscription.unsubscribeToken
-        ),
+        unsubscribeToken: subscription.unsubscribeToken,
       });
 
       await prisma.productRestockWaitlist.update({

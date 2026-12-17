@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDashboardRequestAuthorized } from "@/lib/dashboard-request-auth";
+import { RESTOCK_UNSUBSCRIBE_PATH } from "@/lib/restock-message";
 import { accessConfig } from "@/lib/wholesale/access";
 import { embedOrigin, signupOrigin, signupPath } from "@/lib/wholesale/signup";
 
@@ -14,7 +15,7 @@ export function proxy(request: NextRequest) {
       res.headers.set("Referrer-Policy", "no-referrer");
       return res;
     }
-    if (path !== "/api/marketing/unsubscribe")
+    if (path !== "/api/marketing/unsubscribe" && path !== RESTOCK_UNSUBSCRIBE_PATH)
       return new NextResponse("Not found", { status: 404 });
     return NextResponse.next();
   }
