@@ -1,0 +1,29 @@
+[
+  {
+    "id": "gid://shopify/ProductVariant/46821535318242",
+    "title": "Aussie Blue Duncan",
+    "variantLabel": "Single polyp",
+    "url": "https://coralsanonymous.com/products/aussie-blue-duncan-special-deal?variant=46821535318242",
+    "image": "https://cdn.shopify.com/s/files/1/0443/0689/0912/files/black-friday-duncan-3-4-polyps-aussie-blue-duncan-3-4-polyps-40477136224482.jpg?v=1750139737",
+    "salePrice": "$9.89",
+    "compareAtPrice": "$17.99"
+  },
+  {
+    "id": "gid://shopify/ProductVariant/43125709668578",
+    "title": "Red and White Coco Worm",
+    "variantLabel": "Medium · 2–4″",
+    "url": "https://coralsanonymous.com/products/red-and-white-coco-worm-special-deal?variant=43125709668578",
+    "image": "https://cdn.shopify.com/s/files/1/0443/0689/0912/files/P3292219.jpg?v=1774819703",
+    "salePrice": "$28.50",
+    "compareAtPrice": "$94.99"
+  },
+  {
+    "id": "gid://shopify/ProductVariant/37380339368096",
+    "title": "Rose Gold Branching Hammer",
+    "variantLabel": "Single polyp",
+    "url": "https://coralsanonymous.com/products/rose-gold-branching-hammer-holiday-special?variant=37380339368096",
+    "image": "https://cdn.shopify.com/s/files/1/0443/0689/0912/files/corals-anonymous-hammer-single-polyp-rose-gold-branching-hammer-40801376534754.jpg?v=1770760918",
+    "salePrice": "$44.00",
+    "compareAtPrice": "$87.99"
+  }
+]

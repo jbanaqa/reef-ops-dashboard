@@ -10,6 +10,7 @@ import { currentMarketingBrand } from "./context";
 import type { NewsletterProduct } from "./macro-newsletters";
 import { MACROALGAE_STOREFRONT } from "./macro-black-friday";
 import { MACRO_HOLIDAY_PHOTO_PREFIX } from "./macro-holiday";
+import { blackFridayShopifyPhoto } from "./black-friday-badged-photo-url";
 
 type ShopifyProduct = {
   id: string;
@@ -260,21 +261,24 @@ export async function manualMacroHolidayProducts(value: string): Promise<Campaig
   }));
 }
 
-export async function manualReefmasProducts(value: string): Promise<CampaignEmailProduct[]> {
+export async function manualReefmasProducts(value: string, allVariants = false): Promise<CampaignEmailProduct[]> {
   if (currentMarketingBrand() !== "corals-anonymous") throw new Error("Choose Corals Anonymous to select Reefmas picks.");
   return (await manualProductSearch(value)).flatMap(product => {
-    const [variant] = product.variants.nodes
+    const available = product.variants.nodes
       .filter(v => v.availableForSale && (v.image?.url || product.featuredImage?.url))
       .sort((a, b) => Number(a.price) - Number(b.price));
-    if (!variant) return [];
-    const card = emailProduct(product, variant);
-    const url = new URL("/products/" + product.handle, "https://coralsanonymous.com");
-    url.searchParams.set("variant", variant.id.split("/").at(-1)!);
-    return [{
-      ...card, url: url.href,
-      variantLabel: variant.title === "Default Title" ? undefined : variant.title?.trim(),
-      compareAtPrice: Number(variant.compareAtPrice) > Number(variant.price) ? card.compareAtPrice : undefined,
-    }];
+    return (allVariants ? available : available.slice(0, 1)).flatMap(variant => {
+      const card = emailProduct(product, variant);
+      const id = variant.id.split("/").at(-1)!;
+      if (allVariants && (!/^\d+$/.test(id) || !blackFridayShopifyPhoto(card.image || "") || !(Number(variant.price) > 0))) return [];
+      const url = new URL("/products/" + product.handle, "https://coralsanonymous.com");
+      url.searchParams.set("variant", id);
+      return [{
+        ...card, id: allVariants ? variant.id : card.id, url: url.href,
+        variantLabel: variant.title === "Default Title" ? undefined : variant.title?.trim(),
+        compareAtPrice: Number(variant.compareAtPrice) > Number(variant.price) ? card.compareAtPrice : undefined,
+      }];
+    });
   });
 }
 

@@ -49,7 +49,11 @@ function ProductThumbnail({ product }: { product: CampaignEmailProduct }) {
   return <img className="mk-bf-product-photo" width={40} height={40} alt="" loading="lazy" src={product.image} />;
 }
 
-type FixedGrid = "reefmas" | "macro-holiday";
+type FixedGrid = "reefmas" | "macro-holiday" | "snowglobe";
+
+function hasVariantChoices(grid?: FixedGrid) {
+  return grid === "macro-holiday" || grid === "snowglobe";
+}
 
 function ProductSearch({ products, limit, onPick, showVariant, fixedGrid, currentSlot }: {
   products: CampaignEmailProduct[];
@@ -60,6 +64,7 @@ function ProductSearch({ products, limit, onPick, showVariant, fixedGrid, curren
   currentSlot?: CampaignEmailProduct;
 }) {
   const request = useMarketingRequest();
+  const variantChoices = hasVariantChoices(fixedGrid);
   const searchVersion = useRef(0);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<CampaignEmailProduct[]>([]);
@@ -130,15 +135,15 @@ function ProductSearch({ products, limit, onPick, showVariant, fixedGrid, curren
     {results.length > 0 && <ul className="mk-bf-product-list" aria-label="Shopify search results">
       {results.map((product) => {
         const selected = isSelected(product);
-        const variant = fixedGrid === "macro-holiday" && product.variantLabel ? ` · ${product.variantLabel}` : "";
-        return <li key={fixedGrid === "macro-holiday" ? product.url : product.id}>
+        const variant = variantChoices && product.variantLabel ? ` · ${product.variantLabel}` : "";
+        return <li key={variantChoices ? product.url : product.id}>
           <div className="mk-bf-product-info">
             <ProductThumbnail product={product} />
             <div>
               <strong>{product.title}</strong>
               {showVariant && product.variantLabel && <span>{product.variantLabel}</span>}
               {product.salePrice && <span>{product.salePrice}</span>}
-              {fixedGrid === "macro-holiday" && <HolidayDiscount product={product} />}
+              {variantChoices && <HolidayDiscount product={product} />}
             </div>
           </div>
           <button
@@ -228,6 +233,7 @@ export function BlackFridayProductPicker({ products, limit, onChange, editVarian
   const [editingLabels, setEditingLabels] = useState<number | null>(null);
   const replaceButton = useRef<HTMLButtonElement>(null);
   const holiday = fixedGrid === "macro-holiday";
+  const variantChoices = hasVariantChoices(fixedGrid);
   function updateProduct(index: number, patch: Partial<CampaignEmailProduct>) {
     onChange(products.map((current, position) => position === index ? { ...current, ...patch } : current));
   }
@@ -251,7 +257,7 @@ export function BlackFridayProductPicker({ products, limit, onChange, editVarian
             <strong>{product.title}</strong>
             {fixedGrid && product.variantLabel && <span>{product.variantLabel}</span>}
             {product.salePrice && <span>{product.salePrice}</span>}
-            {holiday && <HolidayDiscount product={product} />}
+            {variantChoices && <HolidayDiscount product={product} />}
           </div>
         </div>
         {editVariantLabel && <label>Variant label
@@ -301,7 +307,7 @@ export function BlackFridayProductPicker({ products, limit, onChange, editVarian
           fixedGrid={fixedGrid}
           showVariant
           products={[...products, ...reservedProducts]}
-          currentSlot={holiday ? product : undefined}
+          currentSlot={variantChoices ? product : undefined}
           limit={limit}
           onPick={next => {
             onChange(products.map((current, position) => position === index ? next : current));

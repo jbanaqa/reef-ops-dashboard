@@ -2,6 +2,15 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 const mediaTypes = {
+  "snow-hero-desktop-v1.jpg": "image/jpeg",
+  "snow-rewards-mobile-v1.jpg": "image/jpeg",
+  "snow-rewards-desktop-v1.jpg": "image/jpeg",
+  "snow-code-mobile-v1.png": "image/png",
+  "snow-code-desktop-v1.png": "image/png",
+  "snow-heading-mobile-v1.png": "image/png",
+  "snow-heading-desktop-v1.png": "image/png",
+  "snow-shop-mobile-v1.png": "image/png",
+  "snow-shop-desktop-v1.png": "image/png",
   "reward-50-v1.jpg": "image/jpeg",
   "reward-100-v1.jpg": "image/jpeg",
   "reward-copy-v1.png": "image/png",

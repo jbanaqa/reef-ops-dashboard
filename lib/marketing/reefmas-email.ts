@@ -1,6 +1,7 @@
 import { escapeHtml as e, type CampaignEmailProduct, type Content } from "./rules";
 import { REEFMAS_BUNDLE, REEFMAS_SALE } from "./reefmas";
 import { reefmasPhotoUrl } from "./reefmas-photo-url";
+import { renderSnowglobeEmail, snowglobePlainText } from "./snowglobe-email";
 
 type Options = { assetBaseUrl: string; unsubscribe: string; address: string; organizationName: string };
 const table = 'role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0"';
@@ -62,6 +63,7 @@ function prices(product: CampaignEmailProduct) {
 }
 
 export function reefmasPlainText(c: Content, unsubscribe: string, address: string, organizationName: string) {
+  if (c.reefmas?.edition === "snowglobe") return snowglobePlainText(c, unsubscribe, address);
   return [
     "Mega Reefmas Sale · Up to 75% off",
     "Shop all deals: " + REEFMAS_SALE,
@@ -116,6 +118,7 @@ function pick(p: CampaignEmailProduct & ReturnType<typeof prices>, index: number
 }
 
 export function renderReefmasEmail(c: Content, options: Options) {
+  if (c.reefmas?.edition === "snowglobe") return renderSnowglobeEmail(c, options);
   const { assetBaseUrl, unsubscribe, address, organizationName } = options;
   const assets = assetBaseUrl + "/api/marketing/reefmas-assets/";
   const products = (c.reefmas?.products ?? []).map(product => ({ ...product, ...prices(product) }));

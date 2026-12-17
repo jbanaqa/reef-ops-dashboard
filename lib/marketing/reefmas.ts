@@ -1,12 +1,17 @@
+import snowglobeProducts from "./snowglobe-products.json";
+import { blackFridayShopifyPhoto } from "./black-friday-badged-photo-url";
+import { cents } from "./holiday-prices";
 import products from "./reefmas-products.json";
 import { productCards, shortText } from "./corals-product-cards";
 import type { CampaignEmailProduct, Content } from "./rules";
 
+export const SNOWGLOBE_PICK_COUNT = 3;
 export const REEFMAS_PICK_COUNT = 6;
 export const REEFMAS_SALE = "https://coralsanonymous.com/collections/sale";
 export const REEFMAS_BUNDLE = "https://coralsanonymous.com/products/november-special-macroalgae-pack";
 
 export type ReefmasDesign = {
+  edition?: "snowglobe";
   products: CampaignEmailProduct[];
   showPostalAddress?: boolean;
 };
@@ -27,21 +32,49 @@ export const reefmasCampaignTemplate = {
   } satisfies Content,
 };
 
+export const snowglobeCampaignTemplate = {
+  key: "corals-reefmas-best-sellers",
+  name: "Reefmas Best Sellers",
+  subject: "Reefmas Best Sellers ❄️ Up to 75% off + gift card rewards",
+  content: {
+    layout: "reefmas",
+    template: "campaign-sale",
+    heading: "Reefmas Best Sellers",
+    body: "Shop Reefmas best sellers and earn a $50 or $100 gift card on qualifying orders.",
+    preview: "Take an extra 20% off WYSIWYG and macroalgae with DECKMYTANK.",
+    button: "Shop all deals",
+    url: REEFMAS_SALE,
+    reefmas: { edition: "snowglobe", products: snowglobeProducts, showPostalAddress: false } as ReefmasDesign,
+  } satisfies Content,
+};
+
 export function normalizeReefmas(source: Content): Content {
-  // Keep fixed offer artwork and destinations together. Never reselect a product
-  // during preview, scheduling or delivery, even if the catalog has changed.
-  const picks = productCards(source.reefmas?.products, REEFMAS_PICK_COUNT);
-  if (picks.length !== REEFMAS_PICK_COUNT)
-    throw new Error("Choose six different products for Reefmas picks.");
+  // Older campaigns have no edition. Never infer the design from the number of
+  // products or silently replace saved picks when the catalog changes.
+  const design = source.reefmas;
+  const snow = design?.edition === "snowglobe";
+  const count = snow ? SNOWGLOBE_PICK_COUNT : REEFMAS_PICK_COUNT;
+  const picks = productCards(design?.products, count);
+  if (picks.length !== count)
+    throw new Error(snow ? "Choose three different Reefmas Best Sellers." : "Choose six different products for Reefmas picks.");
+  if (snow && picks.some(p => !blackFridayShopifyPhoto(p.image || "") || !cents(p.salePrice)))
+    throw new Error("Choose three Best Sellers with a Corals Anonymous Shopify photo and a price.");
+  const preset = snow ? snowglobeCampaignTemplate : reefmasCampaignTemplate;
   return {
-    ...reefmasCampaignTemplate.content,
+    ...preset.content,
     preview: shortText(source.preview, 300),
-    reefmas: { products: picks, showPostalAddress: source.reefmas?.showPostalAddress !== false },
+    reefmas: {
+      ...preset.content.reefmas,
+      products: picks,
+      showPostalAddress: snow ? design?.showPostalAddress === true : design?.showPostalAddress !== false,
+    },
   };
 }
 
 export function validateReefmasCampaign(source: Content) {
-  if (source.reefmas?.products.length !== REEFMAS_PICK_COUNT ||
+  const snow = source.reefmas?.edition === "snowglobe";
+  if (source.reefmas?.products.length !== (snow ? SNOWGLOBE_PICK_COUNT : REEFMAS_PICK_COUNT) ||
     source.reefmas.products.some(p => !p.image || !p.salePrice))
-    throw new Error("Choose six Reefmas picks with a photo and a price before sending.");
+    throw new Error(snow ? "Choose three Reefmas Best Sellers with a photo and a price before sending." :
+      "Choose six Reefmas picks with a photo and a price before sending.");
 }

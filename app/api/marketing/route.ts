@@ -625,6 +625,11 @@ async function getMarketing(request: Request) {
     const url = new URL(request.url),
       view = url.searchParams.get("view") || "overview";
     const macro = currentMarketingBrand() === "macroalgae-farms";
+    if (view === "reefmas-products" || view === "snowglobe-products") {
+      if (macro) return Response.json({ error: "Choose Corals Anonymous to select Reefmas picks." }, { status: 400 });
+      const products = await manualReefmasProducts(url.searchParams.get("q") || "", view === "snowglobe-products");
+      return Response.json({ products }, { headers: { "Cache-Control": "no-store" } });
+    }
     if (view === "macro-holiday-products") {
       if (!macro) return Response.json({ error: "Choose Macroalgae Farms to select Holiday Sale products." }, { status: 400 });
       return Response.json({ products: await manualMacroHolidayProducts(url.searchParams.get("q") || "") }, { headers: { "Cache-Control": "no-store" } });
@@ -713,9 +718,6 @@ async function getMarketing(request: Request) {
       });
     if (view === "campaign-products") {
       return Response.json({ products: await manualNewsletterProducts(url.searchParams.get("q") || "") }, { headers: { "Cache-Control": "no-store" } });
-    }
-    if (view === "reefmas-products") {
-      return Response.json({ products: await manualReefmasProducts(url.searchParams.get("q") || "") }, { headers: { "Cache-Control": "no-store" } });
     }
     if (view === "black-friday-products") {
       return Response.json({ products: await manualBlackFridayProducts(url.searchParams.get("q") || "") }, { headers: { "Cache-Control": "no-store" } });

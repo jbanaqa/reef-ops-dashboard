@@ -1,5 +1,13 @@
 # Reef Ops / Our Klaviyo — account-switch handoff
 
+### Corals Anonymous Reefmas Best Sellers — December 17, 2026
+
+The Corals-only built-in campaign and reusable template pickers include **Reefmas Best Sellers** (`corals-reefmas-best-sellers`). It shares the `reefmas` layout with the original six-pick template. Only `reefmas.edition === "snowglobe"` uses the new three-product design. Products → Replace selects a Shopify variant and captures its photo, URL and prices. Reorder with the arrows. Check inventory, prices and offer dates before scheduling.
+
+The approved snow globe artwork lives under `public/reefmas/snow-*`. Preserve the asset URLs and `/api/marketing/snowglobe-photo` for sent messages. The photo endpoint assembles the ornament with the selected variant’s price-based gold tag. DECKMYTANK applies to the collection links only. Both HTML and plain text include a recipient unsubscribe link. This design starts with a compact footer. Use Footer → Show business address in this email before a commercial send.
+
+Verify with `npm run marketing:test`, `node scripts/snowglobe.browser.test.cjs` and `npm run build:check`. Deploy the dashboard and scheduled worker together. No migration, campaign creation, reward changes or sending switch is needed.
+
 ### Reefmas cart reward thresholds — December 16, 2026
 
 Apply the additive `20261216214500_reefmas_cart_tiers` migration before the updated scheduled worker runs. On the first claimed scan it saves `ReefmasSync.cartTiersFrom` once. Order creation time determines pricing on every scan and both pre-issuance checks. Do not reset this timestamp, `startsAt` or `liveFrom`. Earlier orders retain the after-discount rule. No historical upgrades or resends.
