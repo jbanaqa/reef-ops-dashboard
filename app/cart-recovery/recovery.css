@@ -1,0 +1,42 @@
+.cart-recovery { max-width: 760px; grid-template-columns: minmax(0, 1fr) }
+.recovery-panel { overflow: hidden }
+.recovery-panel :is(.recovery-store, footer, dl, .recovery-actions) {
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+}
+.recovery-store { margin-bottom: 22px }
+.recovery-store > span {
+  display: grid; place-items: center; width: 46px; height: 46px;
+  color: var(--brand); background: var(--brand-soft); border-radius: 12px;
+}
+.recovery-store .badge { margin-left: auto }
+.recovery-panel dl {
+  justify-content: space-between; padding-top: 18px; margin-top: 20px;
+  border-top: 1px solid var(--border); color: var(--text-muted); font-size: 14px;
+}
+.recovery-panel dd { color: var(--text-main); font-weight: 580; font-variant-numeric: tabular-nums }
+.recovery-panel footer {
+  padding: 18px 25px; justify-content: space-between; background: var(--surface-muted); border-top: 1px solid var(--border);
+}
+.recovery-panel :is(button, small, .recovery-success) { display: inline-flex; align-items: center; gap: 8px; justify-content: center }
+.recovery-panel small { color: var(--text-muted); font-size: 13px }
+.recovery-panel [role=status] p { margin-top: 16px; border-radius: 8px; font-size: 14px; padding: 10px 14px }
+.recovery-success { color: var(--success); background: var(--success-soft) }
+.recovery-issue { color: var(--danger); background: var(--danger-soft) }
+.recovery-panel dialog {
+  width: min(450px, calc(100% - 32px)); margin: auto; border: none; border-radius: 14px;
+  box-shadow: 0 22px 70px #0d283b40; color: var(--text-main); background: var(--surface);
+}
+.recovery-panel dialog::backdrop { background: #081e30a0; backdrop-filter: blur(2px) }
+.recovery-panel dialog p { margin-block: 12px 20px }
+.recovery-panel label { display: grid; gap: 6px }
+.recovery-panel input { min-width: 0; width: 100%; font-size: 16px }
+.recovery-actions { justify-content: flex-end; margin-top: 24px }
+@media (max-width: 600px) {
+  .recovery-panel footer { flex-direction: column-reverse; padding: 18px; gap: 12px }
+  .recovery-panel footer button { width: 100% }
+  .recovery-panel dl { display: grid; gap: 4px }
+  .recovery-store > span { display: none }
+  .recovery-store .badge { margin: 0 }
+  .recovery-panel .recovery-actions { gap: 8px }
+  .recovery-actions button { padding-inline: 12px }
+}

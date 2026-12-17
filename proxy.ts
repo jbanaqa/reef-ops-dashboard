@@ -32,8 +32,14 @@ export function proxy(request: NextRequest) {
   // The Wholesale page handles its own passwordless entry. Its API routes
   // always check staff access, even when the rest of the dashboard is open.
   const privateWholesale = path === "/wholesale" || path.startsWith("/wholesale/");
-  if (isDashboardRequestAuthorized(request, {allowDisabled: !privateWholesale || !!accessConfig()})) {
-    return NextResponse.next();
+  const recovery = path === "/cart-recovery" || path.startsWith("/cart-recovery/");
+  if (isDashboardRequestAuthorized(request, {allowDisabled: !recovery && (!privateWholesale || !!accessConfig())})) {
+    const response = NextResponse.next();
+    if (recovery) {
+      response.headers.set("Content-Security-Policy", "frame-ancestors 'none'");
+      response.headers.set("Cache-Control", "private, no-store");
+    }
+    return response;
   }
 
   if (!process.env.DASHBOARD_USERNAME || !process.env.DASHBOARD_PASSWORD) {

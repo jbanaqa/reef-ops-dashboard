@@ -25,6 +25,8 @@
     "wholesale:import": "tsx scripts/import-wholesale.ts",
     "wholesale:test": "tsx --test scripts/wholesale.test.ts scripts/wholesale-import.test.ts scripts/wholesale-attach.test.ts scripts/wholesale-export.test.ts",
     "wholesale:browser": "node scripts/wholesale.browser.test.cjs",
+    "cart-recovery:test": "tsx --test scripts/cart-recovery.test.ts",
+    "cart-recovery:browser": "node scripts/cart-recovery.browser.test.cjs && node scripts/cart-recovery.browser.test.cjs --mock-live",
     "sku-sync:scheduled": "tsx scripts/run-sku-sync.ts",
     "sku-sync:test": "tsx --test scripts/sku-sync.test.ts scripts/sku-sync-adapters.test.ts scripts/sku-sync-auth.test.ts scripts/sku-sync-webhook.test.ts scripts/sku-sync-webhook-queue.test.ts scripts/register-sku-sync-webhooks.test.ts",
     "product-image-alt:preview": "tsx scripts/run-product-image-alt.ts --dry-run",

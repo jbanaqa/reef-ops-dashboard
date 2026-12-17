@@ -2,12 +2,12 @@ import {
   ArrowRight, ArrowUpRight, BellRing, Boxes, ChartNoAxesCombined, ChevronDown, ChevronRight,
   CircleHelp, ClipboardList, ContactRound, FileUp, GalleryVerticalEnd, Gift, LayoutGrid, Link2Off,
   Mail, Menu, MessagesSquare, PackageOpen, PanelsTopLeft, PanelLeft, Plus, Radio, RefreshCw,
-  Search, Settings2, ShoppingBag, SquareMousePointer, Store, Tags, Waypoints, X,
+  Search, Settings2, ShoppingBag, ShoppingCart, SquareMousePointer, Store, Tags, Waypoints, X,
 } from "lucide-react";
 
 const icons = {
   dashboard: LayoutGrid, shipment: PackageOpen, inventory: Boxes, pick: ClipboardList,
-  sku: RefreshCw, restock: BellRing, rotation: GalleryVerticalEnd, sale: Tags,
+  sku: RefreshCw, restock: BellRing, rotation: GalleryVerticalEnd, sale: Tags, recovery: ShoppingCart,
   offers: ShoppingBag, gift: Gift, links: Link2Off, shop: Store, mail: Mail, flows: Waypoints,
   audiences: ContactRound, forms: SquareMousePointer, analytics: ChartNoAxesCombined,
   templates: PanelsTopLeft, settings: Settings2, monitor: MessagesSquare, campaigns: Radio,

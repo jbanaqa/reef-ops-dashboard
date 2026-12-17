@@ -66,7 +66,7 @@ export default async function DashboardPage() {
             {(group.items === marketing ? marketing.filter(({ icon }) =>
               ["mail", "campaigns", "flows", "audiences"].includes(icon)
             ) : group.items).map(tool => (
-              <Link key={tool.href} href={tool.href} prefetch={tool.href === "/wholesale" ? false : null} className="ops-tool">
+              <Link key={tool.href} href={tool.href} prefetch={["/wholesale", "/cart-recovery"].includes(tool.href) ? false : null} className="ops-tool">
                 <span className="ops-icon"><ReefIcon name={tool.icon} size={19} /></span>
                 <span>{tool.label}<small>{tool.description}</small></span>
                 <ReefIcon name="right" size={16} />

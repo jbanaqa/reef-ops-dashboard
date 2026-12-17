@@ -20,6 +20,7 @@ export const storefront: Workspace[] = [
   { label: "Post-purchase offers", href: "/post-purchase", icon: "offers", description: "Review offers and attributed revenue" },
   { label: "Reefmas rewards", href: "/reefmas-rewards", icon: "gift", description: "Track Corals Anonymous gift cards and orders" },
   { label: "Broken links", href: "/broken-links", icon: "links", description: "Find links that need attention" },
+  { label: "Cart recovery", href: "/cart-recovery", icon: "recovery", description: "Refresh stale Corals Anonymous tabs" },
 ];
 
 export const marketing: Workspace[] = [
