@@ -1,6 +1,6 @@
 import { isDashboardRequestAuthorized } from "@/lib/dashboard-request-auth";
 import {
-  recoveryConfig, RecoveryUnavailable, sendCartRefresh, checkConfirmation,
+  recoveryConfig, RecoveryUnavailable, sendCartRefresh, checkConfirmation, isThemeId,
 } from "@/lib/cart-recovery";
 
 function reply(status: number, body: Record<string, unknown>, extra?: Record<string, string>) {
@@ -23,7 +23,7 @@ export async function POST(request: Request) {
     return reply(415, { error: "Expected a JSON request." });
   const body = await request.json().catch(() => null);
   if (new URL(request.url).search || !body || body.confirm !== config.confirm ||
-      Object.keys(body).length !== 2 || !Object.hasOwn(body, "passphrase"))
+      Object.keys(body).length !== 3 || !Object.hasOwn(body, "passphrase") || !isThemeId(body.expectedThemeId))
     return reply(400, { error: "Reload this page and confirm the current refresh target." });
   const confirmation = checkConfirmation(body.passphrase);
   if (confirmation.retry) return reply(429, { error: "Too many failed attempts.", remaining: confirmation.retry },
@@ -31,7 +31,7 @@ export async function POST(request: Request) {
   if (!confirmation.valid) return reply(403, { error: `Check the ${config.credentialLabel.toLowerCase()}.` });
 
   try {
-    const result = await sendCartRefresh(config);
+    const result = await sendCartRefresh(config, body.expectedThemeId);
     if (!result.sent) return reply(429, { error: "A refresh was already requested.", remaining: result.remaining },
       { "Retry-After": String(result.remaining) });
     return reply(200, result);

@@ -11,12 +11,14 @@ const theme = "190877696226";
 const ownerId = "gid://shopify/Shop/1234";
 const live = process.argv.includes("--mock-live");
 const passphrase = live ? "local-test-only" : "admin-test-passphrase-only";
-const marker = (live ? "cart_live_refresh_" : "cart_refresh_") + theme;
+const marker = live ? "cart_live_refresh" : "cart_refresh_" + theme;
 const out = join("test-results", live ? "cart-recovery-live" : "cart-recovery");
 
 async function main() {
   const realFetch = global.fetch;
   const writes = [];
+  let currentTheme = theme;
+  let protectedTheme = true;
   let origin, app, browser;
   const server = http.createServer((req, res) => app.getRequestHandler()(req, res));
   try {
@@ -26,7 +28,7 @@ async function main() {
       NEXT_TELEMETRY_DISABLED: "1", DATABASE_URL: "postgresql://test:test@127.0.0.1:1/never-connect",
       REEF_OPS_PUBLIC_URL: origin, APP_BASE_URL: origin, MARKETING_UNSUBSCRIBE_ORIGIN: "", WHOLESALE_SIGNUP_ORIGIN: "",
       DASHBOARD_AUTH_DISABLED: "true", DASHBOARD_USERNAME: "staff", DASHBOARD_PASSWORD: "local-test-only",
-      CART_REFRESH_DRAFT_THEME_ID: live ? "" : theme, CART_REFRESH_LIVE_THEME_ID: live ? theme : "",
+      CART_REFRESH_DRAFT_THEME_ID: live ? "" : theme, CART_REFRESH_LIVE_THEME_ID: live ? "auto" : "",
       SHOPIFY_SHOP_DOMAIN: shop, SHOPIFY_CLIENT_ID: "local-test", SHOPIFY_CLIENT_SECRET: "mock-shopify-secret",
     });
     if (live) delete process.env.CART_REFRESH_ADMIN_SECRET;
@@ -34,6 +36,14 @@ async function main() {
     global.fetch = async (url, init) => {
       const target = new URL(url.url || url);
       if (target.origin === origin) return realFetch(url, init);
+      if (live && target.href === "https://coralsanonymous.com/?section_id=ca-session-state") {
+        const request = new Request(url, init);
+        assert.equal(request.headers.has("cookie"), false);
+        assert.equal(request.headers.has("authorization"), false);
+        const template = `<template data-ca-session-marker data-scope="main" data-theme-id="${currentTheme}" data-recovery-version="2"></template>`;
+        return new Response(protectedTheme ? `<div class="shopify-section">${template}</div>` : "<div></div>",
+          { headers: { "content-type": "text/html; charset=utf-8" } });
+      }
       assert.equal(target.origin, "https://" + shop, "Unexpected external request");
       if (target.pathname === "/admin/oauth/access_token") {
         return Response.json({ access_token: "mock-token", expires_in: 3600 });
@@ -127,14 +137,35 @@ async function main() {
     assert.equal(await confirm("incorrect-test-passphrase"), 403);
     await page.getByText(live ? "Check the dashboard password." : "Check the admin passphrase.").waitFor();
     assert.equal(writes.length, 0);
+    if (live) {
+      currentTheme = "190877696227";
+      assert.equal(await confirm(passphrase), 409);
+      await page.getByText(/The theme changed/).waitFor();
+      assert.ok(await trigger.isDisabled());
+      assert.equal(writes.length, 0);
+      await capture("changed-theme");
+      await page.getByRole("button", { name: "Recheck theme" }).click();
+      await page.getByText("Detected live theme #" + currentTheme).waitFor();
+      await trigger.click();
+      await dialog.getByText(new RegExp("#" + currentTheme)).waitFor();
+    }
     assert.equal(await confirm(passphrase), 200);
     await page.getByText(live ? "Refresh requested for the live storefront." : "Refresh requested for the preview.").waitFor();
     assert.ok(!(await page.content()).includes(passphrase));
     assert.equal(await page.locator("input[name=passphrase]").inputValue(), "");
     assert.ok(await trigger.isDisabled(), "Cooldown must disable the refresh button");
     await capture("requested-mobile");
+    currentTheme = theme;
     await page.reload({ waitUntil: "networkidle" });
+    if (live) await page.getByText("Detected live theme #" + theme).waitFor();
     assert.ok(await trigger.isDisabled(), "Reloading must preserve the cooldown");
+    if (live) {
+      protectedTheme = false;
+      await page.reload({ waitUntil: "networkidle" });
+      await page.getByText(/Could not verify cart recovery/).waitFor();
+      assert.ok(await trigger.isDisabled());
+      await capture("unsupported");
+    }
     assert.equal(writes.length, 1);
     assert.deepEqual(errors, []);
     await writeFile(join(out, "metafield.json"), JSON.stringify(writes[0], null, 2) + "\n");

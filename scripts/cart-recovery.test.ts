@@ -11,6 +11,12 @@ const namespace = "reef_ops", key = "cart_refresh_190877696226", type = "single_
 const passphrase = "only-for-tests-not-a-credential";
 const authorization = "Basic " + Buffer.from("staff:test-only").toString("base64");
 const confirm = "refresh-draft";
+const expectedThemeId = "190877696226";
+const otherTheme = "190877696227";
+const sectionUrl = "https://coralsanonymous.com/?section_id=ca-session-state";
+const template = (id = expectedThemeId) =>
+  `<template data-ca-session-marker data-theme-id="${id}" data-scope="main" data-recovery-version="2"></template>`;
+const html = (body: string) => new Response(body, { headers: { "content-type": "text/html; charset=utf-8" } });
 const config = {
   SHOPIFY_SHOP_DOMAIN: domain, SHOPIFY_CLIENT_ID: "test-id", SHOPIFY_CLIENT_SECRET: "dummy-shopify-secret",
   REEF_OPS_PUBLIC_URL: origin, APP_BASE_URL: "", MARKETING_UNSUBSCRIBE_ORIGIN: "", WHOLESALE_SIGNUP_ORIGIN: "",
@@ -20,14 +26,23 @@ const config = {
 const oldEnv = { ...process.env }, oldFetch = globalThis.fetch;
 type Operation = { query: string; variables: Record<string, Record<string, string>> };
 let requests: Operation[], replies: unknown[], networkCalls: number;
+let sections: (Response | Error)[], probes: RequestInit[];
 
 beforeEach(() => {
   Object.assign(process.env, config);
   requests = [];
   replies = [];
+  sections = [];
+  probes = [];
   networkCalls = 0;
   globalThis.fetch = async (url, init) => {
     networkCalls++;
+    if (url === sectionUrl) {
+      probes.push(init!);
+      const result = sections.shift() ?? html(template());
+      if (result instanceof Error) throw result;
+      return result;
+    }
     if (url === `https://${domain}/admin/oauth/access_token`) {
       return Response.json({ access_token: "dummy-token", expires_in: 3600 });
     }
@@ -48,7 +63,7 @@ afterEach(() => {
   globalThis.fetch = oldFetch;
 });
 
-function request(body: unknown = { confirm, passphrase }, headers: Record<string, string> = {}, search = "") {
+function request(body: unknown = { confirm, passphrase, expectedThemeId }, headers: Record<string, string> = {}, search = "") {
   return new Request("https://internal.example/api/cart-recovery" + search, {
     method: "POST", body: typeof body === "string" ? body : JSON.stringify(body),
     headers: { authorization, origin, "content-type": "application/json", "sec-fetch-site": "same-origin",
@@ -74,8 +89,8 @@ test("public dashboards still require explicit staff credentials for this page a
   for (const auth of ["", "Basic malformed", "Basic " + Buffer.from("staff:wrong").toString("base64")]) {
     assert.equal((await POST(request(undefined, { authorization: auth }))).status, 401);
   }
-  assert.equal((await POST(request({ confirm, passphrase: "wrong" }))).status, 403);
-  assert.equal((await POST(request({ confirm, passphrase: config.DASHBOARD_PASSWORD }))).status, 403);
+  assert.equal((await POST(request({ confirm, expectedThemeId, passphrase: "wrong" }))).status, 403);
+  assert.equal((await POST(request({ confirm, expectedThemeId, passphrase: config.DASHBOARD_PASSWORD }))).status, 403);
   assert.equal(networkCalls, 0);
 });
 
@@ -91,17 +106,21 @@ test("deny cross-site, missing or spoofed origin and simple submissions before S
 });
 
 test("no generic command, browser-supplied target, timestamp or implicit confirmation", async () => {
-  for (const body of ["{", null, [], { passphrase }, { confirm: true, passphrase }, { confirm, passphrase, themeId: "1" },
-    { confirm, passphrase, value: "1234" }, { confirm, passphrase, shop: domain }]) {
+  for (const body of ["{", null, [], { passphrase }, { confirm: true, passphrase, expectedThemeId }, { confirm, passphrase },
+    { confirm, passphrase, expectedThemeId: 12 }, { confirm, passphrase, expectedThemeId: "0" },
+    { confirm, passphrase, expectedThemeId, themeId: "1" }, { confirm, passphrase, expectedThemeId, value: "1234" },
+    { confirm, passphrase, expectedThemeId, shop: domain }]) {
     assert.equal((await POST(request(body))).status, 400);
   }
   assert.equal((await POST(request(undefined, {}, "?theme=main"))).status, 400);
   assert.equal(networkCalls, 0);
 });
 
-test("disable on missing opt-in, switched store, alternate draft, invalid admin secret or insecure origin", async () => {
+test("disable on missing opt-in, switched store, malformed draft, invalid admin secret or insecure origin", async () => {
   for (const [name, value] of [
-    ["CART_REFRESH_DRAFT_THEME_ID", ""], ["CART_REFRESH_DRAFT_THEME_ID", "190877696227"],
+    ["CART_REFRESH_DRAFT_THEME_ID", ""], ["CART_REFRESH_DRAFT_THEME_ID", "018877696227"],
+    ["CART_REFRESH_DRAFT_THEME_ID", " 123"], ["CART_REFRESH_DRAFT_THEME_ID", "1e9"],
+    ["CART_REFRESH_DRAFT_THEME_ID", "auto"], ["CART_REFRESH_DRAFT_THEME_ID", "123456789012345678901"],
     ["CART_REFRESH_DRAFT_THEME_ID", "main"], ["CART_REFRESH_ADMIN_SECRET", ""],
     ["CART_REFRESH_ADMIN_SECRET", "short"], ["SHOPIFY_SHOP_DOMAIN", "macroalgaefarms.myshopify.com"],
     ["REEF_OPS_PUBLIC_URL", "http://staff.example"], ["REEF_OPS_PUBLIC_URL", ""],
@@ -112,27 +131,34 @@ test("disable on missing opt-in, switched store, alternate draft, invalid admin 
   assert.equal(networkCalls, 0);
 });
 
-const liveKey = "cart_live_refresh_190877696226";
-function liveRequest(credential = config.DASHBOARD_PASSWORD) {
-  return request({ confirm: "refresh-live", passphrase: credential }, { "x-reef-ops-action": "refresh-live" });
+const liveKey = "cart_live_refresh";
+function liveRequest(credential = config.DASHBOARD_PASSWORD, theme = expectedThemeId) {
+  return request({ confirm: "refresh-live", passphrase: credential, expectedThemeId: theme },
+    { "x-reef-ops-action": "refresh-live", cookie: "preview_theme_id=123" });
+}
+
+function useLive() {
+  delete process.env.CART_REFRESH_DRAFT_THEME_ID;
+  process.env.CART_REFRESH_LIVE_THEME_ID = "auto";
 }
 
 test("fail closed when both modes are set or the live opt-in is invalid, reject stale tabs in either direction", async () => {
   assert.equal((await POST(liveRequest())).status, 403);
-  process.env.CART_REFRESH_LIVE_THEME_ID = config.CART_REFRESH_DRAFT_THEME_ID;
+  process.env.CART_REFRESH_LIVE_THEME_ID = "auto";
   assert.equal((await POST(request())).status, 503);
   assert.equal((await POST(liveRequest())).status, 503);
   delete process.env.CART_REFRESH_DRAFT_THEME_ID;
   assert.equal((await POST(request())).status, 403);
   assert.equal((await POST(request(undefined, { "x-reef-ops-action": "refresh-live" }))).status, 400);
-  process.env.CART_REFRESH_LIVE_THEME_ID = "190877696225";
-  assert.equal((await POST(liveRequest())).status, 503);
+  for (const setting of [expectedThemeId, otherTheme, "AUTO", "auto ", "main"]) {
+    process.env.CART_REFRESH_LIVE_THEME_ID = setting;
+    assert.equal((await POST(liveRequest())).status, 503);
+  }
   assert.equal(networkCalls, 0);
 });
 
 test("live reauthentication only uses the dashboard password without an override, and never reads or writes the draft", async () => {
-  delete process.env.CART_REFRESH_DRAFT_THEME_ID;
-  process.env.CART_REFRESH_LIVE_THEME_ID = config.CART_REFRESH_DRAFT_THEME_ID;
+  useLive();
   assert.equal((await POST(liveRequest())).status, 403);
   delete process.env.CART_REFRESH_ADMIN_SECRET;
   assert.equal((await POST(liveRequest(passphrase))).status, 403);
@@ -149,20 +175,89 @@ test("live reauthentication only uses the dashboard password without an override
   assert.match(result.value, /^\d{13}$/);
   assert.deepEqual(requests[0].variables, { namespace, key: liveKey });
   assert.deepEqual(requests[1].variables.definition, {
-    namespace, key: liveKey, type, name: "Live cart refresh 190877696226", ownerType: "SHOP",
+    namespace, key: liveKey, type, name: "Live cart refresh", ownerType: "SHOP",
   });
   assert.deepEqual(requests[3].variables.input,
     { namespace, key: liveKey, type, ownerId, value: result.value, compareDigest: null });
   for (const value of [key, config.DASHBOARD_PASSWORD, passphrase]) assert.ok(!JSON.stringify(requests).includes(value));
   replies.push(snapshot({ type, value: result.value, compareDigest: "new-live" }));
   assert.equal((await POST(liveRequest())).status, 429);
+  assert.equal(probes.length, 3);
+  for (const probe of probes) {
+    assert.equal(probe.method, "GET");
+    assert.equal(probe.redirect, "error");
+    assert.equal(probe.credentials, "omit");
+    assert.equal(probe.cache, "no-store");
+    assert.ok(probe.signal instanceof AbortSignal);
+    const headers = new Headers(probe.headers);
+    assert.match(headers.get("cache-control")!, /no-cache/);
+    for (const header of ["cookie", "authorization", "x-shopify-access-token"]) assert.equal(headers.has(header), false);
+  }
+});
+
+test("new draft IDs are server-selected, reject stale preview confirmations and never probe live", async () => {
+  process.env.CART_REFRESH_DRAFT_THEME_ID = otherTheme;
+  replies.push(snapshot(), snapshot(), ({ variables }: Operation) => ({
+    data: { metafieldsSet: { userErrors: [], metafields: [variables.input] } },
+  }));
+  assert.equal((await POST(request())).status, 409);
+  assert.equal((await POST(request({ confirm, passphrase, expectedThemeId: otherTheme }))).status, 200);
+  assert.equal(requests[2].variables.input.key, "cart_refresh_" + otherTheme);
+  assert.equal(probes.length, 0);
+});
+
+test("a protected theme switch or rollback rejects stale tabs and sends only the shared live marker after reconfirmation", async () => {
+  useLive();
+  for (const [current, stale] of [[otherTheme, expectedThemeId], [expectedThemeId, otherTheme]]) {
+    sections.push(html(template(current)), html(template(current)));
+    replies.push(snapshot(), snapshot(), ({ variables }: Operation) => ({
+      data: { metafieldsSet: { userErrors: [], metafields: [variables.input] } },
+    }));
+    assert.equal((await POST(liveRequest(passphrase, stale))).status, 409);
+    assert.equal((await POST(liveRequest(passphrase, current))).status, 200);
+  }
+  assert.deepEqual(requests.filter(r => r.query.startsWith("mutation")).map(r => r.variables.input.key), [liveKey, liveKey]);
+});
+
+test("theme switched while creating the definition blocks publishing any event", async () => {
+  useLive();
+  replies.push(snapshot(null, null), { data: { metafieldDefinitionCreate: {
+    userErrors: [], createdDefinition: { namespace, key: liveKey, type: { name: type } },
+  } } }, snapshot());
+  sections.push(html(template()), html(template(otherTheme)));
+  assert.equal((await POST(liveRequest(passphrase))).status, 409);
+  assert.equal(requests.length, 3);
+  assert.ok(requests.every(operation => !operation.query.includes("metafieldsSet")));
+});
+
+test("unsupported, ambiguous, redirected, oversized or unreachable storefront blocks even definition setup", async () => {
+  useLive();
+  const tag = template();
+  const bad = [
+    html("<div>Store unavailable</div>"), html(tag.replace("main", "unpublished")), html(tag.replace("main", "preview")),
+    html(tag.replace('version="2"', 'version="1"')), html(tag.replace('data-recovery-version="2"', "")),
+    html(template("0")), html(template("123.4")), html(template("123abc")), html(tag + tag),
+    html(tag.replace("data-scope", 'data-scope="main" data-scope')), html(tag.replace("</template>", "")),
+    html("<!--" + tag + "-->"), html("<script>" + tag + "</script>"), html(tag.replaceAll("template", "div")),
+    html(tag + " ".repeat(65536)), new Response(tag, { headers: { "content-type": "application/json" } }),
+    Response.redirect("https://other.example/"), new Response(tag, { status: 500 }), new Error("upstream timeout"),
+  ];
+  sections.push(...bad);
+  for (let i = 0; i < bad.length; i++) {
+    replies.push(snapshot(null, null));
+    const response = await POST(liveRequest(passphrase));
+    assert.equal(response.status, 409);
+    assert.match((await response.json()).error, /Could not verify cart recovery/);
+  }
+  assert.equal(probes.length, bad.length);
+  assert.ok(requests.every(operation => operation.query.startsWith("query ")));
 });
 
 test("rate limit failed confirmations before Shopify and expire the limit after a minute", async t => {
   let now = Date.now() + 61_000;
   t.mock.method(Date, "now", () => now);
   for (let i = 0; i < 5; i++)
-    assert.equal((await POST(request({ confirm, passphrase: "wrong" }, { "x-forwarded-for": "10.0.0." + i }))).status, 403);
+    assert.equal((await POST(request({ confirm, expectedThemeId, passphrase: "wrong" }, { "x-forwarded-for": "10.0.0." + i }))).status, 403);
   const blocked = await POST(request());
   assert.equal(blocked.status, 429);
   assert.equal(blocked.headers.get("retry-after"), "60");

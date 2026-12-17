@@ -6,14 +6,18 @@ A successful result means Shopify accepted the request. The panel shows the last
 
 ## Scope and access
 
-Set exactly one server target. Both modes are off by default. A missing ID, a different ID, or two nonempty target settings disable the control. The browser cannot choose a target. Each request has to confirm the current server mode, so a preview page left open through a deployment cannot trigger a live refresh.
+Set exactly one server target. Both modes are off by default. Setting both, using an invalid preview ID, or supplying a numeric live ID disables the control. The browser confirms the displayed theme number. Only the server selects the marker.
 
 | Server setting | Liquid role | Shop marker |
 | --- | --- | --- |
-| `CART_REFRESH_DRAFT_THEME_ID=190877696226` | `unpublished` | `reef_ops.cart_refresh_190877696226` |
-| `CART_REFRESH_LIVE_THEME_ID=190877696226` | `main` | `reef_ops.cart_live_refresh_190877696226` |
+| `CART_REFRESH_DRAFT_THEME_ID=<numeric ID>` | `unpublished` | `reef_ops.cart_refresh_<numeric ID>` |
+| `CART_REFRESH_LIVE_THEME_ID=auto` | `main` | `reef_ops.cart_live_refresh` |
 
-The installed app lacks `read_themes`. Reef Ops verifies the shop and writes only the configured marker. It cannot check the publication status. The matching Liquid reader must check both `theme.id == 190877696226` and the role before using the corresponding signal. Preview and live readers must ignore one another’s markers. Before enabling live mode, verify the role guard and confirm the intended theme is published. Remove the draft setting when enabling the live setting. Unset both to stop sending requests. Disabling the control does not retract a request that Shopify already accepted.
+The installed app lacks `read_themes`. In live mode Reef Ops checks [the public session section](https://coralsanonymous.com/?section_id=ca-session-state) without cookies, redirects or caching when the page opens and immediately before each Shopify mutation. It requires exactly one `template` bearing `data-ca-session-marker`, `data-scope="main"`, a positive numeric `data-theme-id` and `data-recovery-version="2"`. A timeout, unsupported theme, preview response or changed number blocks the request. Select **Recheck theme** and review the current number before confirming again. Discovery and Shopify’s write are separate operations. Avoid switching themes while sending a request.
+
+To migrate, install the version 2 reader in the intended themes, remove the draft setting, and replace the old numeric live setting with `auto`. All protected live copies use the same marker and cooldown, including after a rollback. Reef Ops ignores older per-theme live markers. No server setting needs changing when another compatible copy goes live. An incompatible rollback disables sending until a protected theme is live again.
+
+Preview mode accepts one server-configured ID of 1–20 digits without leading zeros. It never checks the public section and writes only that preview's marker. The Liquid reader must select its marker by role and use the preview's actual ID for unpublished themes. Unset both settings to stop new requests. Disabling the control does not retract an accepted request.
 
 The web service needs the following server settings.
 
@@ -30,6 +34,6 @@ After five failed confirmation attempts in one minute, that web process temporar
 
 ## Local verification
 
-Run `npm run cart-recovery:test` for the route and Shopify mocks. After `npm run build:check`, run `npm run cart-recovery:browser` with Chrome installed. It serves the production build on loopback with fake credentials and intercepts outbound requests. It checks dashboard navigation, authentication, cancel, a rejected passphrase, confirmation, mobile layout and cooldown after reload.
+Run `npm run cart-recovery:test` for the route and Shopify mocks. After `npm run build:check`, run `npm run cart-recovery:browser` with Chrome installed. It serves the production build on loopback with fake credentials and intercepts outbound requests. It checks navigation, authentication, cancel, a rejected passphrase, confirmation, mobile layout, a live theme switch, cooldown after rollback and rejection of an unsupported storefront.
 
-The browser test saves screenshots and mock events in `test-results/cart-recovery/` and `test-results/cart-recovery-live/`. For storefront QA, read each `metafield.json`, load the corresponding theme tab with the previous value, then expose the event as `shop.metafields[event.namespace][event.key] = { value: event.value }` on the next mocked section request. Set the test clock to match the event time if needed. Check the idle reload once, deferral during active work, and no action for the opposite role or a different theme.
+The browser test saves screenshots and mock events in `test-results/cart-recovery/` and `test-results/cart-recovery-live/`. For storefront QA, read each `metafield.json`, load the corresponding theme tab with the previous value, then expose the event as `shop.metafields[event.namespace][event.key] = { value: event.value }` on the next mocked section request. Set the test clock to match the event time if needed. Check the idle reload once, deferral during active work, and no action for the opposite role or a different preview ID.

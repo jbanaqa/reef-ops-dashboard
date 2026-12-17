@@ -1,11 +1,14 @@
 import { timingSafeEqual } from "node:crypto";
+import { parseFragment } from "parse5";
 import { getShopifyShopDomain, shopifyGraphql } from "./shopify";
 
-// Liquid enforces the matching role for each marker. The installed app cannot
-// query themes. Never infer publication from the theme ID or reuse a marker.
-export const recoveryThemeId = "190877696226";
+const sectionUrl = "https://coralsanonymous.com/?section_id=ca-session-state";
 const shopDomain = "corals-anonymous.myshopify.com";
 const cooldownMs = 60_000;
+
+export function isThemeId(value: unknown): value is string {
+  return typeof value === "string" && /^[1-9]\d{0,19}$/.test(value);
+}
 
 export function recoveryOrigin() {
   const base = process.env.REEF_OPS_PUBLIC_URL || process.env.APP_BASE_URL;
@@ -21,7 +24,7 @@ export function recoveryOrigin() {
 export function recoveryConfig() {
   const draft = process.env.CART_REFRESH_DRAFT_THEME_ID;
   const live = process.env.CART_REFRESH_LIVE_THEME_ID;
-  if (!((draft === recoveryThemeId && !live) || (live === recoveryThemeId && !draft))) return null;
+  if (!((isThemeId(draft) && !live) || (live === "auto" && !draft))) return null;
   const mode = live ? "live" : "draft";
   const origin = recoveryOrigin();
   const password = process.env.DASHBOARD_PASSWORD;
@@ -34,11 +37,11 @@ export function recoveryConfig() {
   const credential = secret ?? password;
   if (credential.length > 256 || credential === process.env.SHOPIFY_CLIENT_SECRET) return null;
   return {
-    origin, mode, confirm: `refresh-${mode}`,
+    origin, mode, draft, confirm: `refresh-${mode}`,
     credentialLabel: secret ? "Admin passphrase" : "Dashboard password",
     field: {
       namespace: "reef_ops", type: "single_line_text_field",
-      key: live ? `cart_live_refresh_${recoveryThemeId}` : `cart_refresh_${recoveryThemeId}`,
+      key: live ? "cart_live_refresh" : `cart_refresh_${draft}`,
     },
   } as const;
 }
@@ -97,8 +100,66 @@ type Check = {
 
 export class RecoveryUnavailable extends Error {}
 
+// Only a real template in the returned section counts. Never accept marker-like
+// text in comments/scripts, attributes split across elements or duplicate IDs.
+function protectedThemeId(html: string) {
+  let invalid = false;
+  const nodes = parseFragment(html, {
+    sourceCodeLocationInfo: true,
+    onParseError: () => { invalid = true; },
+  }).childNodes;
+  if (invalid) return null;
+  let id: string | null = null;
+  while (nodes.length) {
+    const node = nodes.pop()!;
+    if (!("tagName" in node)) continue;
+    nodes.push(...node.childNodes);
+    const attrs = new Map(node.attrs.map(({ name, value }) => [name, value]));
+    if (!attrs.has("data-ca-session-marker")) continue;
+    const theme = attrs.get("data-theme-id");
+    if (id || node.tagName !== "template" || !node.sourceCodeLocation?.endTag ||
+        attrs.get("data-scope") !== "main" || attrs.get("data-recovery-version") !== "2" ||
+        !isThemeId(theme)) return null;
+    id = theme;
+  }
+  return id;
+}
+
+async function liveThemeId() {
+  const maxBytes = 64 * 1024;
+  try {
+    const response = await fetch(sectionUrl, {
+      method: "GET", redirect: "error", credentials: "omit", cache: "no-store",
+      headers: { Accept: "text/html", "Cache-Control": "no-cache, no-store", Pragma: "no-cache" },
+      signal: AbortSignal.timeout(6000),
+    });
+    if (response.status !== 200 || response.redirected || (response.url && response.url !== sectionUrl) ||
+        response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "text/html" ||
+        Number(response.headers.get("content-length")) > maxBytes || !response.body) {
+      await response.body?.cancel();
+      throw new Error();
+    }
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    while (true) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      size += chunk.value.byteLength;
+      if (size > maxBytes) {
+        await reader.cancel();
+        throw new Error();
+      }
+      chunks.push(chunk.value);
+    }
+    const id = protectedThemeId(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks)));
+    if (id) return id;
+  } catch { /* Do not expose response content, transport errors or cookies. */ }
+  throw new RecoveryUnavailable("Could not verify cart recovery on the live theme. Check the published theme and reload this page.");
+}
+
 // Read-only: verifies shop identity and checks the type, digest and last event.
-export async function checkCartRecovery({ field }: RecoveryConfig) {
+export async function checkCartRecovery({ field, mode, draft }: RecoveryConfig, expectedThemeId?: string) {
   const { data } = await shopifyGraphql<{ data: Check }>(checkQuery,
     { key: field.key, namespace: field.namespace });
   if (data?.shop?.myshopifyDomain !== shopDomain || !/^gid:\/\/shopify\/Shop\/[1-9]\d*$/.test(data.shop.id)) {
@@ -111,7 +172,13 @@ export async function checkCartRecovery({ field }: RecoveryConfig) {
         typeof refresh.compareDigest !== "string" || !refresh.compareDigest))) {
     throw new RecoveryUnavailable("The existing refresh setting needs review. No refresh was sent.");
   }
+  // Check after the Admin API read, immediately before either mutation. A
+  // browser-supplied ID only vetoes stale confirmations and never sets a key.
+  const themeId = mode === "live" ? await liveThemeId() : draft;
+  if (!themeId || (expectedThemeId !== undefined && themeId !== expectedThemeId))
+    throw new RecoveryUnavailable("The theme changed. Reload this page and confirm the new theme before sending a refresh.");
   return {
+    themeId,
     ownerId: data.shop.id, needsDefinition: data.metafieldDefinition === null,
     previous: refresh?.value ?? null, compareDigest: refresh?.compareDigest ?? null,
   };
@@ -135,22 +202,23 @@ type SetResult = {
   };
 };
 
-export async function sendCartRefresh(config: RecoveryConfig) {
+export async function sendCartRefresh(config: RecoveryConfig, expectedThemeId: string) {
   const { field, mode } = config;
-  let state = await checkCartRecovery(config);
+  let state = await checkCartRecovery(config, expectedThemeId);
   if (state.needsDefinition) {
     const remaining = waitSeconds(state.previous);
     if (remaining) return { sent: false as const, remaining };
-    const definition = { ...field, ownerType: "SHOP", name: `${mode === "live" ? "Live" : "Draft"} cart refresh ${recoveryThemeId}` };
+    const name = mode === "live" ? "Live cart refresh" : `Draft cart refresh ${state.themeId}`;
+    const definition = { ...field, ownerType: "SHOP", name };
     const { data } = await shopifyGraphql<{ data: DefinitionResult }>(createMutation, { definition });
     const result = data?.metafieldDefinitionCreate;
     const created = result?.createdDefinition;
     if (result?.userErrors?.length !== 0 || created?.key !== field.key ||
         created.namespace !== field.namespace || created.type?.name !== field.type) {
-      throw new RecoveryUnavailable("Shopify could not confirm the refresh setting. Check the draft before retrying.");
+      throw new RecoveryUnavailable("Shopify could not confirm the refresh setting. Check the theme before retrying.");
     }
     // A second admin can act while setup runs.
-    const checked = await checkCartRecovery(config);
+    const checked = await checkCartRecovery(config, expectedThemeId);
     if (checked.needsDefinition || checked.ownerId !== state.ownerId) throw new RecoveryUnavailable("Refresh setup could not be verified.");
     state = checked;
   }

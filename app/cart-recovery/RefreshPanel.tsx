@@ -21,6 +21,7 @@ export function RefreshPanel({ themeId, mode, credentialLabel, previous, remaini
   const [busy, setBusy] = useState(false);
   const [wait, setWait] = useState(remaining);
   const [error, setError] = useState(issue);
+  const [needsReload, setNeedsReload] = useState(!!issue);
   const [sent, setSent] = useState<string | null>(null);
   const last = sent || previous;
 
@@ -32,7 +33,7 @@ export function RefreshPanel({ themeId, mode, credentialLabel, previous, remaini
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || wait || issue) return;
+    if (busy || wait || needsReload) return;
     const passphrase = new FormData(event.currentTarget).get("passphrase");
     event.currentTarget.reset();
     dialog.current?.close();
@@ -42,16 +43,18 @@ export function RefreshPanel({ themeId, mode, credentialLabel, previous, remaini
       const response = await fetch("/api/cart-recovery", {
         method: "POST", redirect: "error", credentials: "same-origin",
         headers: { "Content-Type": "application/json", "X-Reef-Ops-Action": confirm },
-        body: JSON.stringify({ confirm, passphrase }),
+        body: JSON.stringify({ confirm, passphrase, expectedThemeId: themeId }),
       });
       const result = await response.json();
       if (result.remaining) setWait(result.remaining);
       if (!response.ok || !result.sent) {
+        if (response.status === 409 || response.status >= 500) setNeedsReload(true);
         setError(result.error || "Could not confirm the refresh. Reload to check the last request.");
         return;
       }
       setSent(result.value);
     } catch {
+      setNeedsReload(true);
       setError("Connection interrupted. Reload to check the last request before retrying.");
     } finally {
       setBusy(false);
@@ -65,7 +68,8 @@ export function RefreshPanel({ themeId, mode, credentialLabel, previous, remaini
           <span><Store size={22} aria-hidden="true" /></span>
           <div>
             <h2 id="recovery-shop" className="card-title">Corals Anonymous</h2>
-            <p className="card-description">Theme #{themeId}</p>
+            <p className="card-description">{themeId
+              ? `${live ? "Detected live theme" : "Preview theme"} #${themeId}` : "Theme unavailable"}</p>
           </div>
           <strong className={live ? "badge badge-high" : "badge badge-medium"}>
             {live ? "Live storefront" : "Preview only"}
@@ -74,7 +78,7 @@ export function RefreshPanel({ themeId, mode, credentialLabel, previous, remaini
         <p>Open {target} tabs with cart recovery installed will reload once they’re idle.
           An active cart, checkout or unsaved edit will delay the reload.</p>
         <dl>
-          <dt>Last refresh request</dt>
+          <dt>{live ? "Last live refresh across themes" : "Last preview refresh request"}</dt>
           <dd>{issue ? "Unavailable" : last ? <time dateTime={new Date(Number(last)).toISOString()}>
             {pacificTime.format(Number(last))}
           </time> : "No requests yet"}</dd>
@@ -86,10 +90,12 @@ export function RefreshPanel({ themeId, mode, credentialLabel, previous, remaini
         </div>
       </div>
       <footer>
+        {needsReload ?
+          <button type="button" className="button button-secondary" onClick={() => window.location.reload()}>Recheck theme</button> :
         <small><LockKeyhole size={15} aria-hidden="true" />
-          {wait ? `Available again in ${wait}s` : `${credentialLabel} required`}</small>
+          {wait ? `Available again in ${wait}s` : `${credentialLabel} required`}</small>}
         <button type="button" className="button button-primary" aria-haspopup="dialog"
-          disabled={!!issue || busy || !!wait} onClick={() => dialog.current?.showModal()}>
+          disabled={needsReload || busy || !!wait} onClick={() => dialog.current?.showModal()}>
           <RefreshCw size={16} aria-hidden="true" />{busy ? "Requesting refresh…" : "Force Storefront Refresh"}
         </button>
       </footer>
