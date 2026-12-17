@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { RefreshCw } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import styles from "./restock-waitlist.module.css";
 
@@ -43,6 +44,7 @@ function SortMark({ active, dir }:{ active:boolean; dir:string }) { return <span
 
 export function RestockWaitlistWorkspace({ entries, state, message, sendAction, handledAction, deleteAction }:Props) {
   const router = useRouter();
+  const [refreshing, startRefresh] = useTransition();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [selectedIds,setSelectedIds] = useState<Set<string>>(new Set());
@@ -52,8 +54,8 @@ export function RestockWaitlistWorkspace({ entries, state, message, sendAction, 
   const selectAllRef = useRef<HTMLInputElement>(null);
   const selected = entries.filter((entry) => selectedIds.has(entry.id));
   const waitingSelected = selected.filter((entry) => entry.status === "Waiting");
-  const allSelected = entries.length > 0 && selectedIds.size === entries.length;
-  const partiallySelected = selectedIds.size > 0 && !allSelected;
+  const allSelected = entries.length > 0 && selected.length === entries.length;
+  const partiallySelected = selected.length > 0 && !allSelected;
   const from = state.filteredCount ? (state.page - 1) * state.pageSize + 1 : 0;
   const to = Math.min(state.page * state.pageSize,state.filteredCount);
   const emptyWaiting = state.filter === "waiting" && !state.query;
@@ -88,16 +90,21 @@ export function RestockWaitlistWorkspace({ entries, state, message, sendAction, 
       <span className={styles.zone}>Pacific Time</span>
     </header>
 
-    {message ? <div className={`${styles.notice} ${message.type === "success" ? styles.noticeSuccess : styles.noticeError}`} role="status" aria-live="polite"><span>{message.type === "success" ? "✓":"!"}</span><p>{message.text}</p><button type="button" onClick={() => navigate({})} aria-label="Dismiss message">×</button></div> : <div className={styles.srStatus} role="status" aria-live="polite">{selectedIds.size} rows selected</div>}
+    {message ? <div className={`${styles.notice} ${message.type === "success" ? styles.noticeSuccess : styles.noticeError}`} role="status" aria-live="polite"><span>{message.type === "success" ? "✓":"!"}</span><p>{message.text}</p><button type="button" onClick={() => navigate({})} aria-label="Dismiss message">×</button></div> : <div className={styles.srStatus} role="status" aria-live="polite">{selected.length} rows selected</div>}
 
 
     <div className={styles.toolbar}>
       <form className={styles.search} onSubmit={submitSearch} role="search"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><label className={styles.srOnly} htmlFor="waitlist-search">Search waitlist</label><input id="waitlist-search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Product or email"/><button type="submit">Search</button>{state.query ? <button type="button" className={styles.clearSearch} onClick={() => { setQuery(""); navigate({ q:undefined,page:1 }); }}>Clear</button> : null}</form>
       <div className={styles.pageSize}><label htmlFor="waitlist-page-size">Rows</label><select id="waitlist-page-size" value={state.pageSize} onChange={(event) => navigate({ pageSize:event.target.value,page:1 })}><option>25</option><option>50</option><option>100</option></select></div>
+      <button type="button" className={styles.refreshButton} disabled={refreshing} aria-busy={refreshing}
+        onClick={() => startRefresh(() => router.refresh())}>
+        <RefreshCw size={15} aria-hidden="true" />
+        <span aria-live="polite">{refreshing ? "Refreshing…" : "Refresh"}</span>
+      </button>
     </div>
 
-    <div className={`${styles.batchBar} ${selectedIds.size ? styles.batchBarActive : ""}`} aria-hidden={!selectedIds.size}>
-      <div className={styles.batchCount}><span>{selectedIds.size}</span><strong>Selected on this page</strong></div>
+    <div className={`${styles.batchBar} ${selected.length ? styles.batchBarActive : ""}`} aria-hidden={!selected.length}>
+      <div className={styles.batchCount}><span>{selected.length}</span><strong>Selected on this page</strong></div>
       <div className={styles.batchActions}>
         {waitingSelected.length ? <form action={handledAction} onSubmit={(event) => { if (!window.confirm(`Mark ${waitingSelected.length} selected waiting ${waitingSelected.length === 1 ? "request":"requests"} handled? No email will be sent.`)) event.preventDefault(); }}><input type="hidden" name="entryIds" value={waitingSelected.map((entry) => entry.id).join(",")}/><input type="hidden" name="returnTo" value={returnTo}/><button className={styles.batchSecondary}>Mark handled</button></form> : null}
         <button type="button" className={styles.batchPrimary} onClick={() => window.print()}>Print selected sheet</button>

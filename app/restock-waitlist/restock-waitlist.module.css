@@ -68,8 +68,9 @@
   min-height: 41px;
 }
 .search input { min-width: 0; flex: 1; padding-left: 38px; font-weight: 400; }
-.pageSize { color: var(--text-muted); font-size: 13px; }
+.pageSize { margin-left: auto; color: var(--text-muted); font-size: 13px; }
 .pageSize select { padding: 8px; font-weight: 500; }
+.refreshButton { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-width: 136px; }
 .toolbar button:hover, .pagination button:hover:not(:disabled), .batchActions button:hover,
 .modalActions button:hover, .empty button:hover, .more summary:hover, .more[open] summary { background: var(--surface-muted); }
 .search button[type=submit], .modalActions .modalPrimary, .batchActions .batchPrimary {
@@ -243,7 +244,7 @@
   .search { width: 100%; }
   .search input { font-size: 16px; }
   .search button { padding-inline: 11px; }
-  .pageSize { margin-left: auto; }
+  .pageSize { margin-left: 0; }
   .pagination { padding: 15px; flex-direction: column; }
   .pagination nav { width: 100%; gap: 5px; justify-content: space-between; }
   .pagination button { padding-inline: 9px; }
@@ -257,7 +258,7 @@
   .search svg { top: 12px; }
   .search input { flex-basis: 122px; }
   .toolbar button { font-size: 13px; }
-  .pageSize { margin-left: 0; }
+  .refreshButton { min-width: 124px; }
   .pagination nav { font-size: 12px; }
   .modal { padding: 20px 16px; }
 }
