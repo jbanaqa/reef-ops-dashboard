@@ -1,4 +1,6 @@
 import { atomic, shop } from "./store";
+import { shopifyHold } from "./inbox-safety";
+import { emailBacklogCutoff } from "./backlog-hold";
 import { eligible } from "./rules";
 import { scopedMarketingSettings as marketingSettings } from "./settings";
 import { setup } from "./delivery";
@@ -28,6 +30,11 @@ export async function authorizeDelivery(handoff: Handoff): Promise<boolean> {
     // Another worker or an explicit cancellation owns this message now.
     if (!m || m.status !== "SENDING" || !m.attemptedAt || !handoff.attemptedAt ||
       +m.attemptedAt !== +handoff.attemptedAt) return false;
+    const cutoff = m.channel === "EMAIL" && await emailBacklogCutoff(tx);
+    if (cutoff && m.dueAt <= cutoff) {
+      await tx.marketingMessage.update({ where: { id: m.id }, data: { status: "HELD" } });
+      return false;
+    }
     const cart = handoff.cartRun;
     const stop = async (reason: string, terminal = true, until = new Date(Date.now() + 900000)) => {
       if (terminal && cart && m.channel === "EMAIL" && reason !== CART_FINAL_OFFER_DISABLED) await cancelCart(tx, cartRunKey(m.key), reason);
@@ -56,7 +63,7 @@ export async function authorizeDelivery(handoff: Handoff): Promise<boolean> {
       (m.channel !== "EMAIL" && !gates.smsReady) ||
       (m.flowKey && customerMarketingFlows.has(m.flowKey) && !gates.ingestEnabled))
       return stop("Sending paused during preparation", false);
-    if (await tx.marketingWebhookInbox.count({ where: { shop: shop(), status: { not: "DONE" } } }))
+    if (await shopifyHold(tx, m.profile))
       return stop("Waiting for Shopify events before sending", false);
     const flow = m.flowKey && !verification ? await tx.marketingResource.findUnique({ where: {
       shop_kind_key: { shop: shop(), kind: "FLOW", key: m.flowKey },

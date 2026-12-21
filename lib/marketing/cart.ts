@@ -1,4 +1,5 @@
 import { recommendationHistory } from "./cart-feed";
+import { emailBacklogCutoff } from "./backlog-hold";
 import crypto from "node:crypto";
 import { uniqueDiscount } from "./discounts";
 import { prisma } from "@/lib/prisma";
@@ -280,10 +281,13 @@ export async function enrollCart(
         (config.branchMinutes ?? 1440),
     },
   ];
+  const cutoff = await emailBacklogCutoff(tx);
+  const holdRun = cutoff && rows.some(row => row.channel === "EMAIL" && +abandonedAt + row.minutes * 60000 <= +cutoff);
   for (const row of rows) {
     const data = {
       shop: shop(),
       key: base + ":" + row.id,
+      status: holdRun && row.channel === "EMAIL" ? "HELD" : "PENDING",
       profileId,
       flowKey: "abandoned-cart",
       flowCondition: `cart-v${sequenceVersion}:` + row.id,
@@ -295,12 +299,12 @@ export async function enrollCart(
       dueAt: new Date(+abandonedAt + row.minutes * 60000),
     };
     if (config.cart?.testEmail) {
+      if ((await tx.marketingMessage.findUnique({ where: { key: data.key }, select: { status: true } }))?.status === "HELD") continue;
       await tx.marketingMessage.upsert({
         where: { key: data.key },
         create: data,
         update: {
           ...data,
-          status: "PENDING",
           attemptedAt: null,
           sentAt: null,
           providerId: null,
@@ -413,7 +417,7 @@ export async function cartDependency(
   }) : null;
   if (cartSequenceVersion(run) === 2 && previousStage && (!previous || previous.status !== "SENT" || !previous.sentAt))
     return new Date(Date.now() + 60000);
-  if (previous && ["PENDING", "SENDING", "UNKNOWN"].includes(previous.status))
+  if (previous && ["PENDING", "SENDING", "UNKNOWN", "HELD"].includes(previous.status))
     return new Date(Math.max(Date.now() + 60000, +previous.dueAt));
   const savedWait = wait?.data as { dueAt?: string; testAdvance?: boolean } | undefined;
   if (run.testEmail && savedWait?.testAdvance) return null;

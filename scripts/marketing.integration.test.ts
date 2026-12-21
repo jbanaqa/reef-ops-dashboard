@@ -35,6 +35,8 @@ import { registerCartSettingsTests } from "./cart-settings.integration";
 import { registerCartFinalOfferTests } from "./cart-final-offer.integration";
 import { registerCoralsReefTests } from "./corals-reef.integration";
 import { registerFlowDesignRolloutTests } from "./flow-design-rollout.integration";
+import { registerIngestSafeIdentityTests } from "./ingest-safe-identity.integration";
+import { registerInboxSafetyTests } from "./inbox-safety.integration";
 
 // A new in-memory PostgreSQL database, never an existing DATABASE_URL.
 let db: PGlite, server: PGLiteSocketServer, prisma: PrismaClient;
@@ -90,6 +92,8 @@ registerCartSettingsTests(() => ({ prisma, store, ingest, worker }));
 registerCartFinalOfferTests(() => ({ prisma, store, ingest, worker }));
 registerCoralsReefTests(() => ({ prisma, store, ingest, worker }));
 registerFlowDesignRolloutTests(() => ({ prisma, store, ingest, worker }));
+registerIngestSafeIdentityTests(() => ({ prisma, store, ingest, worker }));
+registerInboxSafetyTests(() => ({ prisma, store }));
 before(async () => {
   // Deterministic DNS: example.com fixtures intentionally do not use real mail routing.
   mock.method(Resolver.prototype, "resolveMx", async (domain: string) => {
@@ -1526,8 +1530,13 @@ test("marketing identity conflicts remain retryable without blocking inventory c
   });
   assert.equal(row.status, "PENDING");
   assert.match(row.error || "", /Identity change/);
+  const { shopifyHold } = await import("../lib/marketing/inbox-safety");
+  assert.equal(await shopifyHold(prisma, { shopifyId: "10" }), "recipient");
+  assert.equal(await shopifyHold(prisma, { email: "changed@example.com" }), "recipient");
+  assert.equal(await shopifyHold(prisma, { email: "independent@example.com" }), null);
   const result = await worker.runMarketing();
-  assert.ok("skipped" in result);
+  assert.ok("inspected" in result);
+  assert.equal(await inbox.inboxUnresolved(), 1);
 });
 
 test("repeated setup preserves saved B2B copy and uploaded artwork", async () => {

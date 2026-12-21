@@ -68,6 +68,7 @@ export type SettingsData = {
   setup: Record<string, unknown>;
   health?: {
     unresolved: number;
+    shopifyHold?: "global" | "recipient" | null;
     cartAbandonment?: { cutoverAt: string | null; checkedAt: string | null; pending: number; error?: string };
     skippedOrderUpdates: number;
     skippedOrderReviews?: { id: string; label: string; reason: string; createdAt: string }[];
@@ -564,9 +565,10 @@ function CoralsSettingsWorkspace({
                 data.health.unresolved ? (
                   <>
                     <p className="sw-warning">
-                      {data.health.unresolved} Shopify events still need
-                      processing. Customer sending waits until they are
-                      resolved.
+                      {data.health.unresolved} Shopify {data.health.unresolved === 1 ? "event needs" : "events need"} attention.{" "}
+                      {data.health.shopifyHold === "recipient"
+                        ? "Only contacts involved in these identity conflicts are on hold. Other contacts still follow the usual delivery checks."
+                        : "Customer sending is on hold for this store until Reef Ops can safely identify the affected contacts."}
                     </p>
                     {data.health.inbox.some((row) => row.topic === "orders/updated" && (row.order?.skipReason || row.order?.deliveryDateTag === false) && /^(Identity conflict:|Identity change requires review;)/.test(row.error || "")) && (
                       <div className="sw-sync-action">
@@ -812,14 +814,16 @@ function CoralsSettingsWorkspace({
                   Subscriber and unsubscribe history reviewed
                 </li>
                 <li>
-                  <Tag active={data.health?.unresolved === 0}>
+                  <Tag active={data.health?.unresolved === 0 || data.health?.shopifyHold === "recipient"}>
                     {data.health
                       ? data.health.unresolved === 0
                         ? "Clear"
-                        : "Waiting"
+                        : data.health.shopifyHold === "recipient"
+                          ? "Affected contacts only"
+                          : "All contacts waiting"
                       : "Unknown"}
                   </Tag>
-                  Shopify events processed
+                  Shopify event holds
                 </li>
               </ul>
               {sending && deployment.sendingEnabled === false && (

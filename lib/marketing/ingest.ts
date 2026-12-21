@@ -1,9 +1,9 @@
 import { prisma } from "@/lib/prisma";
 import { shopifyGraphql } from "./shopify";
 import { atomic, consent, identify, IdentityConflictError, json, record, shop, type Tx } from "./store";
-import { date } from "./rules";
+import { date, phone } from "./rules";
 import { enroll } from "./flows";
-import { completeCart } from "./cart";
+import { cartCheckoutKey, completeCart } from "./cart";
 import { cartMerchandise } from "./cart-merchandise";
 import {
   deliveryDateFromTags,
@@ -19,6 +19,7 @@ import { inMacroOrderScope } from "./macro-order-scope";
 
 type Customer = {
   id?: string | number;
+  admin_graphql_api_id?: string;
   email?: string;
   phone?: string;
   first_name?: string;
@@ -35,6 +36,9 @@ type Customer = {
   };
 };
 type Payload = Customer & {
+  contact_email?: string;
+  buyer_accepts_marketing?: boolean;
+  buyer_accepts_sms_marketing?: boolean;
   name?: string;
   line_items?: import("./cart").CartLine[];
   customer?: Customer;
@@ -275,6 +279,71 @@ async function syncTaggedDeliveryUpsell(
   );
 }
 
+/** A checkout address is not necessarily an address on the Shopify customer.
+ * Only use this exception for an unlinked email and a separately verified,
+ * phone-only account. No profile, name, tag or consent moves between them. */
+async function identifyWebhookContact(tx: Tx, topic: string, p: Payload, c: Customer) {
+  try {
+    const profile = await identify(tx, {
+      email: c.email || p.email,
+      phone: c.phone || p.phone,
+      shopifyId: c.id ? String(c.id) : undefined,
+      name: [c.first_name, c.last_name].filter(Boolean).join(" "),
+    });
+    return { profile, split: null };
+  } catch (error) {
+    if (!(error instanceof IdentityConflictError)) throw error;
+    const order = topic === "orders/create" || topic === "orders/updated";
+    const checkout = topic === "checkouts/create" || topic === "checkouts/update";
+    const { email, phone: number, shopifyId } = error.identityHints;
+    if (currentMarketingBrand() !== "corals-anonymous" || p.test || p.buyer_accepts_marketing || p.buyer_accepts_sms_marketing ||
+        (!order && !checkout) || (order && !p.id) || (checkout && !(p.token || p.id)) ||
+        !email || !number || !shopifyId || !c.id || c.email || !c.phone || !p.phone ||
+        [c.admin_graphql_api_id, p.customerId, p.customer_id].some(value =>
+          value != null && String(value).replace(/^gid:\/\/shopify\/Customer\//, "") !== shopifyId) ||
+        (p.contact_email && p.contact_email.trim().toLowerCase() !== email) ||
+        c.email_marketing_consent?.state || c.sms_marketing_consent?.state ||
+        p.email_marketing_consent?.state || p.sms_marketing_consent?.state) throw error;
+    // identify() normalized the nested phone. Require independent agreement
+    // from the top-level checkout contact before using either profile.
+    let contactPhone;
+    try { contactPhone = phone(p.phone); } catch { throw error; }
+    if (contactPhone !== number) throw error;
+    const profiles = await tx.marketingProfile.findMany({
+      where: { shop: shop(), OR: [
+        { email, shopifyId: null, phone: null, consents: { none: { channel: { not: "EMAIL" } } } },
+        { shopifyId, phone: number, email: null, consents: { none: {} } },
+      ] },
+    });
+    const contact = profiles.find(row => row.email === email);
+    const account = profiles.find(row => row.shopifyId === shopifyId);
+    if (!contact || !account) throw error;
+    const canonical = order ? await tx.marketingEvent.findUnique({
+      where: { shop_key: { shop: shop(), key: `order:${p.id}` } },
+      select: { type: true, profileId: true, occurredAt: true },
+    }) : null;
+    // Keep one revenue event and respect its original owner, even if the
+    // order was first seen without an email. Do not adopt another buyer's order.
+    const profile = canonical ? profiles.find(row => row.id === canonical.profileId) : contact;
+    if (!profile || (canonical && canonical.type !== "ORDER")) throw error;
+    const orderAt = canonical?.occurredAt || (order && p.created_at ? date(p.created_at) : null);
+    if (order && (!orderAt || +orderAt > Date.now() + 300000)) throw error;
+    return { profile, split: { ids: [contact.id, account.id], orderAt } };
+  }
+}
+
+async function notePurchase(tx: Tx, ids: string[], orderAt: Date) {
+  await tx.marketingProfile.updateMany({
+    where: { shop: shop(), id: { in: ids }, OR: [{ lastOrderAt: null }, { lastOrderAt: { lt: orderAt } }] },
+    data: { lastOrderAt: orderAt },
+  });
+  await tx.marketingMessage.updateMany({
+    where: { shop: shop(), profileId: { in: ids }, flowKey: "abandoned-cart",
+      status: "PENDING", triggerAt: { lte: orderAt } },
+    data: { status: "CANCELLED", error: "Order placed" },
+  });
+}
+
 export async function ingestShopify(
   topic: string,
   key: string,
@@ -325,14 +394,9 @@ export async function ingestShopify(
     );
     if (at > new Date(Date.now() + 300000))
       throw new Error("Future event timestamp rejected.");
-    let profile;
+    let resolved;
     try {
-      profile = await identify(tx, {
-        email: c.email || p.email,
-        phone: c.phone || p.phone,
-        shopifyId: c.id ? String(c.id) : undefined,
-        name: [c.first_name, c.last_name].filter(Boolean).join(" "),
-      });
+      resolved = await identifyWebhookContact(tx, topic, p, c);
     } catch (error) {
       if (
         topic !== "orders/updated" ||
@@ -363,13 +427,46 @@ export async function ingestShopify(
       });
       return { skipped: true };
     }
+    const { profile, split } = resolved;
     await record(tx, {
       key,
       type: topic,
       profileId: profile.id,
       occurredAt: at,
-      payload: p,
+      payload: split ? { ...p, marketingContactMode: "separate" } : p,
     });
+    if (split) {
+      if (!split.orderAt) {
+        // Do not enroll either profile from a split checkout, including a
+        // checkout started before the separate email address was supplied.
+        const checkout = String(p.token || p.id);
+        if (p.completed_at) {
+          for (const id of split.ids) await completeCart(tx, id, checkout, date(p.completed_at));
+          return { profileId: profile.id, completed: true };
+        }
+        const roots = split.ids.map(id => cartCheckoutKey(id, checkout));
+        await tx.marketingResource.updateMany({
+          where: { shop: shop(), kind: "CART_CANDIDATE", key: { in: roots } },
+          data: { enabled: false },
+        });
+        await tx.marketingMessage.updateMany({
+          where: { shop: shop(), profileId: { in: split.ids }, flowKey: "abandoned-cart",
+            status: "PENDING", OR: roots.map(root => ({ key: { startsWith: root + ":" } })) },
+          data: { status: "CANCELLED", error: "Separate Shopify checkout and customer contacts" },
+        });
+        return { profileId: profile.id };
+      }
+      // Order edits can be the first time we see the checkout email.
+      if (p.checkout_token)
+        for (const id of split.ids) await completeCart(tx, id, p.checkout_token, split.orderAt);
+      await notePurchase(tx, split.ids, split.orderAt);
+      await tx.marketingMessage.updateMany({
+        where: { shop: shop(), status: "PENDING", flowKey: "delivery-upsell", profileId: { in: split.ids },
+          OR: split.ids.map(id => ({ key: { startsWith: `delivery-upsell:${id}:${p.id}:` } })),
+          AND: [{ OR: [{ triggerAt: null }, { triggerAt: { lte: at } }] }] },
+        data: { status: "CANCELLED", error: "Separate Shopify checkout and customer contacts" },
+      });
+    }
     if (topic.startsWith("customers/") || tagTopic) {
       const incomingTags = webhookTags(p.tags);
       const removedTags =
@@ -436,7 +533,7 @@ export async function ingestShopify(
       ["EMAIL", c.email_marketing_consent],
       ["SMS_MARKETING", c.sms_marketing_consent],
     ] as const) {
-      if (value) {
+      if (!split && value) {
         if (channel === "EMAIL" && !(await macroConsentObservationCurrent(tx, profile.id, date(value.consent_updated_at || at.toISOString()))))
           continue;
         const newSubscriber = await consent(
@@ -477,7 +574,7 @@ export async function ingestShopify(
       await enroll(tx, "b2b-welcome", profile.id, key, at);
     }
     if (topic === "orders/create" && !p.test) {
-      if (p.checkout_token) await completeCart(tx, profile.id, p.checkout_token, date(p.created_at || at.toISOString()));
+      if (!split && p.checkout_token) await completeCart(tx, profile.id, p.checkout_token, date(p.created_at || at.toISOString()));
       const orderKey = `order:${p.id}`;
       if (
         !(await tx.marketingEvent.findUnique({
@@ -501,20 +598,7 @@ export async function ingestShopify(
           occurredAt: orderAt,
           payload: orderPayload,
         });
-        if (!profile.lastOrderAt || profile.lastOrderAt < orderAt)
-          await tx.marketingProfile.update({
-            where: { id: profile.id },
-            data: { lastOrderAt: orderAt },
-          });
-        await tx.marketingMessage.updateMany({
-          where: {
-            profileId: profile.id,
-            flowKey: "abandoned-cart",
-            status: "PENDING",
-            triggerAt: { lte: orderAt },
-          },
-          data: { status: "CANCELLED", error: "Order placed" },
-        });
+        if (!split) await notePurchase(tx, [profile.id], orderAt);
       }
     }
     if (["orders/create", "orders/updated"].includes(topic) && p.id) {
@@ -538,6 +622,7 @@ export async function ingestShopify(
     }
     if (
       ["orders/create", "orders/updated"].includes(topic) &&
+      !split &&
       !historical &&
       !p.test &&
       p.id

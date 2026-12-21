@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { emailBacklogCutoff } from "./backlog-hold";
 import { shopifyGraphql } from "./shopify";
 import { type FlowConfig, validateFlow } from "./flow-config";
 import { content, couponTimeLeft, eligible, type Content } from "./rules";
@@ -92,12 +93,15 @@ export async function enrollWelcome(
       data: json(run),
     },
   });
+  const cutoff = await emailBacklogCutoff(tx);
+  const holdRun = cutoff && +at + config.steps[0].minutes * 60000 <= +cutoff;
   for (const [i, step] of config.steps.entries()) {
     const due = new Date(+at + step.minutes * 60000);
     await tx.marketingMessage.create({
       data: {
         shop: shop(),
         key: welcomeMessageKey(profileId, i),
+        status: holdRun ? "HELD" : "PENDING",
         profileId,
         flowKey: "welcome",
         flowStep: i,
@@ -182,7 +186,7 @@ export async function welcomeDependency(
     where: { key: welcomeMessageKey(profileId, 0) },
   });
   if (!first) return "Welcome email missing";
-  if (["PENDING", "SENDING", "UNKNOWN"].includes(first.status)) return "wait";
+  if (["PENDING", "SENDING", "UNKNOWN", "HELD"].includes(first.status)) return "wait";
   if (step !== 3 && first.status !== "SENT")
     return "Welcome offer was not sent; discount reminder skipped";
   return null;

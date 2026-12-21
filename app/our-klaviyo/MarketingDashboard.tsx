@@ -106,6 +106,7 @@ type CampaignForm = {
 type Data = {
   health?: {
     unresolved: number;
+    shopifyHold?: "global" | "recipient" | null;
     cartAbandonment?: { cutoverAt: string | null; checkedAt: string | null; pending: number; error?: string };
     skippedOrderUpdates: number;
     lastProcessed: { processedAt: string; topic: string } | null;
@@ -1326,6 +1327,7 @@ export default function MarketingDashboard({ tab }: { tab: string }) {
               messageCounts={data.messageCounts}
               setup={data.setup}
               unresolved={data.health?.unresolved}
+              shopifyHold={data.health?.shopifyHold}
               settings={data.settings || defaultMarketingSettings}
               busy={busy}
               refresh={() => run(load, "Flow status refreshed")}

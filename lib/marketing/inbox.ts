@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { json, shop } from "./store";
+import { IdentityConflictError, json, shop } from "./store";
 import { scopedMarketingSettings as marketingSettings } from "./settings";
 import { marketingEnv } from "./context";
 import { setup } from "./delivery";
@@ -18,6 +18,12 @@ export async function queueShopify(
   key: string,
   payload: unknown,
 ) {
+  // Only identity data produced by our reconciliation may occupy this field.
+  if (payload && typeof payload === "object" && "__reefOpsIdentity" in payload) {
+    const clean = { ...payload };
+    Reflect.deleteProperty(clean, "__reefOpsIdentity");
+    payload = clean;
+  }
   return prisma.marketingWebhookInbox.upsert({
     where: { shop_key: { shop: shop(), key } },
     create: { shop: shop(), key, topic, payload: json(payload) },
@@ -73,6 +79,9 @@ export async function processMarketingInbox(limit = 100, ids?: string[]) {
         where: { id: row.id },
         data: {
           status: row.attempts >= 9 ? "FAILED" : "PENDING",
+          ...(error instanceof IdentityConflictError && error.identityHints && {
+            payload: json({ ...(row.payload as object), __reefOpsIdentity: error.identityHints }),
+          }),
           error: (error instanceof Error
             ? error.message
             : "Ingestion failed"

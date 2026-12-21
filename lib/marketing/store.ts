@@ -44,7 +44,15 @@ export async function atomic<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
     }
   }
 }
-export class IdentityConflictError extends Error {}
+export class IdentityConflictError extends Error {
+  declare readonly identityHints: { email?: string; phone?: string; shopifyId?: string };
+
+  constructor(message: string, hints: IdentityConflictError["identityHints"] = {}) {
+    super(message);
+    // Scope a hold without putting addresses in an error string or serialized error.
+    Object.defineProperty(this, "identityHints", { value: hints });
+  }
+}
 
 export async function identify(
   tx: Tx,
@@ -77,11 +85,13 @@ export async function identify(
     if (emailProfile && shopifyProfile && emailProfile.id !== shopifyProfile.id)
       throw new IdentityConflictError(
         "Identity conflict: email and Shopify customer belong to different profiles. No consent was transferred.",
+        identity,
       );
     existing = shopifyProfile || emailProfile;
     if (!existing)
       throw new IdentityConflictError(
         "Identity conflict: reconcile profiles before retrying. No consent was transferred.",
+        identity,
       );
     const existingId = existing.id;
     const onlyPhoneAlias = profiles
@@ -96,6 +106,7 @@ export async function identify(
     if (!onlyPhoneAlias)
       throw new IdentityConflictError(
         "Identity conflict: reconcile profiles before retrying. No consent was transferred.",
+        identity,
       );
     // A phone number can remain attached to an older email profile after a
     // customer changes addresses. Keep that phone and its SMS consent where
@@ -113,6 +124,7 @@ export async function identify(
   )
     throw new IdentityConflictError(
       "Identity change requires review; consent cannot move to another address.",
+      identity,
     );
   return existing
     ? tx.marketingProfile.update({

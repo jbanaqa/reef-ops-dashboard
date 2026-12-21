@@ -50,6 +50,7 @@ import {
 import { campaignDeliveryOrigin, resendProvider, setup } from "@/lib/marketing/delivery";
 import { campaignDesignBrand, validateCampaignDesign, validateCampaignEmailSize } from "@/lib/marketing/campaign-designs";
 import { processMarketingInbox, inboxUnresolved, ingestionEnabled } from "@/lib/marketing/inbox";
+import { assertShopifyTestAllowed, shopifyHold } from "@/lib/marketing/inbox-safety";
 import { welcomeActivity } from "@/lib/marketing/welcome-activity";
 import { audienceDirectory, contactDetails } from "@/lib/marketing/audiences";
 import { runMarketing } from "@/lib/marketing/worker";
@@ -283,8 +284,6 @@ async function scheduleCampaignTest(id: string, to: string, scheduledAt: Date) {
   const readiness = setup(settings.operations, settings.postalAddress, settings.sender);
   if (!readiness.sendingEnabled || !readiness.emailReady || !readiness.migrationConfirmed)
     throw new Error("Complete email setup, migration review, and enable customer sending before running a campaign test.");
-  if (await inboxUnresolved())
-    throw new Error("Resolve pending Shopify events before running a campaign test.");
   const { resolved } = await checkedCampaignAudience(original.audience);
   return atomic(async (tx) => {
     const profile = await tx.marketingProfile.findFirst({
@@ -293,6 +292,7 @@ async function scheduleCampaignTest(id: string, to: string, scheduledAt: Date) {
     });
     if (!profile)
       throw new Error("This test address is not in Profiles yet. Import or sync the contact before testing.");
+    await assertShopifyTestAllowed(tx, profile);
     if (!campaignConsentEligible(profile, resolved, original.channel))
       throw new Error("This contact cannot receive marketing email. Check email consent and suppression in Audiences.");
     if (!(await tx.marketingProfile.count({
@@ -360,8 +360,6 @@ async function setTriggerFlowTest(key: string, to: string | null) {
   const ready = setup(settings.operations, settings.postalAddress, settings.sender);
   if (to && (!ready.sendingEnabled || !ready.emailReady || !ready.migrationConfirmed || !ready.ingestEnabled))
     throw new Error("Complete email setup and enable sending and Shopify ingestion before testing a real trigger.");
-  if (to && await inboxUnresolved())
-    throw new Error("Resolve pending Shopify events before testing a real trigger.");
   return atomic(async (tx) => {
     const resource = await tx.marketingResource.findUnique({
       where: { shop_kind_key: { shop: shop(), kind: "FLOW", key } },
@@ -389,6 +387,7 @@ async function setTriggerFlowTest(key: string, to: string | null) {
         where: { shop: shop(), email: to },
         include: { consents: true },
       });
+      await assertShopifyTestAllowed(tx, profile ?? { email: to });
       if (profile && !eligible(profile.consents.find((c) => c.channel === "EMAIL")))
         throw new Error("This contact cannot receive marketing email. Check consent and suppression in Audiences.");
       if (key === "welcome" && profile && (
@@ -440,14 +439,13 @@ async function simulateDeliveryFlowTest(to: string, deliveryDate: string) {
   const ready = setup(settings.operations, settings.postalAddress, settings.sender);
   if (!ready.sendingEnabled || !ready.emailReady || !ready.migrationConfirmed)
     throw new Error("Complete email setup, migration review, and sending controls before scheduling a simulated notice.");
-  if (await inboxUnresolved())
-    throw new Error("Resolve pending Shopify events before scheduling a simulated notice.");
   return atomic(async (tx) => {
     const profile = await tx.marketingProfile.findFirst({
       where: { shop: shop(), email: to }, include: { consents: true },
     });
     if (!profile || !eligible(profile.consents.find((c) => c.channel === "EMAIL")))
       throw new Error("This address needs an existing subscribed, unsuppressed profile for a timed delivery test.");
+    await assertShopifyTestAllowed(tx, profile);
     const step = flow.steps.find((item) => item.channel === "EMAIL");
     if (!step) throw new Error("Delivery notice has no email step.");
     const now = new Date();
@@ -879,6 +877,7 @@ async function getMarketing(request: Request) {
     const abandonmentData = abandonmentState?.data && typeof abandonmentState.data === "object" && !Array.isArray(abandonmentState.data)
       ? abandonmentState.data as Record<string, unknown> : {};
     const abandonmentTime = (value: unknown) => typeof value === "string" && Number.isFinite(Date.parse(value)) ? value : null;
+    const unresolved = await inboxUnresolved();
     const health = {
       cartAbandonment: {
         cutoverAt: abandonmentTime(abandonmentData.cutoverAt),
@@ -904,9 +903,8 @@ async function getMarketing(request: Request) {
           } : null,
         };
       }),
-      unresolved: await prisma.marketingWebhookInbox.count({
-        where: { shop: shop(), status: { not: "DONE" } },
-      }),
+      unresolved,
+      shopifyHold: unresolved ? (await shopifyHold(prisma)) ?? "recipient" : null,
       skippedOrderUpdates: await prisma.marketingEvent.count({
         where: {
           shop: shop(),
@@ -1164,6 +1162,7 @@ async function postMarketing(request: Request) {
         ...s.branding,
         ...sharedEmailFooter(testContent),
       };
+      await assertShopifyTestAllowed(prisma, { email: to });
       const providerId = await resendProvider.send({
         id,
         to,

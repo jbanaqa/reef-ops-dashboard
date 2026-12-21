@@ -97,6 +97,7 @@ export default function FlowsWorkspace({
   messageCounts,
   setup,
   unresolved,
+  shopifyHold,
   settings,
   busy,
   refresh,
@@ -112,6 +113,7 @@ export default function FlowsWorkspace({
   messageCounts: MessageCount[];
   setup: Record<string, unknown>;
   unresolved?: number;
+  shopifyHold?: "global" | "recipient" | null;
   settings: MarketingSettings;
   busy: boolean;
   refresh: () => Promise<unknown>;
@@ -347,18 +349,22 @@ export default function FlowsWorkspace({
                   ? "Customer sending is paused"
                   : waitingForSetup
                     ? "Sending setup needs attention"
-                    : unresolved
-                      ? "Sending is waiting for Shopify updates"
-                      : "Customer sending is enabled"}
+                    : shopifyHold === "recipient"
+                      ? "Only affected contacts are on hold"
+                      : unresolved
+                        ? "Sending is waiting for Shopify updates"
+                        : "Customer sending is enabled"}
               </strong>
               <p>
                 {!setup.sendingEnabled
                   ? "Enabled flows can schedule messages while sending is off. Your email previews are still available."
                   : waitingForSetup
                     ? "Review email configuration and subscriber history in Settings before delivery can run."
-                    : unresolved
-                      ? "Process the outstanding Shopify events in Settings. Workflow and subscription checks still apply."
-                      : "Each message still needs to pass its workflow, timing, and subscription checks."}
+                    : shopifyHold === "recipient"
+                      ? "Review Shopify identity conflicts in Settings. Other contacts still follow the usual delivery checks."
+                      : unresolved
+                        ? "Process the outstanding Shopify events in Settings. Workflow and subscription checks still apply."
+                        : "Each message still needs to pass its workflow, timing, and subscription checks."}
               </p>
             </div>
             <Link href={href("/our-klaviyo/settings")}>Sending settings →</Link>

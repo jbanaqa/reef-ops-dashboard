@@ -2,8 +2,10 @@ import { prisma } from "@/lib/prisma";
 import { cartRunKey, type CartRun } from "./cart";
 import { cartTestBlock } from "./cart-config";
 import { cartPreviousStage, isCartCondition } from "./cart-sequence";
+import { emailBacklogCutoff } from "./backlog-hold";
 import { setup } from "./delivery";
 import { validateFlow, type FlowConfig } from "./flow-config";
+import { assertShopifyTestAllowed } from "./inbox-safety";
 import { scopedMarketingSettings as marketingSettings } from "./settings";
 import { atomic, json, record, shop, type Tx } from "./store";
 import { welcomeAudienceBlock, type WelcomeRun } from "./welcome";
@@ -177,12 +179,6 @@ async function assertDeliveryReady(tx: Tx) {
     throw new Error(
       "Sending or Shopify ingestion is paused, or email setup is incomplete. Existing safety controls still apply.",
     );
-  if (
-    await tx.marketingWebhookInbox.count({
-      where: { shop: shop(), status: { not: "DONE" } },
-    })
-  )
-    throw new Error("Process outstanding Shopify events before sending this test.");
 }
 
 /** Accelerate one staff-selected message in a flow restricted to this test account. */
@@ -191,7 +187,7 @@ export async function sendTestMessageNow(profileId: string, messageId: string) {
   await atomic(async (tx) => {
     const m = await tx.marketingMessage.findFirst({
       where: { id: messageId, profileId, shop: shop() },
-      include: { profile: { select: { email: true } } },
+      include: { profile: { select: { id: true, email: true, phone: true, shopifyId: true } } },
     });
     if (!m) throw new Error("This message was not found for this account.");
     const state = await messageTestState(tx, m, m.profile.email);
@@ -204,6 +200,10 @@ export async function sendTestMessageNow(profileId: string, messageId: string) {
         state.testActions.reason || "This test email cannot be sent yet.",
       );
     await assertDeliveryReady(tx);
+    const cutoff = await emailBacklogCutoff(tx);
+    if (cutoff && m.dueAt <= cutoff)
+      throw new Error("This overdue email is on hold and cannot be sent early.");
+    await assertShopifyTestAllowed(tx, m.profile);
     const dueAt = new Date();
     await tx.marketingMessage.update({
       where: { id: m.id },

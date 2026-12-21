@@ -50,6 +50,8 @@ import type { WelcomeConfig } from "./welcome-config";
 import type { DeliveryUpsellConfig } from "./delivery-upsell-config";
 import { resolveCampaignProductFeeds } from "./campaign-product-feed";
 import { inboxUnresolved, processMarketingInbox } from "./inbox";
+import { shopifyHold } from "./inbox-safety";
+import { emailBacklogCutoff } from "./backlog-hold";
 import { canConfirmEmailResubscription } from "./confirmation";
 import { syncShopifyEmailUnsubscribes, unsubscribeUrl } from "./unsubscribe";
 import {
@@ -84,7 +86,8 @@ export async function runMarketing(onlyMessageId?: string) {
   });
   const settings = marketingSettings(settingsRow?.data),
     config = setup(settings.operations, settings.postalAddress, settings.sender);
-  const unresolved = await inboxUnresolved();
+  const inboxCount = await inboxUnresolved();
+  const unresolved = inboxCount && (await shopifyHold(prisma)) === "global" ? inboxCount : 0;
   const heartbeat = async (data: object) => {
     if (onlyMessageId) return;
     return prisma.marketingResource.upsert({
@@ -153,6 +156,7 @@ export async function runMarketing(onlyMessageId?: string) {
     await heartbeat({ skipped, sent: 0 });
     return { skipped };
   }
+  const cutoff = await emailBacklogCutoff(prisma);
   const abandonments = onlyMessageId || campaignsOnly ? null : await syncCartAbandonments();
   now.setTime(Date.now());
   const deadline = Date.now() + 180000;
@@ -406,6 +410,11 @@ export async function runMarketing(onlyMessageId?: string) {
         data: { status: "SENDING", expandedAt: now },
       });
   }
+  // Quarantine late backfills before they can consume the send batch.
+  if (cutoff) await prisma.marketingMessage.updateMany({
+    where: { shop: shop(), channel: "EMAIL", status: "PENDING", dueAt: { lte: cutoff } },
+    data: { status: "HELD" },
+  });
   // Reserve capacity for both automation and campaign email; SMS never crowds
   // either out. Deferred records receive a future dueAt before the next run.
   const emailFlow = campaignsOnly && !onlyMessageId ? [] : await prisma.marketingMessage.findMany({
@@ -458,6 +467,18 @@ export async function runMarketing(onlyMessageId?: string) {
         setTimeout(resolve, 550 - (Date.now() - lastEmailAttempt)),
       );
     inspected++;
+    // Skip remote preparation (including coupon generation) for affected shoppers.
+    if (inboxCount) {
+      const hold = await shopifyHold(prisma, { id: candidate.profileId });
+      if (hold === "global") break;
+      if (hold) {
+        await prisma.marketingMessage.updateMany({
+          where: { id: candidate.id, status: "PENDING", dueAt: { lte: now } },
+          data: { dueAt: new Date(Date.now() + 900000), error: "Waiting for this customer's Shopify profile review" },
+        });
+        continue;
+      }
+    }
     let cartRun: CartRun | null = null;
     let cartBuyerCheck: CartBuyerCheck | null = null;
     let welcomeRun: WelcomeRun | null = null;
@@ -532,17 +553,24 @@ export async function runMarketing(onlyMessageId?: string) {
         !config.emailReady
       )
         return { stop: true } as const;
-      if (
-        await tx.marketingWebhookInbox.count({
-          where: { shop: shop(), status: { not: "DONE" } },
-        })
-      )
-        return { stop: true } as const;
       const m = await tx.marketingMessage.findUnique({
         where: { id: candidate.id },
         include: { profile: { include: { consents: true } }, campaign: true },
       });
       if (!m || m.status !== "PENDING" || m.dueAt > new Date()) return null;
+      if (cutoff && m.channel === "EMAIL" && m.dueAt <= cutoff) {
+        await tx.marketingMessage.update({ where: { id: m.id }, data: { status: "HELD" } });
+        return null;
+      }
+      const hold = await shopifyHold(tx, m.profile);
+      if (hold === "global") return { stop: true } as const;
+      if (hold) {
+        await tx.marketingMessage.update({
+          where: { id: m.id },
+          data: { dueAt: new Date(Date.now() + 900000), error: "Waiting for this customer's Shopify profile review" },
+        });
+        return null;
+      }
       let stockSettings: StockConfig | null = null;
       let liveWelcomeConfig: WelcomeConfig | undefined;
       let liveDeliveryConfig: DeliveryUpsellConfig | undefined;
@@ -1198,7 +1226,7 @@ export async function runMarketing(onlyMessageId?: string) {
             !gates.ingestEnabled ||
             !gates.emailReady ||
             !gates.migrationConfirmed ||
-            (await inboxUnresolved())
+            (await shopifyHold(prisma, latest.profile))
           ) {
             await prisma.marketingMessage.update({
               where: { id: message.id },
@@ -1388,7 +1416,7 @@ export async function runMarketing(onlyMessageId?: string) {
             !liveSetup.sendingEnabled ||
             !liveSetup.ingestEnabled ||
             !liveSetup.migrationConfirmed ||
-            (await inboxUnresolved())
+            (await shopifyHold(prisma, latest.profile))
           ) {
             await prisma.marketingMessage.update({
               where: { id: message.id },
@@ -1507,7 +1535,7 @@ export async function runMarketing(onlyMessageId?: string) {
       !(await prisma.marketingMessage.count({
         where: {
           campaignId: c.id,
-          status: { in: ["PENDING", "SENDING", "UNKNOWN"] },
+          status: { in: ["PENDING", "SENDING", "UNKNOWN", "HELD"] },
         },
       }))
     )
