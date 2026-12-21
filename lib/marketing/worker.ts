@@ -3,7 +3,8 @@ import { emailReservationScope, emailSpacingHistory, isIndependentCartEmail } fr
 import { cartStepIndex, isCartCondition } from "./cart-sequence";
 import { ensureCartDiscount, CartDiscountStopped } from "./cart-discount";
 import { cartBuyerHistory, cartBuyerProofValid, isCartFollowup, CART_RETURNING_CUSTOMER, CART_BUYER_WAIT, type CartBuyerCheck } from "./cart-buyer";
-import { authorizeDelivery } from "./send-guard";
+import { authorizeDelivery, confirmationCanSend } from "./send-guard";
+import { holdForReview, holdReviewQueue, MARKETING_REVIEW_HOLD } from "./marketing-review";
 import { cartTestBlock, cartFinalOfferBlock, CART_FINAL_OFFER_DISABLED, type CartConfig } from "./cart-config";
 import { customerMarketingFlows, masterAudienceAllows } from "./master-audience";
 import {
@@ -52,7 +53,6 @@ import { resolveCampaignProductFeeds } from "./campaign-product-feed";
 import { inboxUnresolved, processMarketingInbox } from "./inbox";
 import { shopifyHold } from "./inbox-safety";
 import { emailBacklogCutoff } from "./backlog-hold";
-import { canConfirmEmailResubscription } from "./confirmation";
 import { syncShopifyEmailUnsubscribes, unsubscribeUrl } from "./unsubscribe";
 import {
   resolveCampaignAudience,
@@ -415,6 +415,7 @@ export async function runMarketing(onlyMessageId?: string) {
     where: { shop: shop(), channel: "EMAIL", status: "PENDING", dueAt: { lte: cutoff } },
     data: { status: "HELD" },
   });
+  await holdReviewQueue(prisma, onlyMessageId);
   // Reserve capacity for both automation and campaign email; SMS never crowds
   // either out. Deferred records receive a future dueAt before the next run.
   const emailFlow = campaignsOnly && !onlyMessageId ? [] : await prisma.marketingMessage.findMany({
@@ -562,6 +563,7 @@ export async function runMarketing(onlyMessageId?: string) {
         await tx.marketingMessage.update({ where: { id: m.id }, data: { status: "HELD" } });
         return null;
       }
+      if (await holdForReview(tx, m)) return null;
       const hold = await shopifyHold(tx, m.profile);
       if (hold === "global") return { stop: true } as const;
       if (hold) {
@@ -591,37 +593,8 @@ export async function runMarketing(onlyMessageId?: string) {
       let deferredUntil: Date | null = null;
       if (m.channel === "EMAIL" ? !m.profile.email : !m.profile.phone)
         reason = "Recipient address missing";
-      if (verification) {
-        const session = await tx.marketingResource.findUnique({
-          where: {
-            shop_kind_key: {
-              shop: shop(),
-              kind: "SIGNUP",
-              key: m.key.replace(/^confirmation:/, ""),
-            },
-          },
-        });
-        const d = session?.data as
-          | {
-              version?: number;
-              expiresAt?: string;
-              confirmed?: boolean;
-              purpose?: string;
-            }
-          | undefined;
-        const resubscription =
-          d?.purpose === "resubscribe" &&
-          canConfirmEmailResubscription(consent);
-        if (
-          (consent?.suppressed && !resubscription) ||
-          !d ||
-          d.version !== 2 ||
-          d.confirmed ||
-          !d.expiresAt ||
-          new Date(d.expiresAt) <= new Date()
-        )
-          reason = "Confirmation expired, consumed, or suppressed";
-      }
+      if (verification && !await confirmationCanSend(tx, m, consent))
+        reason = "Confirmation expired, consumed, or suppressed";
       if (m.campaign) {
         if (!["SENDING", "SCHEDULED"].includes(m.campaign.status))
           reason = "Campaign cancelled";
@@ -1535,7 +1508,12 @@ export async function runMarketing(onlyMessageId?: string) {
       !(await prisma.marketingMessage.count({
         where: {
           campaignId: c.id,
-          status: { in: ["PENDING", "SENDING", "UNKNOWN", "HELD"] },
+          // A review exclusion is terminal for this campaign. The independent
+          // backlog hold remains active until explicitly handled by staff.
+          OR: [
+            { status: { in: ["PENDING", "SENDING", "UNKNOWN"] } },
+            { status: "HELD", OR: [{ error: null }, { error: { not: MARKETING_REVIEW_HOLD } }] },
+          ],
         },
       }))
     )

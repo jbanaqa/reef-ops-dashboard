@@ -1174,6 +1174,7 @@ async function postMarketing(request: Request) {
         branding: testBranding,
         sender: s.sender,
         internalPreview: true,
+        beforeSend: () => assertShopifyTestAllowed(prisma, { email: to }),
         unsubscribe: `${marketingEnv("APP_BASE_URL")}/api/marketing/unsubscribe?preview=1&brand=${currentMarketingBrand()}`,
       });
       // Test sends do not have a profile/message row, so persist the provider

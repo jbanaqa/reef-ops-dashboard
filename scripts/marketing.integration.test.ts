@@ -37,6 +37,7 @@ import { registerCoralsReefTests } from "./corals-reef.integration";
 import { registerFlowDesignRolloutTests } from "./flow-design-rollout.integration";
 import { registerIngestSafeIdentityTests } from "./ingest-safe-identity.integration";
 import { registerInboxSafetyTests } from "./inbox-safety.integration";
+import { registerSignupScreenTests } from "./signup-screen.integration";
 
 // A new in-memory PostgreSQL database, never an existing DATABASE_URL.
 let db: PGlite, server: PGLiteSocketServer, prisma: PrismaClient;
@@ -94,6 +95,7 @@ registerCoralsReefTests(() => ({ prisma, store, ingest, worker }));
 registerFlowDesignRolloutTests(() => ({ prisma, store, ingest, worker }));
 registerIngestSafeIdentityTests(() => ({ prisma, store, ingest, worker }));
 registerInboxSafetyTests(() => ({ prisma, store }));
+registerSignupScreenTests(() => ({ prisma, store, ingest, worker }));
 before(async () => {
   // Deterministic DNS: example.com fixtures intentionally do not use real mail routing.
   mock.method(Resolver.prototype, "resolveMx", async (domain: string) => {
@@ -4800,6 +4802,12 @@ test("maintained master audience preserves reviewed members, admits new consent 
   await prisma.marketingResource.update({where:{id:welcome.id},data:{enabled:true,data:store.json({...welcome.data as object,reviewed:true})}});
   const signup=await POST(new Request("https://app.example/api/marketing/storefront",{method:"POST",headers:{origin:"https://store.example"},body:JSON.stringify({action:"signup",email:"master-popup@example.com",emailConsent:true,timezone:"America/Los_Angeles"})}));
   assert.equal(signup.status,200,JSON.stringify(await signup.clone().json()));
+  const unverified = await prisma.marketingProfile.findUniqueOrThrow({ where: { shop_email: { shop: currentShop, email: "master-popup@example.com" } } });
+  assert.equal(await masterAudienceAllows(prisma,currentShop,unverified.id),false, "unconfirmed popup may not enter the audience");
+  assert.equal(await prisma.marketingMessage.count({where:{profileId:unverified.id,flowKey:"welcome"}}),0);
+  const firstProof = await prisma.marketingMessage.findFirstOrThrow({ where: { profileId: unverified.id, flowKey: "email-confirmation" } });
+  const { POST: confirm } = await import("../app/api/marketing/confirm/route");
+  assert.equal((await confirm(new Request((firstProof.content as {url:string}).url, { method:"POST" }))).status, 200);
   const joined=await prisma.marketingProfile.findUniqueOrThrow({where:{shop_email:{shop:currentShop,email:"master-popup@example.com"}},include:{consents:true}});
   assert.equal(await masterAudienceAllows(prisma,currentShop,joined.id),true,"timezone save must preserve membership");
   assert.equal(await prisma.marketingMessage.count({where:{profileId:joined.id,flowKey:"welcome"}}),4,"signup joined before Welcome enrollment");
@@ -4825,8 +4833,7 @@ test("maintained master audience preserves reviewed members, admits new consent 
   assert.equal(campaignConsentEligible(fresh,resolved),false);
   const resubscribed=await POST(new Request("https://app.example/api/marketing/storefront",{method:"POST",headers:{origin:"https://store.example"},body:JSON.stringify({action:"signup",email:joined.email,emailConsent:true,timezone:"America/New_York"})}));
   assert.equal(resubscribed.status,200);
-  const confirmation=await prisma.marketingMessage.findFirstOrThrow({where:{profileId:joined.id,flowKey:"email-confirmation"},orderBy:{createdAt:"desc"}});
-  const {POST:confirm}=await import("../app/api/marketing/confirm/route");
+  const confirmation=await prisma.marketingMessage.findFirstOrThrow({where:{profileId:joined.id,flowKey:"email-confirmation",id:{not:firstProof.id}},orderBy:{createdAt:"desc"}});
   assert.equal((await confirm(new Request((confirmation.content as {url:string}).url,{method:"POST"}))).status,200);
   assert.equal(await prisma.marketingProfile.count({where:{AND:[{id:joined.id},store.audienceWhere(rule)]}}),1,"confirmed resubscription restores eligibility");
   assert.equal(await prisma.marketingMessage.count({where:{profileId:joined.id,flowKey:"welcome"}}),4,"resubscription must not restart Welcome");

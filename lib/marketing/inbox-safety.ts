@@ -1,4 +1,5 @@
 import { email, phone } from "./rules";
+import { isMarketingEmailHeld, MARKETING_REVIEW_HOLD } from "./marketing-review";
 import { shop, type Tx } from "./store";
 
 type Recipient = {
@@ -149,4 +150,10 @@ export async function assertShopifyTestAllowed(tx: Tx, profile: Recipient) {
   const hold = await shopifyHold(tx, profile);
   if (hold === "global") throw new Error("Process outstanding Shopify events before sending this test.");
   if (hold === "recipient") throw new Error("This contact has an unresolved Shopify identity conflict. Choose a different test contact.");
+  // Staff previews can take an address directly rather than a message ID.
+  const id = profile.id || (profile.email && (await tx.marketingProfile.findUnique({
+    where: { shop_email: { shop: shop(), email: email(profile.email) } },
+    select: { id: true },
+  }))?.id);
+  if (id && await isMarketingEmailHeld(tx, id)) throw new Error(MARKETING_REVIEW_HOLD);
 }

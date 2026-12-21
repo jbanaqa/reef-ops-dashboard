@@ -15,9 +15,10 @@ export function registerWelcomeTests(
     worker: typeof import("../lib/marketing/worker");
   },
 ) {
-  test("welcome: single opt-in, durable coupon, accelerated days 0/3/10/15, eligibility and retry checks", async (t) => {
+  test("welcome: confirmed opt-in, durable coupon, accelerated days 0/3/10/15, eligibility and retry checks", async (t) => {
     const { prisma, store, worker } = harness();
     const { POST } = await import("../app/api/marketing/storefront/route");
+    const confirmationApi = await import("../app/api/marketing/confirm/route");
     const { welcomeLocalHour, welcomeMessageKey, welcomeHasOrderedSince } =
       await import("../lib/marketing/welcome");
     const { enroll } = await import("../lib/marketing/flows");
@@ -51,6 +52,7 @@ export function registerWelcomeTests(
       { id: string; title: string; input: Record<string, unknown> }
     >();
     const deliveries: { subject: string; html: string }[] = [];
+    const confirmations: { subject: string; html: string }[] = [];
     let ordered = false,
       orderDateOverride: Date | null = null,
       failOrders = false,
@@ -137,12 +139,17 @@ export function registerWelcomeTests(
       }
       if (url === "https://api.resend.com/emails") {
         if (uncertainSend) throw new Error("Lost delivery response");
-        deliveries.push(JSON.parse(String(init?.body)));
+        const delivery = JSON.parse(String(init?.body));
+        if (delivery.subject === "Confirm your Corals Anonymous email signup") {
+          confirmations.push(delivery);
+          return Response.json({ id: "proof-send-" + confirmations.length });
+        }
+        deliveries.push(delivery);
         return Response.json({ id: "welcome-send-" + deliveries.length });
       }
       return fetchBefore(input, init);
     };
-    const signup = async (address: string, emailConsent = true) =>
+    const submit = async (address: string, emailConsent = true) =>
       POST(
         new Request("https://app.example/api/marketing/storefront", {
           method: "POST",
@@ -165,6 +172,16 @@ export function registerWelcomeTests(
       });
     const run = async (id: string, step: number) =>
       worker.runMarketing((await message(id, step)).id);
+    const proofFor = (profileId: string) =>
+      prisma.marketingMessage.findFirstOrThrow({ where: { profileId, flowKey: "email-confirmation" } });
+    const confirm = (url: string) => confirmationApi.POST(new Request(url, { method: "POST" }));
+    const signup = async (address: string) => {
+      assert.equal((await submit(address)).status, 200);
+      const proof = await proofFor((await profile(address)).id);
+      await worker.runMarketing(proof.id);
+      assert.equal((await proofFor(proof.profileId)).status, "SENT");
+      assert.equal((await confirm((proof.content as Content).url)).status, 200);
+    };
     try {
       delete process.env.MARKETING_WELCOME_COUPON;
       await prisma.marketingResource.update({
@@ -195,19 +212,44 @@ export function registerWelcomeTests(
         data: { status: "DONE" },
       });
       assert.equal(
-        (await signup("no-consent-welcome@example.com", false)).status,
+        (await submit("no-consent-welcome@example.com", false)).status,
         400,
       );
-      const response = await signup("welcome-lifecycle@example.com");
+      const configResponse = await POST(new Request("https://app.example/api/marketing/storefront", {
+        method: "POST", headers: { origin: "https://store.example" }, body: JSON.stringify({ action: "config" }),
+      }));
+      const cfg = await configResponse.json();
+      assert.equal(cfg.singleOptIn, false);
+      assert.equal(cfg.emailConfirmationRequired, true);
+      const response = await submit("welcome-lifecycle@example.com");
       assert.equal(response.status, 200);
-      assert.equal((await response.json()).completed, true);
+      const publicResponse = await response.json();
+      assert.equal(publicResponse.completed, true);
+      assert.equal(publicResponse.session, undefined);
+      const pending = await profile("welcome-lifecycle@example.com");
+      assert.deepEqual(await (await submit(pending.email!)).json(), publicResponse);
+      const proof = await proofFor(pending.id);
+      assert.equal(await prisma.marketingMessage.count({ where: { profileId: pending.id } }), 1);
+      assert.equal(pending.lists.length, 0);
+      assert.equal(createCount, 0);
+      await worker.runMarketing(proof.id);
+      const url = (proof.content as Content).url;
+      assert.equal(confirmations.length, 1);
+      assert.ok(confirmations[0].html.includes(url));
+      const prompt = await confirmationApi.GET();
+      assert.equal(prompt.status, 200);
+      assert.match(await prompt.text(), /form method="post"/);
+      assert.equal(await prisma.marketingConsent.count({ where: { profileId: pending.id } }), 0);
+      assert.equal(await prisma.marketingEvent.count({ where: { profileId: pending.id, type: "WELCOME_ENTERED" } }), 0);
+      assert.equal((await confirm(url)).status, 200);
+      assert.equal((await confirm(url)).status, 400, "confirmation is single use");
       const p = await profile("welcome-lifecycle@example.com");
       assert.ok(p.lists.includes("Mailable Subscribers"));
       assert.equal(
         (p.properties as { timezone: string }).timezone,
         "America/New_York",
       );
-      await signup(p.email!);
+      assert.deepEqual(await (await submit(p.email!)).json(), publicResponse);
       await store.atomic((tx) =>
         enroll(tx, "welcome", p.id, "duplicate", new Date()),
       );
@@ -221,7 +263,7 @@ export function registerWelcomeTests(
         await prisma.marketingMessage.count({
           where: { profileId: p.id, flowKey: "email-confirmation" },
         }),
-        0,
+        1,
       );
       await run(p.id, 0);
       const first = await message(p.id, 0);
@@ -526,7 +568,7 @@ export function registerWelcomeTests(
           }),
         },
       });
-      await signup("welcome-outsider@example.com");
+      await submit("welcome-outsider@example.com");
       const outsider = await profile("welcome-outsider@example.com");
       assert.equal(
         await prisma.marketingMessage.count({
@@ -561,7 +603,7 @@ export function registerWelcomeTests(
         );
         return p;
       });
-      const suppressedResponse = await signup(suppressed.email!);
+      const suppressedResponse = await submit(suppressed.email!);
       const suppressedBody = await suppressedResponse.json();
       assert.equal(suppressedBody.completed, true);
       assert.equal(
@@ -595,7 +637,7 @@ export function registerWelcomeTests(
         );
         return p;
       });
-      const resubscribeResponse = await signup(voluntary.email!);
+      const resubscribeResponse = await submit(voluntary.email!);
       const resubscribeBody = await resubscribeResponse.json();
       assert.equal(resubscribeBody.completed, true);
       assert.equal(resubscribeBody.resubscribe, undefined);
@@ -623,9 +665,6 @@ export function registerWelcomeTests(
       );
       const confirmationUrl = String(
         (confirmationMessage.content as Content).url,
-      );
-      const confirmationApi = await import(
-        "../app/api/marketing/confirm/route"
       );
       assert.equal(
         (
@@ -677,7 +716,7 @@ export function registerWelcomeTests(
         );
         return p;
       });
-      const complainedResponse = await signup(complained.email!);
+      const complainedResponse = await submit(complained.email!);
       assert.equal((await complainedResponse.json()).completed, true);
       assert.equal(
         await prisma.marketingMessage.count({
@@ -818,6 +857,56 @@ export function registerWelcomeTests(
           assert.equal(deliveries.length, sendsBefore + 3);
         });
       }
+      await t.test("email proof respects new opt-outs, holds, expiry, ownership changes and concurrent Shopify consent", async () => {
+        const requestProof = async (label: string) => {
+          const address = `welcome-confirm-${label}@example.com`;
+          assert.deepEqual(await (await submit(address)).json(), publicResponse);
+          const p = await profile(address);
+          const mail = await proofFor(p.id);
+          return { p, url: (mail.content as Content).url };
+        };
+        time(200);
+        const blocked = await requestProof("blocked");
+        await store.atomic(tx => store.consent(tx, blocked.p.id, "EMAIL", "UNSUBSCRIBED", "unsubscribe-link", new Date()));
+        assert.equal((await confirm(blocked.url)).status, 400);
+        const stale = await requestProof("stale");
+        await store.atomic(tx => store.consent(tx, stale.p.id, "EMAIL", "UNSUBSCRIBED", "unsubscribe-link", new Date()));
+        await submit(stale.p.email!);
+        const resub = await prisma.marketingMessage.findFirstOrThrow({
+          where: { profileId: stale.p.id, flowKey: "email-confirmation", status: "PENDING" },
+        });
+        t.mock.timers.setTime(Date.now() + 2000);
+        await store.atomic(tx => store.consent(tx, stale.p.id, "EMAIL", "UNSUBSCRIBED", "unsubscribe-link", new Date()));
+        assert.equal((await confirm((resub.content as Content).url)).status, 400);
+        const held = await requestProof("held");
+        await prisma.marketingResource.create({ data: {
+          shop, kind: "MARKETING_REVIEW", key: held.p.id, name: "Review", enabled: true, data: {},
+        } });
+        assert.equal((await confirm(held.url)).status, 400);
+        const changed = await requestProof("changed");
+        await prisma.marketingProfile.update({ where: { id: changed.p.id }, data: { email: "other-owner@example.com" } });
+        assert.equal((await confirm(changed.url)).status, 400);
+        const shopify = await requestProof("shopify");
+        await store.atomic(tx => store.consent(tx, shopify.p.id, "EMAIL", "SUBSCRIBED", "shopify", new Date()));
+        assert.equal((await confirm(shopify.url)).status, 200);
+        const shopifyConsent = await prisma.marketingConsent.findUniqueOrThrow({
+          where: { profileId_channel: { profileId: shopify.p.id, channel: "EMAIL" } },
+        });
+        assert.equal(shopifyConsent.source, "shopify");
+        const staleProof = await requestProof("expired");
+        time(202);
+        assert.equal((await confirm(staleProof.url)).status, 400);
+        for (const entry of [blocked, stale, held, changed, shopify, staleProof]) {
+          assert.equal(await prisma.marketingMessage.count({
+            where: { profileId: entry.p.id, flowKey: "welcome" },
+          }), 0);
+        }
+        assert.deepEqual(await (await submit(held.p.email!)).json(), publicResponse);
+        assert.equal(await prisma.marketingMessage.count({ where: { profileId: held.p.id } }), 1);
+        await prisma.marketingMessage.updateMany({ where: {
+          profileId: { in: [held, changed, shopify, staleProof].map(e => e.p.id) }, status: "PENDING",
+        }, data: { status: "CANCELLED" } });
+      });
     } finally {
       t.mock.timers.reset();
       globalThis.fetch = fetchBefore;

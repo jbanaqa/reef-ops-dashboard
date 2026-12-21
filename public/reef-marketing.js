@@ -47,12 +47,19 @@
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ...body, anonymousId }),
+      ...((body.action === "signup" || body.action === "config") && typeof window.AbortSignal?.timeout === "function"
+        ? { signal: AbortSignal.timeout(30000) } : {}),
     });
     const data = await response.json();
     if (!response.ok) {
       const error = Error("Signup is temporarily unavailable.");
       if (response.status === 429)
         error.publicMessage = "Please wait a few minutes before trying again.";
+      else if (response.status === 409 && data?.refreshSignup) {
+        error.publicMessage = "This form has expired. Please try again to refresh it.";
+        error.refreshSignup = true;
+      } else if (data?.challengeRequired)
+        error.publicMessage = "We couldn’t verify this request. Please try again.";
       else if (response.status === 400 && /email (address|domain)/i.test(data?.error || ""))
         error.publicMessage = "Please check the spelling of your email address and try again.";
       throw error;
@@ -86,13 +93,24 @@
     return;
   (async () => {
       let singleOptIn = false;
+      let emailConfirmationRequired = false;
+      let turnstileSiteKey, signupTicket, refreshTicket = false;
+      const readSettings = async () => {
+        const config = await post({ action: "config" });
+        if (!config.enabled) throw Error("Signup disabled");
+        singleOptIn = config.singleOptIn === true;
+        emailConfirmationRequired = config.emailConfirmationRequired === true;
+        turnstileSiteKey = config.turnstileSiteKey;
+        signupTicket = config.signupTicket;
+        refreshTicket = false;
+        return config;
+      };
+      let firstShownAt, cancelChallenge, openCount = 0;
       let couponDays = 14;
       let dismissalDays = 7;
       let delaySeconds = 10;
       try {
-        const config = await post({ action: "config" });
-        if (!config.enabled) return;
-        singleOptIn = config.singleOptIn === true;
+        const config = await readSettings();
         couponDays = config.couponDays || 14;
         dismissalDays = Number.isInteger(config.dismissalDays)
           ? Math.max(0, Math.min(30, config.dismissalDays))
@@ -103,7 +121,9 @@
       } catch {
         return;
       }
-      const dismissed = () => dismissalDays > 0 &&
+      const requestedRecently = () =>
+        Date.now() - Number(storage.get("reef-marketing-requested") || 0) < 86400000;
+      const dismissed = () => requestedRecently() || dismissalDays > 0 &&
         Date.now() - Number(storage.get("reef-marketing-dismissed") || 0) <
           dismissalDays * 86400000;
       const launcherOnly = () => {
@@ -264,6 +284,7 @@
         .reef-signup-step { grid-row: 3; padding-bottom: 32px; overflow-wrap: anywhere; }
         .reef-signup-step .reef-signup-intro { margin: 13px 0 21px; color: #425e68; font-size: 16px; line-height: 1.44; text-wrap: balance; }
         .reef-signup-step form { display: grid; grid-template-columns: minmax(0,1fr); gap: 15px; }
+        .reef-signup-check { display: flex; justify-content: center; min-width: 0; }
         .reef-signup-step .reef-signup-field { position: relative; display: block; }
         .reef-signup-field svg { position: absolute; top: 50%; left: 16px; transform: translateY(-50%); pointer-events: none; color: #51717d; }
         .reef-signup-field input, .reef-signup-step input[type="tel"] {
@@ -433,6 +454,7 @@
         status = dialog.querySelector('[role="status"]');
       let session = pending,
         closed = true,
+        requested = false,
         completed = false;
       const focusTitle = () => {
         if (closed) return;
@@ -441,6 +463,7 @@
       };
       const cleanup = () => {
         closed = true;
+        cancelChallenge?.();
         window.removeEventListener("focus", refresh);
         window.removeEventListener("storage", syncPreferences);
         if (dialog.open) dialog.close();
@@ -461,8 +484,11 @@
         if (closed) return;
         if (completed || storage.get("reef-marketing-submitted")) return cleanup();
         closed = true;
-        storage.set("reef-marketing-dismissed", String(Date.now()));
-        event("FORM_DISMISSED");
+        cancelChallenge?.();
+        if (!requested) {
+          storage.set("reef-marketing-dismissed", String(Date.now()));
+          event("FORM_DISMISSED");
+        }
         dialog.close();
         launcher.hidden = false;
         launcher.focus({ preventScroll: true });
@@ -470,8 +496,9 @@
       function syncPreferences(e) {
         if (e.key === "reef-marketing-submitted" && storage.get("reef-marketing-submitted")) {
           cleanup();
-        } else if (!completed && e.key === "reef-marketing-dismissed" && dismissed()) {
+        } else if (!completed && (e.key === "reef-marketing-dismissed" || e.key === "reef-marketing-requested") && dismissed()) {
           closed = true;
+          cancelChallenge?.();
           if (dialog.open) dialog.close();
           launcher.hidden = false;
         }
@@ -482,6 +509,8 @@
         closed = false;
         launcher.hidden = true;
         dialog.showModal();
+        openCount++;
+        firstShownAt ??= performance.now();
         focusTitle();
         event("FORM_VIEWED");
         if (session) void refresh();
@@ -570,7 +599,91 @@
           if (!closed && session === requested && dialog.dataset.stage === "waiting") status.textContent = error.message;
         }
       }
+      // A confirmation request is not subscription consent. Dismiss for one day
+      // and keep the launcher available if an address needs to be corrected.
+      function confirmationSent() {
+        requested = true;
+        storage.set("reef-marketing-requested", String(Date.now()));
+        dialog.dataset.stage = "success";
+        title.textContent = "Check your inbox";
+        status.textContent = "";
+        panel.innerHTML =
+          '<div class="reef-signup-success"><strong>One more step</strong>' +
+          '<p>If you’re eligible, open the link from Corals Anonymous within 24 hours. Confirm your email to get your 10% code.</p></div>' +
+          '<button type="button">Back to shopping' + arrow + '</button>' +
+          '<button type="button" class="retry">Try a different email</button>';
+        panel.querySelector("button").onclick = close;
+        panel.querySelector(".retry").onclick = () => {
+          emailForm();
+          focusTitle();
+        };
+        focusTitle();
+      }
+      // Load Cloudflare only after a valid form submission. Each attempt has
+      // its own widget and single-use token, including typo corrections.
+      function verifySignup(button) {
+        return new Promise((resolve, reject) => {
+          const src = "https://challenges.cloudflare.com/turnstile/v0/api.js";
+          const mount = document.createElement("div");
+          mount.className = "reef-signup-check";
+          button.before(mount);
+          let widget, timer, settled = false;
+          const existing = document.querySelector('script[src^="' + src + '"]');
+          const loader = existing || document.createElement("script");
+          const finishCheck = token => {
+            if (settled) return;
+            settled = true;
+            cancelChallenge = undefined;
+            clearTimeout(timer);
+            loader.removeEventListener("load", render);
+            loader.removeEventListener("error", failed);
+            if (!existing && !window.turnstile) loader.remove();
+            if (widget != null) {
+              try { window.turnstile.remove(widget); } catch {}
+            }
+            mount.remove();
+            if (token) resolve(token);
+            else reject(Object.assign(Error("Verification failed"), {
+              publicMessage: "We couldn’t verify this request. Please check your connection and try again.",
+            }));
+          };
+          function failed() {
+            finishCheck();
+            return true;
+          }
+          function render() {
+            if (settled) return;
+            clearTimeout(timer);
+            timer = setTimeout(failed, 120000);
+            try {
+              widget = window.turnstile.render(mount, {
+                sitekey: turnstileSiteKey, action: "signup", theme: "light",
+                size: mount.clientWidth < 300 ? "compact" : "normal",
+                appearance: "interaction-only", retry: "never", "response-field": false,
+                callback: finishCheck, "error-callback": failed,
+                "expired-callback": failed, "timeout-callback": failed,
+                "before-interactive-callback": () => {
+                  if (settled) return;
+                  button.textContent = "Complete the check above";
+                  requestAnimationFrame(() => mount.scrollIntoView?.({ block: "nearest" }));
+                },
+              });
+            } catch { failed(); }
+          }
+          cancelChallenge = failed;
+          if (window.turnstile?.render) return render();
+          timer = setTimeout(failed, 20000);
+          loader.addEventListener("load", render);
+          loader.addEventListener("error", failed);
+          if (!existing) {
+            loader.src = src + "?render=explicit";
+            loader.async = true;
+            document.head.append(loader);
+          }
+        });
+      }
       function emailForm() {
+        requested = false;
         dialog.dataset.stage = "email";
         title.innerHTML = offer;
         status.textContent = "";
@@ -583,14 +696,16 @@
           '<div class="reef-signup-choice"></div>' +
           '<button class="reef-signup-submit" type="submit">Email me my code' + arrow + '</button></form>' +
           '<p class="reef-signup-validity">' + clock + '<span></span></p>';
-        panel.querySelector(".reef-signup-validity span").textContent = singleOptIn
-          ? "Your code is valid for " + couponDays + (couponDays === 1 ? " day." : " days.")
-          : "Confirm your email to receive your code.";
+        const validity = couponDays + (couponDays === 1 ? " day." : " days.");
+        panel.querySelector(".reef-signup-validity span").textContent = emailConfirmationRequired
+          ? "Confirm your email for a code valid for " + validity
+          : singleOptIn ? "Your code is valid for " + validity : "Confirm your email to receive your code.";
         const form = panel.querySelector("form"),
           email = form.elements.email,
           consent = form.elements.consent,
           button = form.querySelector('[type="submit"]'),
           choice = form.querySelector(".reef-signup-choice");
+        if (emailConfirmationRequired) button.innerHTML = "Send confirmation email" + arrow;
         const label = button.innerHTML;
         let confirmedAddress = "";
         function clearSuggestion() {
@@ -632,15 +747,25 @@
             return;
           }
           const f = new FormData(form);
+          const thisOpen = openCount;
+          const elapsedMs = Math.max(0, Math.round(performance.now() - firstShownAt));
           button.disabled = true;
           email.readOnly = true;
           consent.disabled = true;
-          button.textContent = "Sending…";
+          button.textContent = "Checking…";
           form.setAttribute("aria-busy", "true");
           status.textContent = "";
           try {
+            if (refreshTicket) await readSettings();
+            if (closed || thisOpen !== openCount) return;
+            const turnstileToken = turnstileSiteKey ? await verifySignup(button) : undefined;
+            if (closed || thisOpen !== openCount) return;
+            button.textContent = "Sending…";
             const result = await post({
               action: "signup",
+              signupTicket,
+              elapsedMs,
+              turnstileToken,
               email: f.get("email"),
               confirmEmailDomain: confirmedAddress,
               emailConsent: f.get("consent") === "on",
@@ -652,7 +777,8 @@
               suggest(result.emailSuggestion);
             } else if (result?.completed === true) {
               // Keep the outcome identical for new, existing and suppressed profiles.
-              success("Check your inbox", "If you’re eligible, look for an email from Corals Anonymous about your 10% offer.");
+              if (emailConfirmationRequired) confirmationSent();
+              else success("Check your inbox", "If you’re eligible, look for an email from Corals Anonymous about your 10% offer.");
             } else if (typeof result?.session === "string" && result.session.trim()) {
               session = result.session;
               storage.set("reef-marketing-session", session);
@@ -663,6 +789,8 @@
               throw Error("Incomplete response");
             }
           } catch (error) {
+            if (error.refreshSignup) refreshTicket = true;
+            if (closed || thisOpen !== openCount) return;
             status.textContent = error.publicMessage || "We couldn’t confirm your signup. Please try again.";
             if (!closed) status.scrollIntoView?.({ block: "nearest" });
           } finally {

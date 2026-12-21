@@ -4,6 +4,7 @@ import {
 } from "@/lib/marketing/confirmation";
 import crypto from "node:crypto";
 import { screenEmail } from "@/lib/marketing/email-screen";
+import { signupConfig, signupRejection } from "@/lib/marketing/signup-screen";
 import { emailSuggestion, normalizeEmail } from "@/lib/marketing/email-address";
 import { prisma } from "@/lib/prisma";
 import {
@@ -20,9 +21,9 @@ import {
   phone,
 } from "@/lib/marketing/rules";
 import { setup } from "@/lib/marketing/delivery";
-import { enroll } from "@/lib/marketing/flows";
 import { validateFlow } from "@/lib/marketing/flow-config";
-import { joinMasterAudience } from "@/lib/marketing/master-audience";
+import { masterAudienceAllows } from "@/lib/marketing/master-audience";
+import { isMarketingEmailHeld } from "@/lib/marketing/marketing-review";
 export const dynamic = "force-dynamic";
 const allowedOrigin = (request: Request) => {
   const origin = request.headers.get("origin");
@@ -83,7 +84,9 @@ export async function POST(request: Request) {
     const welcome = b.action === "event" ? null : await prisma.marketingResource.findUnique({
       where: { shop_kind_key: { shop: shop(), kind: "FLOW", key: "welcome" } },
     });
-    const singleOptIn = !!(welcome?.data as { welcome?: unknown } | undefined)?.welcome;
+    // Modern Welcome allocates individual codes after confirmation. Only
+    // the legacy flow relies on the environment's shared coupon.
+    const modernWelcome = !!(welcome?.data as { welcome?: unknown } | undefined)?.welcome;
     // Shopify custom pixels have an opaque (null) sandbox origin. This is
     // not proof of identity: allow only rate-limited anonymous observations.
     // Signup, consent, session lookup and other actions retain storefront-only access.
@@ -110,8 +113,8 @@ export async function POST(request: Request) {
         !config.sendingEnabled ||
         !config.migrationConfirmed ||
         !config.emailReady ||
-        (!config.couponReady && !singleOptIn) ||
-        (singleOptIn && !config.ingestEnabled)
+        (!config.couponReady && !modernWelcome) ||
+        (modernWelcome && !config.ingestEnabled)
       )
         return reply(
           { enabled: false, error: "Signup is not enabled yet." },
@@ -119,8 +122,12 @@ export async function POST(request: Request) {
         );
     }
     if (b.action === "config") {
+      const verification = signupConfig(origin, b);
+      if (!verification) return reply({ enabled: false });
       return reply({
-        singleOptIn,
+        ...verification,
+        singleOptIn: false,
+        emailConfirmationRequired: modernWelcome,
         couponDays: (welcome?.data as { welcome?: { couponDays?: number } })?.welcome?.couponDays,
         dismissalDays: settings.popupDismissalDays,
         delaySeconds: settings.popupDelaySeconds,
@@ -170,12 +177,15 @@ export async function POST(request: Request) {
       const suggestion = emailSuggestion(address);
       if (suggestion && b.confirmEmailDomain !== address)
         return reply({ emailSuggestion: suggestion });
+      const rejected = await signupRejection(request, origin, b, address);
+      if (rejected) return reply(rejected.body, rejected.status);
       const screened = await screenEmail(address);
       if (screened.status !== "allowed")
         return reply({ error: screened.status === "invalid"
           ? "This email domain cannot receive mail. Please check your address."
           : "We couldn’t check your email domain right now. Please try again shortly." }, screened.status === "invalid" ? 400 : 503);
-      const result = await atomic(async (tx) => {
+      const flow = modernWelcome ? validateFlow("welcome", welcome.data).welcome : undefined;
+      await atomic(async (tx) => {
         const p = await identify(tx, { email: address });
         const existing = await tx.marketingConsent.findUnique({
           where: { profileId_channel: { profileId: p.id, channel: "EMAIL" } },
@@ -186,204 +196,87 @@ export async function POST(request: Request) {
           profileId: p.id,
           payload: {
             disclosure: "Email marketing; 10% first order offer",
-            version: "v1",
+            version: "v2",
+            optIn: "double",
           },
         });
-        if (existing?.suppressed) {
-          if (!canConfirmEmailResubscription(existing))
-            return { completed: true, session };
-          const recent = await tx.marketingMessage.findFirst({
-            where: {
-              profileId: p.id,
-              flowKey: "email-confirmation",
-              status: { in: ["PENDING", "SENDING", "SENT", "UNKNOWN"] },
-              createdAt: { gte: new Date(Date.now() - 86400000) },
-            },
-            orderBy: { createdAt: "desc" },
-          });
-          if (recent) {
-            const recentSession = recent.key.replace(/^confirmation:/, "");
-            const saved = await tx.marketingResource.findUnique({
-              where: {
-                shop_kind_key: {
-                  shop: shop(),
-                  kind: "SIGNUP",
-                  key: recentSession,
-                },
-              },
-            });
-            const savedData = saved?.data as
-              | { purpose?: string; expiresAt?: string }
-              | undefined;
-            if (
-              savedData?.purpose === "resubscribe" &&
-              savedData.expiresAt &&
-              new Date(savedData.expiresAt) > new Date()
-            )
-              return {
-                completed: false,
-                resubscribe: true,
-                session: recentSession,
-              };
-          }
-          const flow = validateFlow("welcome", welcome.data);
-          let timezone = flow.welcome!.fallbackTimezone;
-          if (typeof b.timezone === "string") {
-            try {
-              new Intl.DateTimeFormat("en", { timeZone: b.timezone }).format();
-              timezone = b.timezone;
-            } catch {}
-          }
-          await tx.marketingResource.create({
-            data: {
-              shop: shop(),
-              kind: "SIGNUP",
-              key: session,
-              name: "Pending email resubscription",
-              data: json({
-                profileId: p.id,
-                expiresAt: new Date(Date.now() + 86400000).toISOString(),
-                confirmed: false,
-                version: 2,
-                purpose: "resubscribe",
-                timezone,
-                anonymousId:
-                  typeof b.anonymousId === "string"
-                    ? b.anonymousId.slice(0, 100)
-                    : "",
-              }),
-            },
-          });
-          await tx.marketingResource.create({
-            data: {
-              shop: shop(),
-              kind: "CONFIRMATION",
-              key: confirmation.hash,
-              name: "Email resubscription proof",
-              data: json({
-                session,
-                email: address,
-                expiresAt: new Date(Date.now() + 86400000).toISOString(),
-              }),
-            },
-          });
-          await tx.marketingMessage.create({
-            data: {
-              shop: shop(),
-              key: `confirmation:${session}`,
-              profileId: p.id,
-              flowKey: "email-confirmation",
-              channel: "EMAIL",
-              subject: "Confirm your Corals Anonymous email resubscription",
-              content: json({
-                ...defaultContent,
-                heading: "Confirm your email subscription",
-                body: "You asked to receive Corals Anonymous marketing emails again. Confirm this request to reactivate your subscription. If you did not request this, ignore this message.",
-                button: "Confirm resubscription",
-                url: `${process.env.APP_BASE_URL}/api/marketing/confirm?token=${confirmation.token}`,
-              }),
-              dueAt: new Date(),
-            },
-          });
-          return { completed: false, resubscribe: true, session };
-        }
-        if (singleOptIn) {
-          if (
-            existing?.status === "SUBSCRIBED" &&
-            p.lists.includes("Mailable Subscribers")
-          ) {
-            await joinMasterAudience(tx, shop(), p.id, "storefront-single-opt-in-v1", new Date());
-            return { completed: true, session };
-          }
-          const flow = validateFlow("welcome", welcome.data);
-          let timezone = flow.welcome!.fallbackTimezone;
-          if (typeof b.timezone === "string") {
-            try { new Intl.DateTimeFormat("en", { timeZone: b.timezone }).format(); timezone = b.timezone; } catch {}
-          }
-          await consent(tx, p.id, "EMAIL", "SUBSCRIBED", "storefront-single-opt-in-v1", new Date());
-          const latestProfile = await tx.marketingProfile.findUniqueOrThrow({ where: { id: p.id } });
-          await tx.marketingProfile.update({ where: { id: p.id }, data: {
-            lists: [...new Set([...p.lists, "Mailable Subscribers"])],
-            properties: json({ ...(latestProfile.properties as object), timezone }),
-          } });
-          await record(tx, { key: `subscribed:${session}`, type: "EMAIL_SUBSCRIBED", profileId: p.id,
-            payload: { list: "Mailable Subscribers", source: "reef-ops-popup", optIn: "single" } });
-          await enroll(tx, "welcome", p.id, session, new Date());
-          return { completed: true, session };
-        }
-        if (existing?.status === "SUBSCRIBED")
-          return { completed: true, session };
+        // A form submission is a request for a private confirmation link.
+        // Never add an address to a list or start Welcome from this request.
+        if (flow?.testEmail && flow.testEmail !== address) return;
+        if (await isMarketingEmailHeld(tx, p.id)) return;
+        const resubscribe = canConfirmEmailResubscription(existing);
+        if (!resubscribe && (existing?.suppressed || existing?.status === "UNSUBSCRIBED")) return;
+        if (existing?.status === "SUBSCRIBED" &&
+            (!modernWelcome || await masterAudienceAllows(tx, shop(), p.id))) return;
         const recent = await tx.marketingMessage.findFirst({
           where: {
-            profileId: p.id,
-            flowKey: "email-confirmation",
+            shop: shop(), profileId: p.id, flowKey: "email-confirmation",
+            status: { in: ["PENDING", "SENDING", "SENT", "HELD", "UNKNOWN"] },
             createdAt: { gte: new Date(Date.now() - 86400000) },
           },
+          orderBy: { createdAt: "desc" },
+          select: { key: true },
         });
-        if (recent)
-          return {
-            completed: false,
-            session: recent.key.replace(/^confirmation:/, ""),
-          };
+        if (recent) {
+          const saved = await tx.marketingResource.findUnique({
+            where: { shop_kind_key: { shop: shop(), kind: "SIGNUP", key: recent.key.replace(/^confirmation:/, "") } },
+          });
+          const d = saved?.data as { expiresAt?: string; confirmed?: boolean; purpose?: string } | undefined;
+          if (!d?.confirmed && !!d?.expiresAt && new Date(d.expiresAt) > new Date() &&
+              (d.purpose === "resubscribe") === resubscribe) return;
+        }
+        let timezone = flow?.fallbackTimezone;
+        if (typeof b.timezone === "string") {
+          try {
+            new Intl.DateTimeFormat("en", { timeZone: b.timezone }).format();
+            timezone = b.timezone;
+          } catch {}
+        }
+        const expiresAt = new Date(Date.now() + 86400000).toISOString();
         await tx.marketingResource.create({
           data: {
-            shop: shop(),
-            kind: "SIGNUP",
-            key: session,
-            name: "Pending email confirmation",
-            data: {
-              profileId: p.id,
-              expiresAt: new Date(Date.now() + 86400000).toISOString(),
-              confirmed: false,
-              version: 2,
-              anonymousId:
-                typeof b.anonymousId === "string"
-                  ? b.anonymousId.slice(0, 100)
-                  : "",
-            },
+            shop: shop(), kind: "SIGNUP", key: session,
+            name: resubscribe ? "Pending email resubscription" : "Pending email confirmation",
+            data: json({
+              profileId: p.id, email: address, expiresAt, confirmed: false, version: 2,
+              purpose: resubscribe ? "resubscribe" : "signup",
+              ...(resubscribe ? { priorOptOutAt: existing!.occurredAt.toISOString() } : {}),
+              timezone, modernWelcome,
+              // The modern popup has no SMS step and never binds anonymous browsing history.
+              anonymousId: !modernWelcome && typeof b.anonymousId === "string" ? b.anonymousId.slice(0, 100) : "",
+            }),
           },
         });
         await tx.marketingResource.create({
           data: {
-            shop: shop(),
-            kind: "CONFIRMATION",
-            key: confirmation.hash,
+            shop: shop(), kind: "CONFIRMATION", key: confirmation.hash,
             name: "Email ownership proof",
-            data: {
-              session,
-              email: address,
-              expiresAt: new Date(Date.now() + 86400000).toISOString(),
-            },
+            data: { session, email: address, expiresAt },
           },
         });
         await tx.marketingMessage.create({
           data: {
-            shop: shop(),
-            key: `confirmation:${session}`,
-            profileId: p.id,
-            flowKey: "email-confirmation",
-            channel: "EMAIL",
+            shop: shop(), key: `confirmation:${session}`, profileId: p.id,
+            flowKey: "email-confirmation", channel: "EMAIL",
             subject: "Confirm your Corals Anonymous email signup",
             content: json({
               ...defaultContent,
+              preview: "Confirm your signup within 24 hours.",
               heading: "Confirm your email",
-              body: "You requested email updates and a first-order offer. Confirm your email to complete signup. If you did not request this, ignore this message.",
-              button: "Confirm email",
+              body: "Someone requested Corals Anonymous marketing emails for this address. If that was you, confirm within 24 hours. Otherwise, you can safely ignore this email.",
+              button: "Review signup",
               url: `${process.env.APP_BASE_URL}/api/marketing/confirm?token=${confirmation.token}`,
             }),
             dueAt: new Date(),
           },
         });
-        return { completed: false, session };
       });
-      const completed = singleOptIn || result.completed;
+      // Return the same response for repeat signups and suppressed addresses.
+      // Never expose the original signup session to a different browser.
       return reply({
         ok: true,
-        ...(completed ? { completed: true } : { session: result.session }),
-        message:
-          completed
-            ? "Thanks! If this address is eligible, the next step will arrive by email."
-            : "If this address is eligible, a confirmation email will arrive shortly. Your 10% offer follows confirmation.",
+        ...(modernWelcome ? { completed: true } : { session }),
+        message: "If this address is eligible, a confirmation email will arrive shortly. Your first-order offer follows confirmation.",
       });
     }
     if (b.action === "sms") {

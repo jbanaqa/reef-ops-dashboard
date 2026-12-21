@@ -15,6 +15,7 @@ const { chromium } = require("playwright");
     window.testTimeoutDelays = [];
     window.setTimeout = (fn, delay) => {
       window.testTimeoutDelays.push(delay);
+      if (window.testProtection && delay >= 20000) return realTimeout(fn, delay);
       if (window.testHoldDelay && delay > 0) {
         window.releasePopupTimer = fn;
         return;
@@ -49,7 +50,11 @@ const { chromium } = require("playwright");
         // Simulate time since navigation when the settings arrive, without a real sleep.
         if (window.testElapsedMs !== undefined) performance.now = () => window.testElapsedMs;
         return Response.json({
-          enabled: window.testEnabled ?? true, singleOptIn: true, couponDays: 14,
+          enabled: window.testEnabled ?? true, singleOptIn: !window.testProtection, couponDays: 14,
+          emailConfirmationRequired: !!window.testProtection,
+          turnstileSiteKey: window.testProtection === "challenge" ? "fixture-key" : undefined,
+          signupTicket: window.testProtection
+            ? "ticket-" + window.storefrontCalls.filter(c => c.action === "config").length : undefined,
           dismissalDays: window.testDismissalDays ?? 7, delaySeconds: window.testDelaySeconds ?? 10,
         });
       }
@@ -412,7 +417,186 @@ const { chromium } = require("playwright");
       assert.equal(await page.evaluate(() => window.signupChecks[1].email), "test@gmail.com");
       await page.close();
     }
-    console.log("Popup desktop and mobile checks passed, including consent, focus, retry, duplicate submissions and email correction.");
+    // All Cloudflare and signup traffic is simulated. No production tokens,
+    // customer addresses or campaigns are used in this fixture.
+    const challengeScript = `
+      window.checks = [];
+      window.removedChecks = [];
+      window.turnstile = {
+        render: (mount, options) => {
+          const id = window.checks.push(options);
+          const interactive = document.createElement("div");
+          interactive.setAttribute("role", "group");
+          const label = document.createElement("label");
+          const checkbox = document.createElement("input");
+          checkbox.type = "checkbox";
+          label.append(checkbox, " Verify you are human");
+          interactive.append(label);
+          interactive.style.cssText = "background:#fafafa;border:1px solid #ccc;display:grid;place-content:center";
+          interactive.style.width = options.size === "compact" ? "150px" : "300px";
+          interactive.style.height = options.size === "compact" ? "140px" : "65px";
+          mount.append(interactive);
+          options["before-interactive-callback"]();
+          return id;
+        },
+        remove: id => window.removedChecks.push(id),
+      };
+    `;
+    const challengeURL = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+    for (const width of [320, 390]) {
+      const page = await browser.newPage({
+        viewport: { width, height: 440 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2,
+      });
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+      await cdp.send("Network.enable");
+      await cdp.send("Network.emulateNetworkConditions", {
+        offline: false, latency: 350, downloadThroughput: 75000, uploadThroughput: 25000,
+      });
+      await page.addInitScript(() => { window.testProtection = "challenge"; });
+      await page.route("https://challenges.cloudflare.com/**", async route => {
+        assert.equal(route.request().url(), challengeURL);
+        await new Promise(resolve => setTimeout(resolve, 800));
+        await route.fulfill({ contentType: "application/javascript", body: challengeScript });
+      });
+      await page.goto(url);
+      const dialog = page.locator("dialog.reef-signup-dialog");
+      await dialog.locator('[name="email"]').fill("slow-network@example.com");
+      await dialog.locator('[name="consent"]').check();
+      await dialog.locator(".reef-signup-submit").tap();
+      await dialog.locator(".reef-signup-check").waitFor({ state: "attached" });
+      assert.ok(await dialog.locator(".reef-signup-submit").isDisabled());
+      const fixture = dialog.locator(".reef-signup-check input");
+      await fixture.waitFor();
+      await page.waitForFunction(() => {
+        const box = document.querySelector(".reef-signup-check").getBoundingClientRect();
+        const modal = document.querySelector("dialog").getBoundingClientRect();
+        return box.top >= modal.top && box.bottom <= modal.bottom + 1;
+      }, null, { timeout: 3500 });
+      assert.ok(await dialog.evaluate(d => d.scrollWidth <= d.clientWidth && d.scrollHeight > d.clientHeight));
+      await fixture.tap();
+      assert.ok(await fixture.isChecked());
+      await dialog.evaluate(d => {d.scrollTop = d.scrollHeight;});
+      assert.ok(await dialog.evaluate(d => d.scrollTop > 0));
+      await page.screenshot({ path: path.join(screenshots, "popup-challenge-" + width + ".png") });
+      await dialog.evaluate(d => {d.scrollTop = 0;});
+      assert.ok(await dialog.locator(".reef-signup-close").evaluate(el => {
+        const box = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+      }));
+      await dialog.locator(".reef-signup-close").tap();
+      await dialog.waitFor({ state: "hidden" });
+      assert.equal(await page.evaluate(() => window.storefrontCalls.filter(r => r.action === "signup").length), 0);
+      assert.deepEqual(await page.evaluate(() => window.removedChecks), [1]);
+      await page.close();
+    }
+    for (const width of [320, 390, 1280]) {
+      const page = await browser.newPage({ viewport: { width, height: width === 320 ? 568 : 760 } });
+      let loaded = 0;
+      await page.route("https://challenges.cloudflare.com/**", async route => {
+        assert.equal(route.request().url(), challengeURL);
+        loaded++;
+        if (loaded === 1) return route.abort();
+        await route.fulfill({ contentType: "application/javascript", body: challengeScript });
+      });
+      await page.addInitScript(() => {
+        window.testProtection = "challenge";
+        const replies = [
+          () => Response.json({ refreshSignup: true }, { status: 409 }),
+          () => Response.json({ challengeRequired: true }, { status: 403 }),
+          () => Response.json({ emailSuggestion: "corrected@example.com" }),
+          () => Response.json({ completed: true }),
+        ];
+        window.respondToSignup = () => replies.shift()();
+      });
+      await page.goto(url);
+      const dialog = page.locator("dialog.reef-signup-dialog");
+      const email = dialog.locator('[name="email"]');
+      const submit = dialog.locator(".reef-signup-submit");
+      await email.fill("before@example.com");
+      assert.match(await submit.innerText(), /Send confirmation email/i);
+      assert.match(await dialog.innerText(), /14 days/i);
+      await submit.click();
+      assert.equal(loaded, 0, "Cloudflare only loads after a valid opt-in submit");
+      await dialog.locator('[name="consent"]').check();
+      await submit.click();
+      const status = dialog.getByRole("status");
+      await status.filter({ hasText: /try again/i }).waitFor();
+      assert.equal(loaded, 1);
+      assert.ok(await submit.isEnabled(), "blocked challenge script is retryable");
+      const checkNumber = n => page.waitForFunction(n => window.checks?.length === n, n);
+      await submit.click();
+      await checkNumber(1);
+      assert.ok(await dialog.evaluate(d => d.scrollWidth <= d.clientWidth), "interactive challenge stays inside the dialog");
+      assert.equal(await page.evaluate(() => window.checks[0].size), width === 320 ? "compact" : "normal");
+      await page.evaluate(() => window.checks[0]["expired-callback"]());
+      await status.filter({ hasText: /try again/i }).waitFor();
+      await submit.click();
+      await checkNumber(2);
+      await dialog.locator(".reef-signup-close").click();
+      await page.evaluate(() => window.checks[1].callback("stale"));
+      assert.equal(await page.evaluate(() => window.storefrontCalls.filter(r => r.action === "signup").length), 0);
+      await page.locator(".reef-signup-launcher").click();
+      assert.equal(await email.inputValue(), "before@example.com");
+      for (const n of [3, 4, 5]) {
+        await submit.click();
+        await checkNumber(n);
+        assert.ok(await submit.isDisabled());
+        await page.evaluate(n => window.checks[n - 1].callback("proof-" + n), n);
+        if (n < 5) {
+          await status.filter({ hasText: n === 3 ? /expired/i : /verify/i }).waitFor();
+          assert.ok(await submit.isEnabled(), "challenge errors allow a fresh attempt");
+        }
+      }
+      await dialog.getByRole("button", { name: "Use corrected@example.com" }).click();
+      await checkNumber(6);
+      await page.evaluate(() => window.checks[5].callback("proof-6"));
+      await dialog.getByRole("heading", { name: /Check your inbox/i }).waitFor();
+      assert.match(await dialog.innerText(), /Confirm your email to get your 10% code/i);
+      assert.match(await dialog.innerText(), /24 hours/i);
+      assert.doesNotMatch(await dialog.innerText(), /Thanks for joining/i);
+      const state = await page.evaluate(() => ({
+        accepted: localStorage.getItem("reef-marketing-submitted"),
+        requests: window.storefrontCalls.filter(c => c.action === "signup"),
+        leaked: window.storefrontCalls.some(c => c.action !== "signup" && ("signupTicket" in c || "turnstileToken" in c)),
+        widgets: window.checks.map(c => [c.sitekey, c.action, c["response-field"]]),
+        removed: window.removedChecks,
+        stored: JSON.stringify(localStorage) + document.cookie,
+      }));
+      assert.equal(state.accepted, null);
+      assert.doesNotMatch(state.stored, /proof-|ticket-|@example/);
+      assert.equal(state.leaked, false);
+      assert.deepEqual(state.requests.map(c => c.turnstileToken), ["proof-3", "proof-4", "proof-5", "proof-6"]);
+      assert.deepEqual(state.requests.map(c => c.signupTicket), ["ticket-1", "ticket-2", "ticket-2", "ticket-2"]);
+      assert.ok(state.requests.every(c => Number.isInteger(c.elapsedMs) && c.elapsedMs > 0));
+      assert.equal(state.requests[3].email, "corrected@example.com");
+      assert.ok(state.widgets.every(([k, a, r]) => k === "fixture-key" && a === "signup" && !r));
+      assert.deepEqual(state.removed, [1, 2, 3, 4, 5, 6]);
+      assert.equal(loaded, 2);
+      await page.screenshot({ path: path.join(screenshots, "popup-confirm-" + width + ".png") });
+      await dialog.getByRole("button", { name: "Back to shopping" }).click();
+      await page.reload();
+      await page.locator(".reef-signup-launcher").waitFor();
+      assert.equal(await page.locator("dialog[open]").count(), 0, "unconfirmed signups do not immediately prompt again");
+      await page.locator(".reef-signup-launcher").click();
+      await email.waitFor();
+      assert.equal(loaded, 2, "manual reopen does not contact Cloudflare before consent");
+      await page.close();
+    }
+    const standalone = await browser.newPage();
+    await standalone.addInitScript(() => { window.testProtection = "ticket"; });
+    await standalone.goto(url);
+    await standalone.locator('[name="email"]').fill("request@example.com");
+    await standalone.locator('[name="consent"]').check();
+    await standalone.locator(".reef-signup-submit").click();
+    await standalone.getByRole("heading", { name: /Check your inbox/i }).waitFor();
+    assert.equal(await standalone.evaluate(() => window.storefrontCalls.find(c => c.action === "signup").signupTicket), "ticket-1");
+    assert.equal(await standalone.locator('script[src*="challenges.cloudflare.com"]').count(), 0);
+    await standalone.getByRole("button", { name: "Try a different email" }).click();
+    assert.equal(await standalone.locator('[name="email"]').inputValue(), "");
+    assert.ok(!(await standalone.locator('[name="consent"]').isChecked()));
+    await standalone.close();
+    console.log("Popup desktop and mobile checks passed, including double opt-in, challenge retries, consent, focus, duplicate submissions and email correction.");
     console.log("Screenshots:", screenshots);
   } finally {
     await browser?.close();

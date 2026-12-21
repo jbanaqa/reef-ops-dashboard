@@ -92,6 +92,107 @@ async function isolated(context: Context, name: string, work: (h: Awaited<Return
 }
 
 export function registerIngestSafeIdentityTests(context: () => Context) {
+  test("Marketing review isolates future mail, campaign batches and manual previews without changing customer state", async () =>
+    isolated(context(), "review", h => simulatedDelivery(h, async ({ delivered, queue }) => {
+      const { assertShopifyTestAllowed } = await import("../lib/marketing/inbox-safety");
+      const { holdReviewQueue } = await import("../lib/marketing/marketing-review");
+      const { prisma, shop, contact, orderAt } = h;
+      const other = await prisma.marketingProfile.create({ data: {
+        shop, email: "allowed@example.com", tags: ["b2b"],
+        consents: { create: { channel: "EMAIL", status: "SUBSCRIBED", source: "fixture", occurredAt: new Date() } },
+      } });
+      const before = await h.profiles();
+      const review = await prisma.marketingResource.create({ data: {
+        shop, kind: "MARKETING_REVIEW", key: contact.id, name: "Review", enabled: true, data: {},
+      } });
+      await prisma.marketingResource.create({ data: {
+        shop: shop + "-other", kind: "MARKETING_REVIEW", key: other.id, name: "Other store", enabled: true, data: {},
+      } });
+      await assert.rejects(assertShopifyTestAllowed(prisma, { email: h.email }), /signup review/);
+      await assert.rejects(assertShopifyTestAllowed(prisma, contact), /signup review/);
+      await assertShopifyTestAllowed(prisma, other);
+      const campaign = await prisma.marketingCampaign.create({ data: {
+        shop, name: "Review fixture", subject: "Test", content: {}, audience: {}, status: "SENDING",
+      } });
+      const future = new Date(Date.now() + 86400000);
+      await h.message(contact.id, "review-confirm", future, "email-confirmation");
+      await h.message(contact.id, "review-welcome", future, "welcome");
+      await h.message(contact.id, "review-stock", future, "low-stock");
+      await prisma.marketingMessage.createMany({ data: [
+        { shop, profileId: contact.id, key: "review-sms", channel: "SMS_TRANSACTIONAL", subject: "Test", content: {}, dueAt: future },
+        { shop, profileId: contact.id, key: "review-campaign", channel: "EMAIL", subject: "Test", content: {}, dueAt: orderAt, campaignId: campaign.id },
+      ] });
+      await queue(contact.id, "old-held", orderAt, "HELD");
+      await queue(other.id, "ordinary", orderAt);
+      await h.worker.runMarketing();
+      assert.deepEqual(delivered, [other.email]);
+      assert.deepEqual(await h.profiles(), before, "no profile or consent changes");
+      const expected = { "review-confirm": "HELD", "review-welcome": "HELD", "review-campaign": "HELD",
+        "old-held": "HELD", "review-stock": "PENDING", "review-sms": "PENDING", ordinary: "SENT" };
+      assert.deepEqual(await h.statuses(), expected);
+      const emails = await prisma.marketingMessage.findMany({ where: { shop, status: "HELD" } });
+      assert.ok(emails.every(m => m.attempts === 0 && !m.attemptedAt && !m.providerId && !m.sentAt));
+      assert.equal(emails.find(m => m.key === "old-held")?.error, null, "the backlog hold stays separate");
+      assert.equal((await prisma.marketingCampaign.findUniqueOrThrow({ where: { id: campaign.id } })).status,
+        "COMPLETED", "individual review exclusions do not keep later campaigns open forever");
+      await prisma.marketingResource.update({ where: { id: review.id }, data: { enabled: false } });
+      await holdReviewQueue(prisma);
+      await h.worker.runMarketing();
+      assert.deepEqual(await h.statuses(), expected, "review clear does not automatically resend older email");
+      await assertShopifyTestAllowed(prisma, contact);
+      assert.deepEqual(delivered, [other.email]);
+    })));
+
+  test("Marketing review added during email preparation prevents provider handoff", async () =>
+    isolated(context(), "handoff-review", h => simulatedDelivery(h, async ({ delivered, queue, onClaim }) => {
+      const id = await queue(h.contact.id, "review-after-claim", h.orderAt);
+      onClaim(async () => {
+        await h.prisma.marketingResource.create({ data: {
+          shop: h.shop, kind: "MARKETING_REVIEW", key: h.contact.id, name: "Review", enabled: true, data: {},
+        } });
+      });
+      await h.worker.runMarketing(id);
+      const held = await h.prisma.marketingMessage.findUniqueOrThrow({ where: { id } });
+      assert.equal(held.status, "HELD");
+      assert.equal(held.attempts, 1);
+      assert.equal(held.providerId, null);
+      assert.deepEqual(delivered, []);
+    })));
+
+  test("Marketing confirmation rechecks the mailbox proof and current opt-out at handoff", async () =>
+    isolated(context(), "handoff-confirm", h => simulatedDelivery(h, async ({ delivered, onClaim }) => {
+      const { newConfirmation } = await import("../lib/marketing/confirmation");
+      const { prisma, shop, email, contact } = h;
+      const profileId = contact.id, session = "proof-changed", proof = newConfirmation();
+      const expiresAt = new Date(Date.now() + 600000).toISOString();
+      const optOutAt = new Date(Date.now() - 90000);
+      const where = { profileId_channel: { profileId, channel: "EMAIL" } };
+      await prisma.marketingConsent.update({ where, data: {
+        status: "UNSUBSCRIBED", suppressed: true, source: "unsubscribe-link", occurredAt: optOutAt,
+      } });
+      await prisma.marketingResource.createMany({ data: [
+        { shop, kind: "SIGNUP", key: session, name: "Signup", data: {
+          profileId, email, version: 2, purpose: "resubscribe", priorOptOutAt: optOutAt.toISOString(), confirmed: false, expiresAt,
+        } },
+        { shop, kind: "CONFIRMATION", key: proof.hash, name: "Proof", data: { session, email, expiresAt } },
+      ] });
+      const confirmation = await prisma.marketingMessage.create({ data: {
+        shop, profileId, key: "confirmation:" + session, flowKey: "email-confirmation", channel: "EMAIL",
+        subject: "Confirm signup", dueAt: h.orderAt,
+        content: h.store.json({ ...defaultContent, url: "https://app.example/api/marketing/confirm?token=" + proof.token }),
+      } });
+      onClaim(async () => {
+        await prisma.marketingConsent.update({ where, data: { occurredAt: new Date() } });
+      });
+      await h.worker.runMarketing(confirmation.id);
+      const stopped = await prisma.marketingMessage.findUniqueOrThrow({ where: { id: confirmation.id } });
+      assert.equal(stopped.attempts, 1, stopped.error ?? "confirmation was never claimed");
+      assert.equal(stopped.status, "CANCELLED");
+      assert.match(stopped.error || "", /Confirmation expired/);
+      assert.equal(stopped.providerId, null);
+      assert.deepEqual(delivered, []);
+    })));
+
   test("Split contacts worker: only the disputed recipient is deferred, including a conflict arriving at handoff", async () =>
     isolated(context(), "worker", h => simulatedDelivery(h, async ({ delivered, queue, conflict, onClaim }) => {
       const other = await h.prisma.marketingProfile.create({ data: {

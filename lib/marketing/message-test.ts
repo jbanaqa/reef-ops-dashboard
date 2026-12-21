@@ -6,6 +6,7 @@ import { emailBacklogCutoff } from "./backlog-hold";
 import { setup } from "./delivery";
 import { validateFlow, type FlowConfig } from "./flow-config";
 import { assertShopifyTestAllowed } from "./inbox-safety";
+import { isMarketingEmailHeld, MARKETING_REVIEW_HOLD } from "./marketing-review";
 import { scopedMarketingSettings as marketingSettings } from "./settings";
 import { atomic, json, record, shop, type Tx } from "./store";
 import { welcomeAudienceBlock, type WelcomeRun } from "./welcome";
@@ -109,6 +110,8 @@ export async function messageTestState(
   if (!context) return { testScoped: false };
   if (m.status !== "PENDING" || m.attempts !== 0)
     return { testScoped: true };
+  if (await isMarketingEmailHeld(tx, m.profileId))
+    return { testScoped: true, testActions: { canSendNow: false, reason: MARKETING_REVIEW_HOLD, canCancel: true } };
   if (!context.flow.enabled || !context.config.reviewed)
     return {
       testScoped: true,

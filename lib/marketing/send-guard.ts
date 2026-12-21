@@ -1,4 +1,6 @@
-import { atomic, shop } from "./store";
+import { atomic, shop, type Tx } from "./store";
+import { holdForReview } from "./marketing-review";
+import { canConfirmEmailResubscription, confirmationHash } from "./confirmation";
 import { shopifyHold } from "./inbox-safety";
 import { emailBacklogCutoff } from "./backlog-hold";
 import { eligible } from "./rules";
@@ -20,6 +22,45 @@ type Handoff = {
   cartBuyerCheck?: CartBuyerCheck | null;
 };
 
+/** The one-time proof and the current recipient must still match on handoff.
+ * Confirmation is not blanket permission to contact suppressed customers. */
+export async function confirmationCanSend(tx: Tx, m: {
+  key: string; profileId: string; channel: string; content: unknown; createdAt: Date;
+  profile: { email: string | null };
+}, consent?: NonNullable<Parameters<typeof canConfirmEmailResubscription>[0]> & { occurredAt: Date }) {
+  if (m.channel !== "EMAIL" || !m.profile.email || !m.key.startsWith("confirmation:")) return false;
+  const session = m.key.slice("confirmation:".length);
+  let hash: string;
+  try {
+    const url = new URL((m.content as { url: string }).url);
+    hash = confirmationHash(url.searchParams.get("token") || "");
+  } catch {
+    return false;
+  }
+  const rows = await tx.marketingResource.findMany({
+    where: { shop: shop(), OR: [{ kind: "SIGNUP", key: session }, { kind: "CONFIRMATION", key: hash }] },
+    select: { kind: true, data: true },
+  });
+  const signup = rows.find(row => row.kind === "SIGNUP")?.data as {
+    version: number; confirmed: boolean; expiresAt: string; purpose?: string;
+    profileId: string; email?: string; priorOptOutAt?: string;
+  } | undefined;
+  const proof = rows.find(row => row.kind === "CONFIRMATION")?.data as
+    { session: string; expiresAt: string; email: string } | undefined;
+  if (!signup || signup.version !== 2 || signup.confirmed !== false ||
+      signup.profileId !== m.profileId || (signup.email !== undefined && signup.email !== m.profile.email) ||
+      !proof || proof.session !== session || proof.email !== m.profile.email ||
+      !(Date.parse(proof.expiresAt) > Date.now() && Date.parse(signup.expiresAt) > Date.now()))
+    return false;
+  if (signup.purpose === "resubscribe")
+    return !!consent && canConfirmEmailResubscription(consent) &&
+      (signup.priorOptOutAt === undefined
+        ? consent.occurredAt <= m.createdAt
+        : signup.priorOptOutAt === consent.occurredAt.toISOString());
+  if (consent?.suppressed || consent?.status === "UNSUBSCRIBED") return false;
+  return consent?.status !== "SUBSCRIBED" || !(await masterAudienceAllows(tx, shop(), m.profileId));
+}
+
 /** Final authorization uses only fresh local state. No remote preparation follows it. */
 export async function authorizeDelivery(handoff: Handoff): Promise<boolean> {
   return atomic(async tx => {
@@ -35,6 +76,7 @@ export async function authorizeDelivery(handoff: Handoff): Promise<boolean> {
       await tx.marketingMessage.update({ where: { id: m.id }, data: { status: "HELD" } });
       return false;
     }
+    if (await holdForReview(tx, m)) return false;
     const cart = handoff.cartRun;
     const stop = async (reason: string, terminal = true, until = new Date(Date.now() + 900000)) => {
       if (terminal && cart && m.channel === "EMAIL" && reason !== CART_FINAL_OFFER_DISABLED) await cancelCart(tx, cartRunKey(m.key), reason);
@@ -48,6 +90,8 @@ export async function authorizeDelivery(handoff: Handoff): Promise<boolean> {
     if (!recipient || recipient !== handoff.recipient) return stop("Recipient identity changed during preparation");
     const verification = m.flowKey === "email-confirmation", staff = m.flowKey === "low-stock";
     const consent = m.profile.consents.find(c => c.channel === m.channel);
+    if (verification && !await confirmationCanSend(tx, m, consent))
+      return stop("Confirmation expired, consumed, or suppressed");
     if (!verification && (consent?.suppressed || consent?.status === "UNSUBSCRIBED"))
       return stop("Customer opted out or is suppressed");
     const audience = m.campaign ? await resolveCampaignAudience(tx, m.campaign.audience) : null;
