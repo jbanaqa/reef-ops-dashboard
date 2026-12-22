@@ -24,6 +24,8 @@ function assertHeading(doc: Document, underFifty: boolean) {
   assert.equal(heading.textContent!.trim(), "");
   assert.equal(heading.querySelectorAll("img").length, 1);
   const image = heading.querySelector("img")!;
+  assert.equal(image.style.whiteSpace, "nowrap");
+  assert.equal(image.style.maxHeight, "54px");
   assert.equal(image.alt, underFifty ? "Reefmas steals under $50" : "More Reefmas finds");
   const file = underFifty ? "last-call-steals-v1.png" : "last-call-more-v1.png";
   assert.equal(new URL(image.src, origin).pathname, "/api/marketing/reefmas-assets/" + file);

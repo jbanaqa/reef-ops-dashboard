@@ -176,7 +176,7 @@ export function renderLastCallEmail(c: Content, options: Options) {
       ${feature(hero, options.assetBaseUrl)}
       <tr><td align="center" style="padding:4.6% 4% 3.5%">
         <div class="lc-grid-title" role="heading" aria-level="2" style="white-space:nowrap;color:${red};line-height:0">
-          <img width="626" src="${e(base + grid.file)}" alt="${e(grid.text)}" style="border:0;display:block;width:100%;max-width:626px;height:auto;white-space:nowrap;font:800 13px/1.3 Arial,sans-serif;text-transform:uppercase;color:${red}">
+          <img width="626" src="${e(base + grid.file)}" alt="${e(grid.text)}" style="border:0;display:block;width:100%;max-width:626px;height:auto;max-height:54px;white-space:nowrap;font:800 13px/1.3 Arial,sans-serif;text-transform:uppercase;color:${red}">
         </div>
       </td></tr>
       ${pair(first, second, options.assetBaseUrl)}${pair(third, fourth, options.assetBaseUrl)}${last(end, options.assetBaseUrl)}
