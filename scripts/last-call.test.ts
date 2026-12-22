@@ -97,9 +97,27 @@ test("Last Call sends sale CTA before deadline, accessible public assets, produc
   assert.equal(attachments, undefined);
   assert.ok(Buffer.byteLength(html) < 90 * 1024);
   assert.doesNotMatch(html, /<script|<video|<iframe|data:image|snowglobe-photo|reefmas-photo/i);
-  assert.equal(doc.querySelector('meta[name="color-scheme"]')?.getAttribute("content"), "light dark");
-  assert.match(html, /prefers-color-scheme:\s*dark/);
-  assert.match(html, /\[data-ogsc\]/);
+  // Gmail's inversion opt-out is a lowercase meta value. The CSS root and
+  // media rules independently opt capable clients into the custom palette.
+  for (const key of ["color-scheme", "supported-color-schemes"]) {
+    const tags = doc.head.querySelectorAll(`meta[name="${key}"]`);
+    assert.equal(tags.length, 1);
+    assert.equal(tags[0].getAttribute("content"), "light only");
+  }
+  const css = [...doc.head.querySelectorAll("style")].map(s => s.textContent).join("\n");
+  assert.ok(css.length < 16_384);
+  assert.match(css, /:root\s*\{color-scheme:\s*light dark/);
+  assert.match(css, /prefers-color-scheme:\s*dark/);
+  assert.match(css, /\[data-ogsc\]/);
+  assert.match(css, /\[data-ogsb\]/);
+  // Under forced inversion a gradient can stay bright as its text turns
+  // white. Only the transparent logo requires an always-dark backdrop.
+  for (const selector of [".lc-band", ".lcf-offer", ".lcf-stub", ".lcf-cta", ".lc-cta", ".lc-sale"]) {
+    const element = doc.querySelector<HTMLElement>(selector)!;
+    assert.ok(element.style.backgroundColor && element.style.color, selector);
+    assert.doesNotMatch(element.getAttribute("style")!, /gradient\(/, selector);
+  }
+  assert.match(doc.querySelector("img")!.closest("td")!.getAttribute("style")!, /linear-gradient/);
   const saleCTA = [...doc.links].find(a => /shop the reefmas sale/i.test(a.textContent!));
   assert.equal(saleCTA?.href, REEFMAS_SALE);
   const visible = doc.body.textContent!.replace(/\s+/g, " ");

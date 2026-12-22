@@ -37,9 +37,7 @@ function darkRules(outlook: boolean) {
   }).join("\n");
 }
 
-export const closingStyles = `<style>@media (prefers-color-scheme:dark){${darkRules(false)}}</style>
-<style>${darkRules(true)}</style>
-<style>
+export const closingStyles = `<style>
   @media only screen and (min-width:601px){
     .lcf-offerline{font-size:34px!important}
     .lcf-only{font-size:18px!important}
@@ -73,7 +71,9 @@ export const closingStyles = `<style>@media (prefers-color-scheme:dark){${darkRu
     .lcf-fine{font-size:11px!important}
     .lcf-only{font-size:10px!important}
   }
-</style>`;
+</style>
+<style>@media (prefers-color-scheme:dark){${darkRules(false)}}</style>
+<style>${darkRules(true)}</style>`;
 
 function reward(base: string, value: 50 | 100) {
   const src = base + "/api/marketing/reefmas-assets/reward-" + value + "-v1.jpg";
@@ -95,11 +95,11 @@ export function lastCallClosing({ assetBaseUrl, organizationName, address, unsub
   return `<tr><td align="center" class="lcf-ice" bgcolor="#e1f1fe" style="background-color:#e1f1fe;border-top:1px solid #bdd9ec;border-bottom:1px solid #bdd9ec;padding:36px 4% 18px">
     <table ${table} style="table-layout:fixed;border-collapse:separate;border-radius:14px;box-shadow:0 5px 10px #051d4930">
       <tr>
-        <td width="54%" align="center" valign="middle" bgcolor="#062652" class="lcf-offer" style="padding:30px 0;border-radius:14px 0 0 14px;background-color:#062652;background-image:linear-gradient(125deg,#104676,#031b40);color:#fff;box-shadow:inset 0 0 0 5px #062652,inset 0 0 0 6px #f2c574">
-          <div class="lcf-offerline" style="font:700 17px/1 BoldCA,Arial,sans-serif;text-transform:uppercase;letter-spacing:-.025em">Extra <span class="lcf-gold" style="font-size:1.14em;color:#ffdb75">20%</span> off</div>
+        <td width="54%" align="center" valign="middle" bgcolor="#062652" class="lcf-offer" style="padding:30px 0;border-radius:14px 0 0 14px;background-color:#062652;color:#fff;box-shadow:inset 0 0 0 5px #062652,inset 0 0 0 6px #f2c574">
+          <div class="lcf-offerline" style="font:700 17px/1 BoldCA,Arial,sans-serif;text-transform:uppercase;letter-spacing:-.025em">Extra <span class="lcf-gold" style="font-size:1.14em;color:#ffebaa">20%</span> off</div>
           <div class="lcf-only" style="font:700 10px/1.2 ${sans};margin-top:6px">Macroalgae &amp; WYSIWYG only</div>
         </td>
-        <td width="46%" align="center" valign="middle" bgcolor="#ffdc82" class="lcf-stub" style="padding:30px 0;border-radius:0 14px 14px 0;background-color:#ffdc82;background-image:linear-gradient(125deg,#ffce65,#ffeda9,#ffd574);color:#082b50;border-left:2px dashed #fff5ca;box-shadow:inset 0 0 0 5px #ffdc82,inset 0 0 0 6px #e5b95d">
+        <td width="46%" align="center" valign="middle" bgcolor="#ffe198" class="lcf-stub" style="padding:30px 0;border-radius:0 14px 14px 0;background-color:#ffe198;color:#051c35;border-left:2px dashed #fff5ca;box-shadow:inset 0 0 0 5px #ffdc82,inset 0 0 0 6px #e5b95d">
           <div class="lcf-label" style="font:850 12px/1.1 ${sans};letter-spacing:.17em;text-transform:uppercase">Use code</div>
           <strong class="lcf-code" style="display:block;margin-top:6px;font:700 16px/1.1 Tall,Arial,sans-serif;letter-spacing:-.01em;user-select:all">DECKMYTANK</strong>
         </td>
@@ -119,11 +119,11 @@ export function lastCallClosing({ assetBaseUrl, organizationName, address, unsub
       ${reward(assetBaseUrl, 50)}<td width="4%"></td>${reward(assetBaseUrl, 100)}
     </tr></table>
     <div class="lcf-fine lcf-note" style="text-wrap:balance;font:550 13px/1.4 ${sans};margin-top:16px;color:#365149">${giftTerms}</div>
-    <a class="lcf-cta" href="${REEFMAS_SALE}" style="display:inline-block;margin-top:27px;padding:14px 19px;color:#fff;background-color:#b60a1e;background-image:linear-gradient(#cf1524,#aa0219);border-radius:60px;border-bottom:3px solid #7a0413;text-decoration:none;font:750 16px/1.12 ${sans}">Shop all Reefmas deals &nbsp;→</a>
+    <a class="lcf-cta" href="${REEFMAS_SALE}" style="display:inline-block;margin-top:27px;padding:14px 19px;color:#fff;background-color:#b60a1e;border-radius:60px;border-bottom:3px solid #7a0413;text-decoration:none;font:750 16px/1.12 ${sans}">Shop all Reefmas deals &nbsp;→</a>
   </td></tr>
   <tr><td align="center" bgcolor="#00352f" class="lcf-footer" style="color:#daeee7;background-color:#00352f;border-top:3px solid #d6a654;text-align:center;font:500 14px/1.45 ${sans};padding:28px 20px 21px">
     <div class="lcf-name lcf-nav" style="font:750 18px/1.2 ${serif};letter-spacing:-.025em;color:#fff9e8">${star}${e(organizationName)}${star}</div>
-    ${address ? `<div style="margin-top:8px">${e(address)}</div>` : ""}
+    ${address ? `<div class="lcf-address" style="margin-top:8px">${e(address)}</div>` : ""}
     <div style="margin-top:7px">${nav(shop, "Visit our store")}${star}${nav(unsubscribe, "Unsubscribe")}</div>
   </td></tr>`;
 }
