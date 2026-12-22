@@ -46,7 +46,6 @@ export function lastCallStyles(base: string, brand: string) {
   .lc-now.lc-long{font-size:48px!important}
   .lc-save{font-size:24px!important}
   .lc-feature-detail{font-size:19px!important;padding:7px 0 16px!important}
-  .lc-grid-title{font-size:42px!important}
   .lc-name{font-size:26px!important}
   .lc-detail{font-size:17px!important}
   .lc-price{font-size:34px!important;padding:9px 0 15px!important}
@@ -59,7 +58,6 @@ export function lastCallStyles(base: string, brand: string) {
     .lc-now.lc-long{font-size:7.4vw!important}
     .lc-save{font-size:4vw!important}
     .lc-feature-detail{font-size:3.5vw!important;padding:1.2vw 0 2.8vw!important}
-    .lc-grid-title{font-size:24px!important;font-size:6.35vw!important}
     .lc-name{font-size:17px!important;font-size:4.08vw!important}
     .lc-detail{font-size:12px!important;font-size:3.16vw!important;padding-top:1.4vw!important}
     .lc-price{font-size:21px!important;font-size:5.55vw!important;padding:1.6vw 0 2.45vw!important}

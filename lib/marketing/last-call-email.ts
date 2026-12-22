@@ -19,7 +19,8 @@ const paper = "#fff5df";
 
 function heading(items: Pick[]) {
   return items.length === 5 && items.every(p => cents(p.salePrice) > 0 && cents(p.salePrice) < 5000)
-    ? "Five Reefmas finds under $50" : "More Reefmas finds";
+    ? { text: "Reefmas steals under $50", file: "last-call-steals-v1.png" }
+    : { text: "More Reefmas finds", file: "last-call-more-v1.png" };
 }
 
 function savings(p: Pick) {
@@ -42,7 +43,7 @@ export function lastCallPlainText(c: Content, unsubscribe: string, address: stri
   return [
     "Last Call for Reefmas", shop + " " + REEFMAS_SALE, label,
     ...picks.flatMap((p, index) => [
-      index === 1 && heading(picks.slice(1)),
+      index === 1 && heading(picks.slice(1)).text,
       [p.title, details(p, index === 0), p.salePrice, savings(p) && "Was " + p.compareAtPrice, savings(p), p.url].filter(Boolean).join(" · "),
     ]),
     lastCallClosingText({ unsubscribe, address: c.reefmas?.showPostalAddress ? address : "", organizationName }),
@@ -146,6 +147,9 @@ export function renderLastCallEmail(c: Content, options: Options) {
   const picks = c.reefmas?.products ?? [];
   if (picks.length !== 6) throw new Error("Choose six products for Last Call for Reefmas.");
   const [hero, first, second, third, fourth, end] = picks;
+  // A single responsive wordmark keeps the title on one line even when
+  // mobile clients replace the font or strip the entire style block.
+  const grid = heading(picks.slice(1));
   // Gmail mobile uses lowercase meta values to skip automatic inversion.
   // Keep the same palette in mail clients that support CSS overrides.
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -170,7 +174,11 @@ export function renderLastCallEmail(c: Content, options: Options) {
       </td></tr>
       <tr><td align="center" class="lc-band" bgcolor="#ffda7a" style="padding:2.35% 0;color:#063828;background-color:#ffda7a;font:800 13px/1.13 Tall,Arial,sans-serif;text-transform:uppercase;letter-spacing:.045em">✦ &nbsp; ${label} &nbsp; ✦</td></tr>
       ${feature(hero, options.assetBaseUrl)}
-      <tr><td align="center" class="lc-grid-title" style="padding:5.2% 2% 4%;font:900 20px/1.1 ${display};letter-spacing:-.025em;text-transform:uppercase;color:${red}">${heading(picks.slice(1))}</td></tr>
+      <tr><td align="center" style="padding:4.6% 4% 3.5%">
+        <div class="lc-grid-title" role="heading" aria-level="2" style="white-space:nowrap;color:${red};line-height:0">
+          <img width="626" src="${e(base + grid.file)}" alt="${e(grid.text)}" style="border:0;display:block;width:100%;max-width:626px;height:auto;white-space:nowrap;font:800 13px/1.3 Arial,sans-serif;text-transform:uppercase;color:${red}">
+        </div>
+      </td></tr>
       ${pair(first, second, options.assetBaseUrl)}${pair(third, fourth, options.assetBaseUrl)}${last(end, options.assetBaseUrl)}
       ${lastCallClosing({...options,address:c.reefmas?.showPostalAddress ? options.address : ""})}
     </table>

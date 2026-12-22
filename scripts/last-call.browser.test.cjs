@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 // Exercise only a local fixture. Every network request is intercepted.
 const assert = require("node:assert/strict");
+const path = require("node:path");
 const { build } = require("esbuild");
 const { chromium } = require("playwright");
 const picks = require("../lib/marketing/last-call-products.json");
@@ -46,6 +47,9 @@ const data = {
       const url = new URL(request.url());
       const brand = url.searchParams.get("brand");
       if (request.method() === "GET") {
+        const heading = url.pathname.match(/^\/api\/marketing\/reefmas-assets\/(last-call-(?:steals|more)-v1\.png)$/);
+        if (url.origin === origin && heading)
+          return route.fulfill({ contentType: "image/png", path: path.join(__dirname, "../public/reefmas", heading[1]) });
         if (request.resourceType() === "image" && (url.origin === origin || url.origin === "https://cdn.shopify.com"))
           return route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"/>' });
         if (request.resourceType() === "font") return route.abort();
@@ -88,6 +92,23 @@ const data = {
     const editor = page.getByRole("dialog", { name: "Email editor" });
     const list = editor.getByRole("list", { name: "Selected products" });
     const preview = editor.frameLocator("iframe");
+    async function assertHeading(label) {
+      // Fonts are blocked by the fixture. Use the real title PNG to catch
+      // wrapping, clipping or horizontal overflow in both preview sizes.
+      const image = preview.locator(".lc-grid-title").getByAltText(label, { exact: true });
+      await image.waitFor();
+      const fits = await image.evaluate(async img => {
+        await img.decode();
+        const title = img.closest(".lc-grid-title");
+        const outer = title.getBoundingClientRect();
+        const box = img.getBoundingClientRect();
+        return getComputedStyle(title).whiteSpace === "nowrap" &&
+          box.left >= 0 && box.right <= innerWidth + 1 && box.left >= outer.left - 1 &&
+          box.right <= outer.right + 1 && box.height > 0 && box.width > box.height * 6 &&
+          Math.abs(box.height - box.width * img.naturalHeight / img.naturalWidth) < 1;
+      });
+      assert.ok(fits, label + " must fit on one line without distortion");
+    }
     async function assertPhotos(featured, gridItem, discount) {
       const photo = preview.locator('.lc-feature img[src^="' + featured.image + '"]');
       await photo.waitFor();
@@ -140,7 +161,7 @@ const data = {
       assert.match(featured, /Snow Cloves/);
       assert.match(featured, /Only 2 left/);
       assert.doesNotMatch(featured, /Torch|Candy Cane|\$158\.99/);
-      assert.doesNotMatch(await preview.locator(".lc-grid-title").textContent(), /under \$50/i);
+      await assertHeading("More Reefmas finds");
       assert.match(await preview.locator(".lcf-footer").textContent(), /123 Ocean Avenue/);
     }
 
@@ -152,7 +173,11 @@ const data = {
     await template.selectOption(preset);
     await button(page, "Edit email and preview").click();
     await assertPhotos(picks[0], picks[1], 25);
+    await assertHeading("Reefmas steals under $50");
     await assertConsistentColors();
+    await button(editor, "Mobile").click();
+    await assertHeading("Reefmas steals under $50");
+    await button(editor, "Desktop").click();
     await button(editor, "Products").click();
     assert.equal(await list.getByRole("button", { name: /^Replace / }).count(), 6);
     await button(list, "Move " + picks[0].title + " down").click();

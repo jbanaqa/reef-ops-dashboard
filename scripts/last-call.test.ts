@@ -17,6 +17,18 @@ const torchGif = "last-call-torch-v1.gif";
 const draft = () => structuredClone(lastCallCampaignTemplate.content);
 const preview = (source: Content) => new JSDOM(render(source, unsubscribe, address)).window.document;
 
+function assertHeading(doc: Document, underFifty: boolean) {
+  const heading = doc.querySelector<HTMLElement>('.lc-grid-title[role="heading"][aria-level="2"]')!;
+  assert.ok(heading);
+  assert.equal(heading.style.whiteSpace, "nowrap");
+  assert.equal(heading.textContent!.trim(), "");
+  assert.equal(heading.querySelectorAll("img").length, 1);
+  const image = heading.querySelector("img")!;
+  assert.equal(image.alt, underFifty ? "Reefmas steals under $50" : "More Reefmas finds");
+  const file = underFifty ? "last-call-steals-v1.png" : "last-call-more-v1.png";
+  assert.equal(new URL(image.src, origin).pathname, "/api/marketing/reefmas-assets/" + file);
+}
+
 function assertFeature(image: HTMLImageElement, original: string) {
   const url = new URL(image.src);
   assert.equal(url.searchParams.get("width"), "616");
@@ -50,7 +62,7 @@ test("Last Call uses saved Shopify photos through reorder, replacement and save"
   assert.equal(torch.id, "gid://shopify/ProductVariant/36290478637216");
   assert.equal(content(source).reefmas?.edition, "last-call");
   const initial = preview(source);
-  assert.match(initial.querySelector(".lc-grid-title")!.textContent!, /five reefmas finds under \$50/i);
+  assertHeading(initial, true);
   assertFeature(initial.querySelector<HTMLImageElement>(".lc-feature img")!, torch.image!);
   assertGrid(initial, picks, [25, 50, 50, 45, 70]);
   assert.doesNotMatch(initial.body.innerHTML, /\.gif\b/i);
@@ -60,7 +72,7 @@ test("Last Call uses saved Shopify photos through reorder, replacement and save"
   assert.deepEqual(saved.reefmas, source.reefmas);
   assert.deepEqual(content(saved), saved);
   const moved = preview(saved);
-  assert.doesNotMatch(moved.querySelector(".lc-grid-title")!.textContent!, /under \$50/i);
+  assertHeading(moved, false);
   const feature = moved.querySelector<HTMLImageElement>(".lc-feature img")!;
   assert.equal(feature.closest("a")?.href, picks[0].url);
   assertFeature(feature, picks[0].image!);
@@ -80,10 +92,10 @@ test("Last Call uses saved Shopify photos through reorder, replacement and save"
   assert.equal(last.querySelector("a")!.href, picks[5].url);
   assert.match(last.textContent!, /Replacement <Torch> & friends/);
   assert.doesNotMatch(last.textContent!, /Only 7|\$106|\$264\.99|\$158\.99/i);
-  assert.doesNotMatch(replaced.querySelector(".lc-grid-title")!.textContent!, /under \$50/i);
+  assertHeading(replaced, false);
   assert.ok(!replaced.body.innerHTML.includes(torchGif));
   picks[5].salePrice = "$49.99";
-  assert.match(preview(source).querySelector(".lc-grid-title")!.textContent!, /under \$50/i);
+  assertHeading(preview(source), true);
   picks[5].id = torch.id;
   assert.throws(() => content(source), /matching Shopify variant/);
   picks[5].id = "gid://shopify/ProductVariant/777";
@@ -146,6 +158,8 @@ test("Last Call sends sale CTA before deadline, accessible public assets, produc
   assert.match(edges, /border[-\w]*:[^;]*dashed/);
   assert.match(edges, /border[-\w]*:[^;]*solid/);
   assert.ok(text.includes("Shop the Reefmas sale " + REEFMAS_SALE));
+  assertHeading(doc, true);
+  assert.match(text, /Reefmas steals under \$50/i);
   assert.ok(text.includes("DECKMYTANK"));
   for (const product of source.reefmas.products) {
     assert.ok(text.includes(product.url));
@@ -170,7 +184,25 @@ test("Last Call sends sale CTA before deadline, accessible public assets, produc
   const compact = message();
   assert.ok(!(compact.html + compact.text).includes(address));
   assert.ok(compact.text.includes(unsubscribe));
+  source.reefmas.products[1].salePrice = "$50.00";
+  const fallback = message();
+  assertHeading(new JSDOM(fallback.html).window.document, false);
+  assert.match(fallback.text, /More Reefmas finds/i);
+  assert.doesNotMatch(fallback.text, /under \$50/i);
   assert.throws(() => runWithMarketingBrand("macroalgae-farms", message), /for Corals Anonymous/);
+});
+
+test("Both Last Call headings are served as wide, single-line PNGs", async () => {
+  for (const file of ["last-call-steals-v1.png", "last-call-more-v1.png"]) {
+    const response = await asset(new Request(origin + "/api/marketing/reefmas-assets/" + file), {
+      params: Promise.resolve({ file }),
+    });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("content-type"), "image/png");
+    const { format, width, height } = await sharp(Buffer.from(await response.arrayBuffer())).metadata();
+    assert.equal(format, "png");
+    assert.ok(width > 6 * height, file);
+  }
 });
 
 test("Older banner and Torch image URLs remain available to existing emails", async () => {
