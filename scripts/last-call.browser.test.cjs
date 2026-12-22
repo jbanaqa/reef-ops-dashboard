@@ -47,7 +47,7 @@ const data = {
       const url = new URL(request.url());
       const brand = url.searchParams.get("brand");
       if (request.method() === "GET") {
-        const heading = url.pathname.match(/^\/api\/marketing\/reefmas-assets\/(last-call-(?:steals|more)-v1\.png)$/);
+        const heading = url.pathname.match(/^\/api\/marketing\/reefmas-assets\/(last-call-(?:picks|more)-v1\.png)$/);
         if (url.origin === origin && heading)
           return route.fulfill({ contentType: "image/png", path: path.join(__dirname, "../public/reefmas", heading[1]) });
         if (request.resourceType() === "image" && (url.origin === origin || url.origin === "https://cdn.shopify.com"))
@@ -173,10 +173,10 @@ const data = {
     await template.selectOption(preset);
     await button(page, "Edit email and preview").click();
     await assertPhotos(picks[0], picks[1], 25);
-    await assertHeading("Reefmas steals under $50");
+    await assertHeading("Reefmas picks under $50");
     await assertConsistentColors();
     await button(editor, "Mobile").click();
-    await assertHeading("Reefmas steals under $50");
+    await assertHeading("Reefmas picks under $50");
     await button(editor, "Desktop").click();
     await button(editor, "Products").click();
     assert.equal(await list.getByRole("button", { name: /^Replace / }).count(), 6);

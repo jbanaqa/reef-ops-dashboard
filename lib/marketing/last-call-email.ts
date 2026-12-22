@@ -19,7 +19,7 @@ const paper = "#fff5df";
 
 function heading(items: Pick[]) {
   return items.length === 5 && items.every(p => cents(p.salePrice) > 0 && cents(p.salePrice) < 5000)
-    ? { text: "Reefmas steals under $50", file: "last-call-steals-v1.png" }
+    ? { text: "Reefmas picks under $50", file: "last-call-picks-v1.png" }
     : { text: "More Reefmas finds", file: "last-call-more-v1.png" };
 }
 

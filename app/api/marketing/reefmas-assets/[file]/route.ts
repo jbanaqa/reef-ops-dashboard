@@ -5,6 +5,7 @@ const mediaTypes = {
   "last-call-hero-v1.jpg": "image/jpeg",
   "last-call-hero-v2.jpg": "image/jpeg",
   "last-call-steals-v1.png": "image/png",
+  "last-call-picks-v1.png": "image/png",
   "last-call-more-v1.png": "image/png",
   "last-call-torch-v1.gif": "image/gif",
   "snow-hero-desktop-v1.jpg": "image/jpeg",

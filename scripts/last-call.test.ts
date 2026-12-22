@@ -26,8 +26,8 @@ function assertHeading(doc: Document, underFifty: boolean) {
   const image = heading.querySelector("img")!;
   assert.equal(image.style.whiteSpace, "nowrap");
   assert.equal(image.style.maxHeight, "54px");
-  assert.equal(image.alt, underFifty ? "Reefmas steals under $50" : "More Reefmas finds");
-  const file = underFifty ? "last-call-steals-v1.png" : "last-call-more-v1.png";
+  assert.equal(image.alt, underFifty ? "Reefmas picks under $50" : "More Reefmas finds");
+  const file = underFifty ? "last-call-picks-v1.png" : "last-call-more-v1.png";
   assert.equal(new URL(image.src, origin).pathname, "/api/marketing/reefmas-assets/" + file);
 }
 
@@ -161,7 +161,7 @@ test("Last Call sends sale CTA before deadline, accessible public assets, produc
   assert.match(edges, /border[-\w]*:[^;]*solid/);
   assert.ok(text.includes("Shop the Reefmas sale " + REEFMAS_SALE));
   assertHeading(doc, true);
-  assert.match(text, /Reefmas steals under \$50/i);
+  assert.match(text, /Reefmas picks under \$50/i);
   assert.ok(text.includes("DECKMYTANK"));
   for (const product of source.reefmas.products) {
     assert.ok(text.includes(product.url));
@@ -195,7 +195,7 @@ test("Last Call sends sale CTA before deadline, accessible public assets, produc
 });
 
 test("Both Last Call headings are served as wide, single-line PNGs", async () => {
-  for (const file of ["last-call-steals-v1.png", "last-call-more-v1.png"]) {
+  for (const file of ["last-call-picks-v1.png", "last-call-more-v1.png"]) {
     const response = await asset(new Request(origin + "/api/marketing/reefmas-assets/" + file), {
       params: Promise.resolve({ file }),
     });
