@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ReefIcon } from "./ReefIcon";
 import { WorkspaceSearch } from "./WorkspaceSearch";
-import { groups, marketing, overview, pages } from "./workspaces";
+import { groups, marketing, operations, overview, pages } from "./workspaces";
 
 function CoralMark() {
   return (
@@ -17,7 +17,7 @@ function CoralMark() {
   );
 }
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+export function AppShell({ children, scheduling = false }: { children: React.ReactNode; scheduling?: boolean }) {
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
   const [wide, setWide] = useState(false);
@@ -112,6 +112,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <div className="reef-subnav">{marketing.map(pageLink)}</div>
                 </details>
               ) : group.items.map(pageLink)}
+              {scheduling && group.items === operations && (
+                <a href="/scheduling" className="reef-nav-link" onClick={() => setMenuOpen(false)}>
+                  <ReefIcon name="scheduling" size={18} />
+                  <span>Scheduling</span>
+                </a>
+              )}
             </div>
           ))}
         </nav>

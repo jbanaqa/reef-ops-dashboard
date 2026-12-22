@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
+import { showScheduling } from "@/lib/scheduling-access";
 import "@fontsource-variable/geist";
 import "./globals.css";
 import "./workspace-shell.css";
@@ -9,11 +11,12 @@ export const metadata: Metadata = {
   description: "Internal Shopify operations platform for Corals Anonymous.",
 };
 
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  const scheduling = showScheduling({ headers: await headers() });
   return (
     <html lang="en" data-theme="light">
 
-      <body><AppShell>{children}</AppShell></body>
+      <body><AppShell scheduling={scheduling}>{children}</AppShell></body>
     </html>
   );
 }
