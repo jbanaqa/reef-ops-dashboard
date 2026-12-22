@@ -5,6 +5,7 @@ import "@fontsource-variable/geist";
 import "./globals.css";
 import "./workspace-shell.css";
 import { AppShell } from "./AppShell";
+import { SchedulingLink } from "./SchedulingLink";
 
 export const metadata: Metadata = {
   title: "Reef Ops | Corals Anonymous",
@@ -16,7 +17,10 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   return (
     <html lang="en" data-theme="light">
 
-      <body><AppShell scheduling={scheduling}>{children}</AppShell></body>
+      <body>
+        <AppShell>{children}</AppShell>
+        {scheduling && <SchedulingLink />}
+      </body>
     </html>
   );
 }
