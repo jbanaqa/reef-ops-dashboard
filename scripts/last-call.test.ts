@@ -17,7 +17,16 @@ const torchGif = "last-call-torch-v1.gif";
 const draft = () => structuredClone(lastCallCampaignTemplate.content);
 const preview = (source: Content) => new JSDOM(render(source, unsubscribe, address)).window.document;
 
-test("Last Call keeps the Torch animation with the exact variant through reorder, replacement and save", () => {
+function assertPhoto(image: HTMLImageElement, original: string, height: number) {
+  const url = new URL(image.src);
+  assert.equal(url.searchParams.get("width"), "616");
+  assert.equal(url.searchParams.get("height"), String(height));
+  assert.equal(url.searchParams.get("crop"), "center");
+  for (const key of ["width", "height", "crop"]) url.searchParams.delete(key);
+  assert.equal(url.href, original);
+}
+
+test("Last Call uses saved Shopify photos through reorder, replacement and save", () => {
   const source = draft();
   const picks = source.reefmas.products;
   const torch = picks[0];
@@ -25,7 +34,8 @@ test("Last Call keeps the Torch animation with the exact variant through reorder
   assert.equal(content(source).reefmas?.edition, "last-call");
   const initial = preview(source);
   assert.match(initial.querySelector(".lc-grid-title")!.textContent!, /five reefmas finds under \$50/i);
-  assert.match(initial.querySelector(".lc-feature img")!.getAttribute("src")!, /last-call-torch-v1\.gif$/);
+  assertPhoto(initial.querySelector<HTMLImageElement>(".lc-feature img")!, torch.image!, 616);
+  assert.doesNotMatch(initial.body.innerHTML, /\.gif\b/i);
 
   [picks[0], picks[5]] = [picks[5], picks[0]];
   const saved = content(source);
@@ -38,8 +48,9 @@ test("Last Call keeps the Torch animation with the exact variant through reorder
   for (const [i, row] of rows.entries()) {
     const image = row.querySelector("img")!;
     assert.equal(image.closest("a")?.href, picks[i].url);
-    assert.equal(image.src.endsWith(torchGif), i === 5);
+    assertPhoto(image, picks[i].image!, i === 0 || i === 5 ? 616 : 460);
   }
+  assert.doesNotMatch(moved.body.innerHTML, /\.gif\b/i);
 
   // A different variant on the same Shopify product must not inherit the single-polyp offer.
   picks[5] = {
@@ -101,8 +112,8 @@ test("Last Call sends sale CTA before deadline, accessible public assets, produc
     assert.ok([...doc.links].some(anchor => anchor.href === product.url));
   }
 
-  assert.equal(doc.querySelectorAll('img[src$=".gif"]').length, 1);
-  assert.equal(doc.querySelector(".lc-feature img")?.getAttribute("src"), origin + "/api/marketing/reefmas-assets/" + torchGif);
+  assert.doesNotMatch(html, /\.gif\b/i);
+  assertPhoto(doc.querySelector<HTMLImageElement>(".lc-feature img")!, source.reefmas.products[0].image!, 616);
   for (const image of doc.images) {
     const url = new URL(image.src);
     if (!url.pathname.startsWith("/api/marketing/reefmas-assets/")) continue;
@@ -110,12 +121,6 @@ test("Last Call sends sale CTA before deadline, accessible public assets, produc
     const file = url.pathname.split("/").at(-1)!;
     const response = await asset(new Request(image.src), { params: Promise.resolve({ file }) });
     assert.equal(response.status, 200, file);
-    if (file === torchGif) {
-      assert.equal(response.headers.get("content-type"), "image/gif");
-      const meta = await sharp(Buffer.from(await response.arrayBuffer()), { animated: true }).metadata();
-      assert.ok((meta.pages ?? 0) > 1);
-      assert.equal(meta.loop, 0);
-    }
   }
   assert.ok(visible.includes(address) && text.includes(address));
   assert.ok([...doc.links].some(link => link.href === unsubscribe && /unsubscribe/i.test(link.textContent!)));
@@ -125,4 +130,15 @@ test("Last Call sends sale CTA before deadline, accessible public assets, produc
   assert.ok(!(compact.html + compact.text).includes(address));
   assert.ok(compact.text.includes(unsubscribe));
   assert.throws(() => runWithMarketingBrand("macroalgae-farms", message), /for Corals Anonymous/);
+});
+
+test("Older Torch image URLs remain available to existing emails", async () => {
+  const response = await asset(new Request(origin + "/api/marketing/reefmas-assets/" + torchGif), {
+    params: Promise.resolve({ file: torchGif }),
+  });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("content-type"), "image/gif");
+  const meta = await sharp(Buffer.from(await response.arrayBuffer()), { animated: true }).metadata();
+  assert.ok((meta.pages ?? 0) > 1);
+  assert.equal(meta.loop, 0);
 });

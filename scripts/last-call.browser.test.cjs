@@ -88,7 +88,15 @@ const data = {
     const editor = page.getByRole("dialog", { name: "Email editor" });
     const list = editor.getByRole("list", { name: "Selected products" });
     const preview = editor.frameLocator("iframe");
-    const gif = 'img[src$="last-call-torch-v1.gif"]';
+    async function assertTorchPhoto(slot, height) {
+      const photo = preview.locator(slot + ' img[src^="' + picks[0].image + '"]');
+      await photo.waitFor();
+      const url = new URL(await photo.getAttribute("src"));
+      assert.equal(url.searchParams.get("width"), "616");
+      assert.equal(url.searchParams.get("height"), height);
+      assert.equal(url.searchParams.get("crop"), "center");
+      assert.equal(await preview.locator('img[src*=".gif" i]').count(), 0);
+    }
     async function openDraft(brand) {
       await page.goto(origin + "/?brand=" + brand);
       await button(page, "Edit").click();
@@ -97,7 +105,7 @@ const data = {
     }
     async function assertPreview() {
       await preview.locator('.lc-feature a[href="' + replacement.url + '"]').first().waitFor({ state: "attached" });
-      await preview.locator(".lc-pick " + gif).waitFor();
+      await assertTorchPhoto(".lc-pick", "460");
       assert.equal(await preview.locator(".lc-pick").count(), 5);
       const featured = await preview.locator(".lc-feature").textContent();
       assert.match(featured, /Snow Cloves/);
@@ -114,7 +122,7 @@ const data = {
     assert.equal(await option.textContent(), "Last Call for Reefmas");
     await template.selectOption(preset);
     await button(page, "Edit email and preview").click();
-    await preview.locator(".lc-feature " + gif).waitFor();
+    await assertTorchPhoto(".lc-feature", "616");
     await button(editor, "Products").click();
     assert.equal(await list.getByRole("button", { name: /^Replace / }).count(), 6);
     await button(list, "Move " + picks[0].title + " down").click();
@@ -136,7 +144,7 @@ const data = {
     await button(page, "Edit email and preview").click();
     await assertPreview();
     assert.deepEqual(errors, []);
-    console.log("Last Call editor passed brand isolation, six replace controls, featured swap, animation, save and reopen.");
+    console.log("Last Call editor passed brand isolation, six replace controls, featured swap, static photos, save and reopen.");
   } finally {
     await browser.close();
   }

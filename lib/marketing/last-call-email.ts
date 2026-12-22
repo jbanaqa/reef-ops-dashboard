@@ -48,15 +48,7 @@ export function lastCallPlainText(c: Content, unsubscribe: string, address: stri
   ].filter(Boolean).join("\n\n");
 }
 
-// Only this exact Shopify variant has approved footage. Never pass its GIF
-// through a thumbnail service, which would flatten the animation to one frame.
-function isTorch(p: Pick) {
-  return p.id === "gid://shopify/ProductVariant/36290478637216" &&
-    new URL(p.url).pathname === "/products/ny-knicks-indo-gold-torch-black-friday-steal";
-}
-
-function image(p: Pick, base: string, square: boolean) {
-  if (isTorch(p)) return base + "last-call-torch-v1.gif";
+function image(p: Pick, square: boolean) {
   const src = blackFridayShopifyPhoto(p.image || "");
   if (!src) return "";
   src.searchParams.set("width", "616");
@@ -79,10 +71,10 @@ function name(p: Pick) {
   return first ? e(first) + " <br>" + e(p.title.slice(first.length + 1)) : e(p.title);
 }
 
-function photo(p: Pick, base: string, square: boolean, feature = false) {
+function photo(p: Pick, square: boolean, feature = false) {
   const save = !feature && savings(p);
   return `<a href="${e(p.url)}" style="display:block;text-decoration:none;line-height:0;text-align:left">
-    <img class="lc-photo" src="${e(image(p, base, square))}" alt="${e(p.title)}" width="300" style="width:100%;height:auto;display:block;border:0;border-radius:10px;${feature ? "outline:2px solid #ffcf70;" : ""}color:${feature ? paper : pine};font:15px/1.2 ${sans}">
+    <img class="lc-photo" src="${e(image(p, square))}" alt="${e(p.title)}" width="300" style="width:100%;height:auto;display:block;border:0;border-radius:10px;${feature ? "outline:2px solid #ffcf70;" : ""}color:${feature ? paper : pine};font:15px/1.2 ${sans}">
     ${save ? `<span class="lc-badge" style="display:inline-block;vertical-align:top;margin-top:-34px;padding:8px 15px;background-color:${red};color:#fff;border-radius:0 10px 0 9px;font:800 16px/18px ${sans}">${e(save)}</span>` : ""}
   </a>`;
 }
@@ -91,11 +83,11 @@ function button(p: Pick, featured: boolean) {
   return `<a href="${e(p.url)}" class="lc-cta ${featured ? "lc-gold" : "lc-green"}" style="display:inline-block;text-decoration:none;background-color:${featured ? "#ffdb80" : pine};color:${featured ? "#093726" : "#fff"};border-radius:${featured ? "35px" : "9px"};font:800 19px/1.2 ${sans};padding:13px 8%;text-align:center">${e(p.button || "Shop now")}&nbsp;→</a>`;
 }
 
-function feature(p: Pick, base: string) {
+function feature(p: Pick) {
   const save = savings(p);
   return `<tr><td bgcolor="#003d32" class="lc-pine" style="padding:5% 4%;background-color:#003d32">
     <table ${table} class="lc-feature" style="table-layout:fixed"><tr>
-      <td width="48%" valign="middle" style="line-height:0">${photo(p, base, true, true)}</td>
+      <td width="48%" valign="middle" style="line-height:0">${photo(p, true, true)}</td>
       <td width="52%" align="center" valign="middle" style="padding:0 0 0 3%;overflow-wrap:anywhere;word-break:break-word">
         <a class="lc-hero-title lc-ivory" href="${e(p.url)}" style="display:block;font:810 34px/1.05 ${serif};color:#fff6df;text-decoration:none;letter-spacing:-.04em">${name(p)}</a>
         ${save ? `<div class="lc-was lc-ivory" style="margin-top:12px;color:#fff6df;font:550 22px/1.1 ${sans}"><s>${e(p.compareAtPrice!)}</s></div>` : ""}
@@ -123,12 +115,12 @@ function detail(p: Pick) {
 
 // Shared table rows let a longer replacement name or size expand without
 // pushing the two prices or buttons out of alignment.
-function pair(a: Pick, b: Pick, base: string) {
+function pair(a: Pick, b: Pick) {
   const row = (render: (p: Pick) => string, pad = "") =>
     `<tr>${[a, b].map((p, i) => `<td class="lc-pick-cell" align="center" valign="middle" width="50%" style="padding:${pad || "0"};${i ? "padding-left" : "padding-right"}:1.6%;overflow-wrap:anywhere;word-break:break-word">${render(p)}</td>`).join("")}</tr>`;
   return `<tr><td style="padding:0 4% 5%">
     <table ${table} style="table-layout:fixed">
-      ${row(p => `<table ${table} class="lc-pick"><tr><td style="font-size:0;line-height:0">${photo(p, base, isTorch(a) || isTorch(b))}</td></tr></table>`)}
+      ${row(p => `<table ${table} class="lc-pick"><tr><td style="font-size:0;line-height:0">${photo(p, false)}</td></tr></table>`)}
       ${row(title,"3% 0 0")}
       ${row(detail)}
       ${row(price)}
@@ -136,9 +128,9 @@ function pair(a: Pick, b: Pick, base: string) {
     </table></td></tr>`;
 }
 
-function last(p: Pick, base: string) {
+function last(p: Pick) {
   return `<tr><td style="padding:0 4% 6%"><table ${table} class="lc-pick" style="table-layout:fixed;border-top:1px solid #d1aa67"><tr>
-    <td width="48%" valign="middle" style="font-size:0;line-height:0;padding-top:5%">${photo(p, base, true)}</td>
+    <td width="48%" valign="middle" style="font-size:0;line-height:0;padding-top:5%">${photo(p, true)}</td>
     <td align="center" width="52%" valign="middle" style="padding:5% 0 0 3%;overflow-wrap:anywhere;word-break:break-word">
       ${title(p)}${detail(p)}${price(p)}${button(p,false)}
     </td>
@@ -169,9 +161,9 @@ export function renderLastCallEmail(c: Content, options: Options) {
         <a class="lc-sale" href="${REEFMAS_SALE}" style="display:inline-block;color:#073e30;background-color:#fff6db;border-radius:40px;text-decoration:none;font:850 24px/1.14 ${sans};padding:15px 8%;box-shadow:0 3px 0 #db973b">${shop} &nbsp;→</a>
       </td></tr>
       <tr><td align="center" class="lc-band lc-gold" bgcolor="#ffda7a" style="padding:2.35% 0;color:#063828;background-color:#ffda7a;background-image:linear-gradient(95deg,#efb64c,#fff0b1,#efb64c);font:800 26px/1.13 Tall,Arial,sans-serif;text-transform:uppercase;letter-spacing:.045em">✦ &nbsp; ${label} &nbsp; ✦</td></tr>
-      ${feature(hero,base)}
+      ${feature(hero)}
       <tr><td align="center" class="lc-grid-title" style="padding:5.2% 2% 4%;font:900 42px/1.1 ${display};letter-spacing:-.025em;text-transform:uppercase;color:${red}">${heading(picks.slice(1))}</td></tr>
-      ${pair(first, second, base)}${pair(third, fourth, base)}${last(end, base)}
+      ${pair(first, second)}${pair(third, fourth)}${last(end)}
       ${lastCallClosing({...options,address:c.reefmas?.showPostalAddress ? options.address : ""})}
     </table>
     <!--[if mso]></td></tr></table><![endif]-->

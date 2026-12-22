@@ -2,9 +2,9 @@
 
 ### Last Call for Reefmas — December 22, 2026
 
-Corals Anonymous campaign and template pickers include Last Call for Reefmas (`corals-reefmas-last-call`, edition `last-call`). Replace and reorder the six variants from Products. The first slot is featured. The Gold Torch GIF follows variant 36290478637216 through reordering and is served unmodified from the public Reefmas assets endpoint. Keep its URL and the matching Last Call hero available for older emails.
+Corals Anonymous campaign and template pickers include Last Call for Reefmas (`corals-reefmas-last-call`, edition `last-call`). Replace and reorder the six variants from Products. The first slot is featured. All six cards use the selected Shopify photos, including the static Gold Torch thumbnail. Reordering a card keeps its photo. Preserve the original asset URLs for older previews.
 
-The five-pick price heading updates with the chosen variants. Prices and available quantities reflect the last selection. Recheck them, the DECKMYTANK terms and the rewards deadline before scheduling. The footer uses the configured business address by default and the recipient unsubscribe URL. The design supports light and dark themes. Clients can override colors or display a still frame.
+The five-pick price heading updates with the chosen variants. Prices and available quantities reflect the last selection. Recheck them, the DECKMYTANK terms and the rewards deadline before scheduling. The footer uses the configured business address by default and the recipient unsubscribe URL. The design supports light and dark themes. Some email clients override colors.
 
 Verify with `npm run marketing:test`, `node scripts/last-call.browser.test.cjs` and `npm run build:check`. Deploy the dashboard and scheduled worker from the same revision. Installing the preset does not schedule a campaign or change sending settings.
 
