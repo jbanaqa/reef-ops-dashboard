@@ -1,0 +1,67 @@
+[
+  {
+    "id": "gid://shopify/ProductVariant/36290478637216",
+    "title": "NY Knicks Indo Gold Torch",
+    "variantLabel": "Single polyp",
+    "url": "https://coralsanonymous.com/products/ny-knicks-indo-gold-torch-black-friday-steal?variant=36290478637216",
+    "image": "https://cdn.shopify.com/s/files/1/0443/0689/0912/files/Neon_Tentacle_Coral_Close-Up-3.jpg?v=1792635740",
+    "salePrice": "$106",
+    "compareAtPrice": "$264.99",
+    "stockQuantity": 7,
+    "button": "Shop the Torch"
+  },
+  {
+    "id": "gid://shopify/ProductVariant/37309665804448",
+    "title": "Kryptonite Candy Cane",
+    "variantLabel": "Single polyp",
+    "url": "https://coralsanonymous.com/products/kryptonite-candy-cane-black-friday-steal?variant=37309665804448",
+    "image": "https://cdn.shopify.com/s/files/1/0443/0689/0912/files/P7233617.jpg?v=1753381224",
+    "salePrice": "$14.99",
+    "compareAtPrice": "$19.99",
+    "stockQuantity": 5,
+    "button": "Shop Candy Cane"
+  },
+  {
+    "id": "gid://shopify/ProductVariant/37763189899424",
+    "title": "Daisy Polyp Cloves",
+    "variantLabel": "½–1″ frag",
+    "url": "https://coralsanonymous.com/products/daisy-polyp-cloves?variant=37763189899424",
+    "image": "https://cdn.shopify.com/s/files/1/0443/0689/0912/files/P8197142.jpg?v=1787177897",
+    "salePrice": "$17.50",
+    "compareAtPrice": "$34.99",
+    "stockQuantity": 3,
+    "button": "Shop Cloves"
+  },
+  {
+    "id": "gid://shopify/ProductVariant/36106898604192",
+    "title": "Neon Green Hairy Mushroom",
+    "url": "https://coralsanonymous.com/products/neon-green-hairy-mushroom-special-deal?variant=36106898604192",
+    "image": "https://cdn.shopify.com/s/files/1/0443/0689/0912/files/corals-anonymous-rhodactis-default-title-neon-green-hairy-mushroom-40672623362274.jpg?v=1750138370",
+    "salePrice": "$22.50",
+    "compareAtPrice": "$44.99",
+    "stockQuantity": 4,
+    "button": "Shop Mushroom"
+  },
+  {
+    "id": "gid://shopify/ProductVariant/35826462687392",
+    "title": "Gold Sky Branching Hammer",
+    "variantLabel": "Single polyp",
+    "url": "https://coralsanonymous.com/products/gold-sky-branching-hammer?variant=35826462687392",
+    "image": "https://cdn.shopify.com/s/files/1/0443/0689/0912/files/PC093888.jpg?v=1796934902",
+    "salePrice": "$43.99",
+    "compareAtPrice": "$79.99",
+    "stockQuantity": 8,
+    "button": "Shop Gold Sky"
+  },
+  {
+    "id": "gid://shopify/ProductVariant/43125709668578",
+    "title": "Red & White Coco Worm",
+    "variantLabel": "Medium · 2–4″+",
+    "url": "https://coralsanonymous.com/products/red-and-white-coco-worm-special-deal?variant=43125709668578",
+    "image": "https://cdn.shopify.com/s/files/1/0443/0689/0912/files/P3292219.jpg?v=1774819703",
+    "salePrice": "$28.50",
+    "compareAtPrice": "$94.99",
+    "stockQuantity": 26,
+    "button": "Shop Coco Worm"
+  }
+]

@@ -49,10 +49,10 @@ function ProductThumbnail({ product }: { product: CampaignEmailProduct }) {
   return <img className="mk-bf-product-photo" width={40} height={40} alt="" loading="lazy" src={product.image} />;
 }
 
-type FixedGrid = "reefmas" | "macro-holiday" | "snowglobe";
+type FixedGrid = "reefmas" | "macro-holiday" | "snowglobe" | "last-call";
 
 function hasVariantChoices(grid?: FixedGrid) {
-  return grid === "macro-holiday" || grid === "snowglobe";
+  return grid === "macro-holiday" || grid === "snowglobe" || grid === "last-call";
 }
 
 function ProductSearch({ products, limit, onPick, showVariant, fixedGrid, currentSlot }: {
@@ -76,7 +76,7 @@ function ProductSearch({ products, limit, onPick, showVariant, fixedGrid, curren
     // the same Shopify product in two different positions.
     if (current === currentSlot) return current.url === product.url &&
       current.salePrice === product.salePrice && current.compareAtPrice === product.compareAtPrice &&
-      current.image === product.image;
+      current.image === product.image && current.stockQuantity === product.stockQuantity;
     return sameProduct(current, product);
   });
 
@@ -143,6 +143,7 @@ function ProductSearch({ products, limit, onPick, showVariant, fixedGrid, curren
               <strong>{product.title}</strong>
               {showVariant && product.variantLabel && <span>{product.variantLabel}</span>}
               {product.salePrice && <span>{product.salePrice}</span>}
+              {fixedGrid === "last-call" && product.stockQuantity != null && <span>{product.stockQuantity} in stock</span>}
               {variantChoices && <HolidayDiscount product={product} />}
             </div>
           </div>
@@ -232,7 +233,7 @@ export function BlackFridayProductPicker({ products, limit, onChange, editVarian
   const [replacing, setReplacing] = useState<number | null>(null);
   const [editingLabels, setEditingLabels] = useState<number | null>(null);
   const replaceButton = useRef<HTMLButtonElement>(null);
-  const holiday = fixedGrid === "macro-holiday";
+  const editLabels = fixedGrid === "macro-holiday" || fixedGrid === "last-call";
   const variantChoices = hasVariantChoices(fixedGrid);
   function updateProduct(index: number, patch: Partial<CampaignEmailProduct>) {
     onChange(products.map((current, position) => position === index ? { ...current, ...patch } : current));
@@ -254,9 +255,11 @@ export function BlackFridayProductPicker({ products, limit, onChange, editVarian
           {fixedGrid && <strong>{index + 1}</strong>}
           <ProductThumbnail product={product} />
           <div>
+            {fixedGrid === "last-call" && index === 0 && <span>Featured product</span>}
             <strong>{product.title}</strong>
             {fixedGrid && product.variantLabel && <span>{product.variantLabel}</span>}
             {product.salePrice && <span>{product.salePrice}</span>}
+            {fixedGrid === "last-call" && product.stockQuantity != null && <span>{product.stockQuantity} in stock</span>}
             {variantChoices && <HolidayDiscount product={product} />}
           </div>
         </div>
@@ -271,7 +274,7 @@ export function BlackFridayProductPicker({ products, limit, onChange, editVarian
         <div className="mk-campaign-builder-actions">
           <button type="button" aria-label={`Move ${product.title} up`} disabled={replacing !== null || editingLabels !== null || index === 0} onClick={() => onChange(move(products, index, -1))}>↑</button>
           <button type="button" aria-label={`Move ${product.title} down`} disabled={replacing !== null || editingLabels !== null || index === products.length - 1} onClick={() => onChange(move(products, index, 1))}>↓</button>
-          {holiday && <button type="button"
+          {editLabels && <button type="button"
             aria-label={`${editingLabels === index ? "Close labels for" : "Edit labels for"} ${product.title}`}
             aria-expanded={editingLabels === index}
             onClick={() => {

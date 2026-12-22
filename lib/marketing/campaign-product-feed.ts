@@ -25,6 +25,9 @@ type ShopifyProduct = {
       id: string;
       title: string;
       availableForSale: boolean;
+      inventoryQuantity?: number | null;
+      inventoryPolicy?: string;
+      inventoryItem?: { tracked: boolean };
       price: string;
       compareAtPrice: string | null;
       image: { url: string } | null;
@@ -42,13 +45,18 @@ type ProductsResponse = {
 };
 
 const PRODUCTS = `
-  query MarketingCampaignProducts($after: String, $query: String!, $sortKey: ProductSortKeys!, $reverse: Boolean!) {
+  query MarketingCampaignProducts($after: String, $query: String!, $sortKey: ProductSortKeys!, $reverse: Boolean!, $withStock: Boolean! = false) {
     products(first: 50, after: $after, query: $query, sortKey: $sortKey, reverse: $reverse) {
       nodes {
         id title handle tags createdAt onlineStoreUrl
         featuredImage { url }
         variants(first: 10) {
-          nodes { id title availableForSale price compareAtPrice image { url } }
+          nodes {
+            id title availableForSale price compareAtPrice image { url }
+            inventoryQuantity @include(if: $withStock)
+            inventoryPolicy @include(if: $withStock)
+            inventoryItem @include(if: $withStock) { tracked }
+          }
         }
       }
       pageInfo { hasNextPage endCursor }
@@ -219,13 +227,13 @@ function emailProduct(
   };
 }
 
-async function manualProductSearch(value: string): Promise<ShopifyProduct[]> {
+async function manualProductSearch(value: string, withStock = false): Promise<ShopifyProduct[]> {
   const terms = value.trim().slice(0, 120).match(/[\p{L}\p{N}]+/gu) || [];
   if (!terms.length) return [];
   // Prefix each literal word so partial names such as "Chaeto" find
   // "Chaetomorpha" without interpreting staff input as search operators.
   const query = `status:active AND ${terms.map(term => `title:${term}*`).join(" AND ")}`;
-  const response = await shopifyGraphql<ProductsResponse>(PRODUCTS, { after: null, query, sortKey: "TITLE", reverse: false });
+  const response = await shopifyGraphql<ProductsResponse>(PRODUCTS, { after: null, query, sortKey: "TITLE", reverse: false, withStock });
   if (!response.data?.products) throw new Error("Shopify did not return the product catalogue.");
   return response.data.products.nodes
     .filter(product => product.onlineStoreUrl && product.variants.nodes.some(variant => variant.availableForSale))
@@ -261,9 +269,9 @@ export async function manualMacroHolidayProducts(value: string): Promise<Campaig
   }));
 }
 
-export async function manualReefmasProducts(value: string, allVariants = false): Promise<CampaignEmailProduct[]> {
+export async function manualReefmasProducts(value: string, { allVariants = false, withStock = false } = {}): Promise<CampaignEmailProduct[]> {
   if (currentMarketingBrand() !== "corals-anonymous") throw new Error("Choose Corals Anonymous to select Reefmas picks.");
-  return (await manualProductSearch(value)).flatMap(product => {
+  return (await manualProductSearch(value, withStock)).flatMap(product => {
     const available = product.variants.nodes
       .filter(v => v.availableForSale && (v.image?.url || product.featuredImage?.url))
       .sort((a, b) => Number(a.price) - Number(b.price));
@@ -273,8 +281,12 @@ export async function manualReefmasProducts(value: string, allVariants = false):
       if (allVariants && (!/^\d+$/.test(id) || !blackFridayShopifyPhoto(card.image || "") || !(Number(variant.price) > 0))) return [];
       const url = new URL("/products/" + product.handle, "https://coralsanonymous.com");
       url.searchParams.set("variant", id);
+      // Capture a finite stock count only when the merchant actually limits sales to that quantity.
+      const finiteStock = withStock && variant.inventoryItem?.tracked && variant.inventoryPolicy === "DENY";
+      if (finiteStock && variant.inventoryQuantity != null && variant.inventoryQuantity <= 0) return [];
       return [{
         ...card, id: allVariants ? variant.id : card.id, url: url.href,
+        ...(finiteStock && variant.inventoryQuantity ? { stockQuantity: variant.inventoryQuantity } : {}),
         variantLabel: variant.title === "Default Title" ? undefined : variant.title?.trim(),
         compareAtPrice: Number(variant.compareAtPrice) > Number(variant.price) ? card.compareAtPrice : undefined,
       }];

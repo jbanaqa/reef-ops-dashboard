@@ -39,6 +39,7 @@ export type CampaignEmailProduct = {
   id: string;
   title: string;
   url: string;
+  stockQuantity?: number;
   image?: string;
   salePrice?: string;
   compareAtPrice?: string;

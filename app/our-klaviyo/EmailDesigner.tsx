@@ -26,7 +26,7 @@ import BlackFridayFields, { BlackFridayProductPicker } from "./BlackFridayFields
 import { applyCoralsReefDesign, reefDesignDefaults } from "@/lib/marketing/corals-reef";
 import { MACRO_BLACK_FRIDAY_FEATURED_LIMIT, MACRO_BLACK_FRIDAY_GRID_LIMIT } from "@/lib/marketing/macro-black-friday";
 import { holidaySectionLabels, MACRO_HOLIDAY_EXPANDED_COUNT, MACRO_HOLIDAY_HERO, MACRO_HOLIDAY_PICK_COUNT, MACRO_HOLIDAY_TITLE_LIMIT, type MacroHolidaySection } from "@/lib/marketing/macro-holiday";
-import { REEFMAS_PICK_COUNT, SNOWGLOBE_PICK_COUNT, snowglobeCampaignTemplate } from "@/lib/marketing/reefmas";
+import { REEFMAS_PICK_COUNT, SNOWGLOBE_PICK_COUNT, lastCallCampaignTemplate, snowglobeCampaignTemplate } from "@/lib/marketing/reefmas";
 
 const emailLayoutNames: Record<EmailLayout, string> = {
   standard: "Standard",
@@ -116,7 +116,8 @@ export default function EmailDesigner({
     : undefined;
   const reefmas = visualLayout === "reefmas" && !isMacro ? content.reefmas : undefined;
   const snowglobe = reefmas?.edition === "snowglobe";
-  const reefmasTitle = snowglobe ? snowglobeCampaignTemplate.name : "Reefmas picks";
+  const lastCall = reefmas?.edition === "last-call";
+  const reefmasTitle = lastCall ? lastCallCampaignTemplate.name : snowglobe ? snowglobeCampaignTemplate.name : "Reefmas picks";
   const fixedPicks = reefmas ?? macroHoliday;
   const isSalePreset = !!(blackFriday || macroBlackFriday || fixedPicks);
   const reef = content.reefDesign || (flowKey ? applyCoralsReefDesign(content, flowKey, flowStepIndex, flowBranch).reefDesign : undefined);
@@ -318,7 +319,7 @@ export default function EmailDesigner({
                 </button>
               </div>}
               {macroHoliday && <p>Red Fern and the Dec 25 offer are fixed. Check prices and stock before scheduling.</p>}
-              {snowglobe && <p>Check prices, stock and the DECKMYTANK offer before scheduling.</p>}
+              {(snowglobe || lastCall) && <p>Check prices, stock and the DECKMYTANK offer before scheduling.</p>}
             </section>}
             {panel === "content" && macroBlackFriday && <section className="mk-editor-section">
               <h3>Sale message</h3>
@@ -1065,14 +1066,16 @@ export default function EmailDesigner({
                 {blackFriday && <BlackFridayFields design={blackFriday} onChange={design => changeContent("blackFriday", design)} />}
                 {reefmas && <section className="mk-editor-section" aria-label={reefmasTitle}>
                   <h3>{reefmasTitle}</h3>
-                  <p>{snowglobe
+                  <p>{lastCall
+                    ? "The first product is featured. Use the arrows to reorder, or Replace to select a Shopify variant. Prices and stock reflect the last selection."
+                    : snowglobe
                     ? "Replace a product or size, or use the arrows to reorder. Discount tags use the selected Shopify prices."
                     : "Replace a pick with a Shopify product or use the arrows to reorder the grid."}</p>
                   <BlackFridayProductPicker
                     products={reefmas.products}
                     limit={snowglobe ? SNOWGLOBE_PICK_COUNT : REEFMAS_PICK_COUNT}
                     onChange={products => changeContent("reefmas", { ...reefmas, products })}
-                    fixedGrid={snowglobe ? "snowglobe" : "reefmas"}
+                    fixedGrid={reefmas.edition ?? "reefmas"}
                   />
                 </section>}
                 {macroHoliday?.sections.map((section, index) => (

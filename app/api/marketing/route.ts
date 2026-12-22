@@ -623,9 +623,12 @@ async function getMarketing(request: Request) {
     const url = new URL(request.url),
       view = url.searchParams.get("view") || "overview";
     const macro = currentMarketingBrand() === "macroalgae-farms";
-    if (view === "reefmas-products" || view === "snowglobe-products") {
+    if (view === "reefmas-products" || view === "snowglobe-products" || view === "last-call-products") {
       if (macro) return Response.json({ error: "Choose Corals Anonymous to select Reefmas picks." }, { status: 400 });
-      const products = await manualReefmasProducts(url.searchParams.get("q") || "", view === "snowglobe-products");
+      const products = await manualReefmasProducts(url.searchParams.get("q") || "", {
+        allVariants: view !== "reefmas-products",
+        withStock: view === "last-call-products",
+      });
       return Response.json({ products }, { headers: { "Cache-Control": "no-store" } });
     }
     if (view === "macro-holiday-products") {

@@ -5,7 +5,7 @@ import type { Context } from "./cart-launch.integration";
 import { runWithMarketingBrand } from "../lib/marketing/context";
 import { defaultMacroCampaignContent } from "../lib/marketing/brands";
 import { blackFridayCampaignTemplate } from "../lib/marketing/black-friday";
-import { reefmasCampaignTemplate, snowglobeCampaignTemplate } from "../lib/marketing/reefmas";
+import { lastCallCampaignTemplate, reefmasCampaignTemplate, snowglobeCampaignTemplate } from "../lib/marketing/reefmas";
 import { macroBlackFridayCampaignTemplate } from "../lib/marketing/macro-black-friday";
 import { MACRO_HOLIDAY_ALGAE, macroHolidayCampaignTemplate } from "../lib/marketing/macro-holiday";
 import { defaultContent, withBranding } from "../lib/marketing/rules";
@@ -93,13 +93,17 @@ export function registerMarketingBrandRouteTests(context: () => Context) {
     assert.equal(await prisma.marketingMessage.count({ where: { shop: macroShop } }), 0);
   }));
 
-  for (const preset of [reefmasCampaignTemplate, snowglobeCampaignTemplate]) {
+  for (const [preset, art] of [
+    [reefmasCampaignTemplate, "rewards-mobile-v1.gif"],
+    [snowglobeCampaignTemplate, "snow-rewards-mobile-v1.jpg"],
+    [lastCallCampaignTemplate, "last-call-torch-v1.gif"],
+  ] as const) {
     test(preset.name + " drafts, previews and reusable copies preserve manual picks in Corals only", async () => isolatedCampaigns(context(), async (coralsShop) => {
       const { prisma } = context();
       const api = await import("../app/api/marketing/route");
       const source = structuredClone(preset.content);
       source.reefmas.products.reverse();
-      source.reefmas.products[1] = { ...source.reefmas.products[1], title: "A new reef pick", id: "new", url: "https://coralsanonymous.com/products/new?variant=123" };
+      source.reefmas.products[1] = { ...source.reefmas.products[1], title: "A new reef pick", id: "gid://shopify/ProductVariant/123", url: "https://coralsanonymous.com/products/new?variant=123" };
       source.reefmas.showPostalAddress = false;
       const draft = {
         action: "save-campaign", name: "Reefmas draft", subject: preset.subject,
@@ -123,7 +127,6 @@ export function registerMarketingBrandRouteTests(context: () => Context) {
       assert.equal(rendered.status, 200);
       const { html } = await rendered.json();
       assert.ok(html.includes("A new reef pick"));
-      const art = preset === snowglobeCampaignTemplate ? "snow-rewards-mobile-v1.jpg" : "rewards-mobile-v1.gif";
       assert.ok(html.includes("https://dashboard.example/api/marketing/reefmas-assets/" + art));
     }));
   }

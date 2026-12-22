@@ -2,6 +2,8 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 const mediaTypes = {
+  "last-call-hero-v1.jpg": "image/jpeg",
+  "last-call-torch-v1.gif": "image/gif",
   "snow-hero-desktop-v1.jpg": "image/jpeg",
   "snow-rewards-mobile-v1.jpg": "image/jpeg",
   "snow-rewards-desktop-v1.jpg": "image/jpeg",

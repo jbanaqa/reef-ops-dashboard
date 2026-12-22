@@ -1,5 +1,13 @@
 # Reef Ops / Our Klaviyo — account-switch handoff
 
+### Last Call for Reefmas — December 22, 2026
+
+Corals Anonymous campaign and template pickers include Last Call for Reefmas (`corals-reefmas-last-call`, edition `last-call`). Replace and reorder the six variants from Products. The first slot is featured. The Gold Torch GIF follows variant 36290478637216 through reordering and is served unmodified from the public Reefmas assets endpoint. Keep its URL and the matching Last Call hero available for older emails.
+
+The five-pick price heading updates with the chosen variants. Prices and available quantities reflect the last selection. Recheck them, the DECKMYTANK terms and the rewards deadline before scheduling. The footer uses the configured business address by default and the recipient unsubscribe URL. The design supports light and dark themes. Clients can override colors or display a still frame.
+
+Verify with `npm run marketing:test`, `node scripts/last-call.browser.test.cjs` and `npm run build:check`. Deploy the dashboard and scheduled worker from the same revision. Installing the preset does not schedule a campaign or change sending settings.
+
 ### Corals Anonymous Reefmas Best Sellers — December 17, 2026
 
 The Corals-only built-in campaign and reusable template pickers include **Reefmas Best Sellers** (`corals-reefmas-best-sellers`). It shares the `reefmas` layout with the original six-pick template. Only `reefmas.edition === "snowglobe"` uses the new three-product design. Products → Replace selects a Shopify variant and captures its photo, URL and prices. Reorder with the arrows. Check inventory, prices and offer dates before scheduling.

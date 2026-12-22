@@ -1,4 +1,5 @@
 import snowglobeProducts from "./snowglobe-products.json";
+import lastCallProducts from "./last-call-products.json";
 import { blackFridayShopifyPhoto } from "./black-friday-badged-photo-url";
 import { cents } from "./holiday-prices";
 import products from "./reefmas-products.json";
@@ -11,7 +12,7 @@ export const REEFMAS_SALE = "https://coralsanonymous.com/collections/sale";
 export const REEFMAS_BUNDLE = "https://coralsanonymous.com/products/november-special-macroalgae-pack";
 
 export type ReefmasDesign = {
-  edition?: "snowglobe";
+  edition?: "snowglobe" | "last-call";
   products: CampaignEmailProduct[];
   showPostalAddress?: boolean;
 };
@@ -48,18 +49,44 @@ export const snowglobeCampaignTemplate = {
   } satisfies Content,
 };
 
+export const lastCallCampaignTemplate = {
+  key: "corals-reefmas-last-call",
+  name: "Last Call for Reefmas",
+  subject: "🎄 Don’t Let These Reefmas Deals Get Away!",
+  content: {
+    layout: "reefmas",
+    template: "campaign-sale",
+    heading: "Last Call for Reefmas",
+    body: "Reefmas deals change after Dec 25. Take one more look at your reef wish list.",
+    preview: "Still eyeing that coral? Reefmas deals change after Dec 25.",
+    button: "Shop all Reefmas deals",
+    url: REEFMAS_SALE,
+    reefmas: { edition: "last-call", products: lastCallProducts, showPostalAddress: true } as ReefmasDesign,
+  } satisfies Content,
+};
+
 export function normalizeReefmas(source: Content): Content {
   // Older campaigns have no edition. Never infer the design from the number of
   // products or silently replace saved picks when the catalog changes.
   const design = source.reefmas;
   const snow = design?.edition === "snowglobe";
+  const lastCall = design?.edition === "last-call";
   const count = snow ? SNOWGLOBE_PICK_COUNT : REEFMAS_PICK_COUNT;
   const picks = productCards(design?.products, count);
   if (picks.length !== count)
     throw new Error(snow ? "Choose three different Reefmas Best Sellers." : "Choose six different products for Reefmas picks.");
   if (snow && picks.some(p => !blackFridayShopifyPhoto(p.image || "") || !cents(p.salePrice)))
     throw new Error("Choose three Best Sellers with a Corals Anonymous Shopify photo and a price.");
-  const preset = snow ? snowglobeCampaignTemplate : reefmasCampaignTemplate;
+  if (lastCall) {
+    for (const pick of picks) {
+      const ids = new URL(pick.url).searchParams.getAll("variant");
+      if (ids.length !== 1 || !/^\d+$/.test(ids[0]) || pick.id !== "gid://shopify/ProductVariant/" + ids[0])
+        throw new Error("Choose a matching Shopify variant for each Last Call for Reefmas product.");
+      if (!blackFridayShopifyPhoto(pick.image || "") || !cents(pick.salePrice))
+        throw new Error("Each Last Call for Reefmas product needs a Corals Anonymous Shopify photo and a price.");
+    }
+  }
+  const preset = lastCall ? lastCallCampaignTemplate : snow ? snowglobeCampaignTemplate : reefmasCampaignTemplate;
   return {
     ...preset.content,
     preview: shortText(source.preview, 300),

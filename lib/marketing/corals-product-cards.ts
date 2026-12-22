@@ -45,6 +45,8 @@ export function productCards(value: unknown, limit: number) {
       id: shortText(item.id, 100) || handle,
       title,
       url,
+      ...(typeof item.stockQuantity === "number" && Number.isSafeInteger(item.stockQuantity) && item.stockQuantity > 0
+        ? { stockQuantity: item.stockQuantity } : {}),
       ...(item.variantLabel ? { variantLabel: shortText(item.variantLabel, 100) } : {}),
       ...(item.image ? { image: httpsUrl(item.image, "Use an HTTPS product image URL.").href } : {}),
       ...(item.salePrice ? { salePrice: shortText(item.salePrice, 80) } : {}),
