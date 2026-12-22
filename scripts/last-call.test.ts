@@ -5,7 +5,7 @@ import sharp from "sharp";
 import { GET as asset } from "../app/api/marketing/reefmas-assets/[file]/route";
 import { runWithMarketingBrand } from "../lib/marketing/context";
 import { emailBody } from "../lib/marketing/delivery";
-import { content, render, type Content } from "../lib/marketing/rules";
+import { content, render, type CampaignEmailProduct, type Content } from "../lib/marketing/rules";
 import {
   lastCallCampaignTemplate, reefmasCampaignTemplate, REEFMAS_SALE, snowglobeCampaignTemplate,
 } from "../lib/marketing/reefmas";
@@ -17,13 +17,30 @@ const torchGif = "last-call-torch-v1.gif";
 const draft = () => structuredClone(lastCallCampaignTemplate.content);
 const preview = (source: Content) => new JSDOM(render(source, unsubscribe, address)).window.document;
 
-function assertPhoto(image: HTMLImageElement, original: string, height: number) {
+function assertFeature(image: HTMLImageElement, original: string) {
   const url = new URL(image.src);
   assert.equal(url.searchParams.get("width"), "616");
-  assert.equal(url.searchParams.get("height"), String(height));
+  assert.equal(url.searchParams.get("height"), "616");
   assert.equal(url.searchParams.get("crop"), "center");
   for (const key of ["width", "height", "crop"]) url.searchParams.delete(key);
   assert.equal(url.href, original);
+}
+
+function assertGrid(doc: Document, picks: CampaignEmailProduct[], discounts: number[], delivered = false) {
+  const images = [...doc.querySelectorAll<HTMLImageElement>(".lc-pick img")];
+  assert.equal(images.length, 5);
+  assert.equal(doc.querySelector(".lc-badge"), null);
+  for (const [i, image] of images.entries()) {
+    const product = picks[i + 1];
+    const url = delivered ? new URL(image.src) : new URL(image.src, origin);
+    assert.equal(url.origin + url.pathname, origin + "/api/marketing/last-call-photo");
+    assert.equal(url.searchParams.get("image"), product.image);
+    assert.equal(url.searchParams.get("discount"), String(discounts[i]));
+    assert.equal(url.searchParams.get("shape"), i === 4 ? "square" : "grid");
+    assert.equal(image.alt, product.title + (discounts[i] ? " · " + discounts[i] + "% off" : ""));
+    assert.equal(image.closest("a")?.href, product.url);
+    assert.doesNotMatch(image.closest("a")!.textContent!, /save\s*\$|\d+%\s*off/i);
+  }
 }
 
 test("Last Call uses saved Shopify photos through reorder, replacement and save", () => {
@@ -34,7 +51,8 @@ test("Last Call uses saved Shopify photos through reorder, replacement and save"
   assert.equal(content(source).reefmas?.edition, "last-call");
   const initial = preview(source);
   assert.match(initial.querySelector(".lc-grid-title")!.textContent!, /five reefmas finds under \$50/i);
-  assertPhoto(initial.querySelector<HTMLImageElement>(".lc-feature img")!, torch.image!, 616);
+  assertFeature(initial.querySelector<HTMLImageElement>(".lc-feature img")!, torch.image!);
+  assertGrid(initial, picks, [25, 50, 50, 45, 70]);
   assert.doesNotMatch(initial.body.innerHTML, /\.gif\b/i);
 
   [picks[0], picks[5]] = [picks[5], picks[0]];
@@ -43,13 +61,10 @@ test("Last Call uses saved Shopify photos through reorder, replacement and save"
   assert.deepEqual(content(saved), saved);
   const moved = preview(saved);
   assert.doesNotMatch(moved.querySelector(".lc-grid-title")!.textContent!, /under \$50/i);
-  const rows = moved.querySelectorAll(".lc-feature, .lc-pick");
-  assert.equal(rows.length, 6);
-  for (const [i, row] of rows.entries()) {
-    const image = row.querySelector("img")!;
-    assert.equal(image.closest("a")?.href, picks[i].url);
-    assertPhoto(image, picks[i].image!, i === 0 || i === 5 ? 616 : 460);
-  }
+  const feature = moved.querySelector<HTMLImageElement>(".lc-feature img")!;
+  assert.equal(feature.closest("a")?.href, picks[0].url);
+  assertFeature(feature, picks[0].image!);
+  assertGrid(moved, picks, [25, 50, 50, 45, 60]);
   assert.doesNotMatch(moved.body.innerHTML, /\.gif\b/i);
 
   // A different variant on the same Shopify product must not inherit the single-polyp offer.
@@ -61,8 +76,7 @@ test("Last Call uses saved Shopify photos through reorder, replacement and save"
   };
   const replaced = preview(source);
   const last = replaced.querySelectorAll(".lc-pick")[4];
-  const updatedImage = new URL(last.querySelector("img")!.src);
-  assert.equal(updatedImage.origin + updatedImage.pathname, picks[5].image);
+  assertGrid(replaced, picks, [25, 50, 50, 45, 0]);
   assert.equal(last.querySelector("a")!.href, picks[5].url);
   assert.match(last.textContent!, /Replacement <Torch> & friends/);
   assert.doesNotMatch(last.textContent!, /Only 7|\$106|\$264\.99|\$158\.99/i);
@@ -97,8 +111,7 @@ test("Last Call sends sale CTA before deadline, accessible public assets, produc
   assert.equal(attachments, undefined);
   assert.ok(Buffer.byteLength(html) < 90 * 1024);
   assert.doesNotMatch(html, /<script|<video|<iframe|data:image|snowglobe-photo|reefmas-photo/i);
-  // Gmail's inversion opt-out is a lowercase meta value. The CSS root and
-  // media rules independently opt capable clients into the custom palette.
+  // Gmail's lowercase metadata and the CSS root request one palette.
   for (const key of ["color-scheme", "supported-color-schemes"]) {
     const tags = doc.head.querySelectorAll(`meta[name="${key}"]`);
     assert.equal(tags.length, 1);
@@ -106,24 +119,33 @@ test("Last Call sends sale CTA before deadline, accessible public assets, produc
   }
   const css = [...doc.head.querySelectorAll("style")].map(s => s.textContent).join("\n");
   assert.ok(css.length < 16_384);
-  assert.match(css, /:root\s*\{color-scheme:\s*light dark/);
+  assert.match(css, /:root\s*\{color-scheme:\s*only light/);
   assert.match(css, /prefers-color-scheme:\s*dark/);
   assert.match(css, /\[data-ogsc\]/);
   assert.match(css, /\[data-ogsb\]/);
   // Under forced inversion a gradient can stay bright as its text turns
   // white. Only the transparent logo requires an always-dark backdrop.
-  for (const selector of [".lc-band", ".lcf-offer", ".lcf-stub", ".lcf-cta", ".lc-cta", ".lc-sale"]) {
+  for (const selector of [".lc-band", ".lcf-cta", ".lc-cta"]) {
     const element = doc.querySelector<HTMLElement>(selector)!;
     assert.ok(element.style.backgroundColor && element.style.color, selector);
     assert.doesNotMatch(element.getAttribute("style")!, /gradient\(/, selector);
   }
   assert.match(doc.querySelector("img")!.closest("td")!.getAttribute("style")!, /linear-gradient/);
-  const saleCTA = [...doc.links].find(a => /shop the reefmas sale/i.test(a.textContent!));
-  assert.equal(saleCTA?.href, REEFMAS_SALE);
+  const banner = doc.querySelector<HTMLImageElement>('img[src$="/last-call-hero-v2.jpg"]')!;
+  assert.equal(banner.alt, "Last Call for Reefmas. Shop the Reefmas sale");
+  assert.equal(banner.closest("a")?.href, REEFMAS_SALE);
+  assert.equal(doc.querySelector(".lc-salebar, .lc-sale"), null);
+  assert.match(banner.closest("tr")!.nextElementSibling!.textContent!, /deals change after dec 25/i);
   const visible = doc.body.textContent!.replace(/\s+/g, " ");
-  assert.match(visible, /shop the reefmas sale.*deals change after dec 25/i);
-  assert.match(visible, /DECKMYTANK/);
-  assert.ok(text.includes(REEFMAS_SALE));
+  const ticket = doc.querySelector("table.lcf-ticket")!;
+  assert.equal(ticket.querySelector(".lcf-code")!.textContent, "DECKMYTANK");
+  assert.match(ticket.querySelector(".lcf-offer")!.textContent!, /20%/);
+  assert.match(ticket.querySelector(".lcf-stub")!.textContent!, /Use code/i);
+  // Clients that remove shadows must still have a visible edge and perforation.
+  const edges = [...ticket.querySelectorAll("[style]")].map(el => el.getAttribute("style")!).join(";");
+  assert.match(edges, /border[-\w]*:[^;]*dashed/);
+  assert.match(edges, /border[-\w]*:[^;]*solid/);
+  assert.ok(text.includes("Shop the Reefmas sale " + REEFMAS_SALE));
   assert.ok(text.includes("DECKMYTANK"));
   for (const product of source.reefmas.products) {
     assert.ok(text.includes(product.url));
@@ -131,7 +153,8 @@ test("Last Call sends sale CTA before deadline, accessible public assets, produc
   }
 
   assert.doesNotMatch(html, /\.gif\b/i);
-  assertPhoto(doc.querySelector<HTMLImageElement>(".lc-feature img")!, source.reefmas.products[0].image!, 616);
+  assertFeature(doc.querySelector<HTMLImageElement>(".lc-feature img")!, source.reefmas.products[0].image!);
+  assertGrid(doc, source.reefmas.products, [25, 50, 50, 45, 70], true);
   for (const image of doc.images) {
     const url = new URL(image.src);
     if (!url.pathname.startsWith("/api/marketing/reefmas-assets/")) continue;
@@ -150,7 +173,13 @@ test("Last Call sends sale CTA before deadline, accessible public assets, produc
   assert.throws(() => runWithMarketingBrand("macroalgae-farms", message), /for Corals Anonymous/);
 });
 
-test("Older Torch image URLs remain available to existing emails", async () => {
+test("Older banner and Torch image URLs remain available to existing emails", async () => {
+  const file = "last-call-hero-v1.jpg";
+  const banner = await asset(new Request(origin + "/api/marketing/reefmas-assets/" + file), {
+    params: Promise.resolve({ file }),
+  });
+  assert.equal(banner.status, 200);
+  assert.equal(banner.headers.get("content-type"), "image/jpeg");
   const response = await asset(new Request(origin + "/api/marketing/reefmas-assets/" + torchGif), {
     params: Promise.resolve({ file: torchGif }),
   });

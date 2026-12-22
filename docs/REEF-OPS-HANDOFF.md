@@ -6,7 +6,9 @@ Corals Anonymous campaign and template pickers include Last Call for Reefmas (`c
 
 The five-pick price heading updates with the chosen variants. Prices and available quantities reflect the last selection. Recheck them, the DECKMYTANK terms and the rewards deadline before scheduling. The footer uses the configured business address by default and the recipient unsubscribe URL.
 
-Keep both lowercase `light only` meta tags for Gmail mobile and the `:root` override for clients with custom dark styles. Use solid colors behind live text by default and enable decorative gradients only inside color-scheme media queries. The transparent wordmark needs its dark backing. Check both themes and the inline fallback. A phone test can confirm how an individual mail app displays the email.
+Use the original palette in both light and dark mode. Keep the two lowercase `light only` meta tags, CSS light-only declaration and matching color rules for Outlook and Apple Mail. The v2 hero includes the sale button in the artwork. Link the entire image to the sale and place the deadline directly below. Keep the DECKMYTANK ticket selectable with table borders and a perforated seam. Test with email styles removed.
+
+The featured image stays a plain Shopify photo. The other five cards use the public `/api/marketing/last-call-photo` route, which adds a percentage badge to the JPEG based on that variant’s saved prices. The DECKMYTANK code does not affect that calculation. If photo processing fails the original Shopify image is the fallback. Preserve the previous hero and GIF URLs.
 
 Verify with `npm run marketing:test`, `node scripts/last-call.browser.test.cjs` and `npm run build:check`. Deploy the dashboard and scheduled worker from the same revision. Installing the preset does not schedule a campaign or change sending settings.
 

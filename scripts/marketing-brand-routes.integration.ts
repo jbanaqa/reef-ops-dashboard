@@ -96,7 +96,7 @@ export function registerMarketingBrandRouteTests(context: () => Context) {
   for (const [preset, art] of [
     [reefmasCampaignTemplate, "rewards-mobile-v1.gif"],
     [snowglobeCampaignTemplate, "snow-rewards-mobile-v1.jpg"],
-    [lastCallCampaignTemplate, "last-call-hero-v1.jpg"],
+    [lastCallCampaignTemplate, "last-call-hero-v2.jpg"],
   ] as const) {
     test(preset.name + " drafts, previews and reusable copies preserve manual picks in Corals only", async () => isolatedCampaigns(context(), async (coralsShop) => {
       const { prisma } = context();
@@ -129,7 +129,9 @@ export function registerMarketingBrandRouteTests(context: () => Context) {
       assert.ok(html.includes("A new reef pick"));
       assert.ok(html.includes("https://dashboard.example/api/marketing/reefmas-assets/" + art));
       if (preset === lastCallCampaignTemplate) {
-        assert.ok(html.includes(lastCallCampaignTemplate.content.reefmas.products[0].image!));
+        assert.ok(html.includes(source.reefmas.products[0].image!));
+        assert.equal(html.match(/https:\/\/dashboard\.example\/api\/marketing\/last-call-photo\?/g)?.length, 5);
+        assert.ok(html.includes(encodeURIComponent(source.reefmas.products[5].image!)));
         assert.doesNotMatch(html, /\.gif\b/i);
       }
     }));

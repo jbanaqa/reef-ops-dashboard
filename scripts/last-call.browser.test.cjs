@@ -88,14 +88,43 @@ const data = {
     const editor = page.getByRole("dialog", { name: "Email editor" });
     const list = editor.getByRole("list", { name: "Selected products" });
     const preview = editor.frameLocator("iframe");
-    async function assertTorchPhoto(slot, height) {
-      const photo = preview.locator(slot + ' img[src^="' + picks[0].image + '"]');
+    async function assertPhotos(featured, gridItem, discount) {
+      const photo = preview.locator('.lc-feature img[src^="' + featured.image + '"]');
       await photo.waitFor();
       const url = new URL(await photo.getAttribute("src"));
       assert.equal(url.searchParams.get("width"), "616");
-      assert.equal(url.searchParams.get("height"), height);
+      assert.equal(url.searchParams.get("height"), "616");
       assert.equal(url.searchParams.get("crop"), "center");
-      assert.equal(await preview.locator('img[src*=".gif" i]').count(), 0);
+      const grid = preview.locator('.lc-pick img[src*="/api/marketing/last-call-photo?"]');
+      assert.equal(await grid.count(), 5);
+      const first = new URL(await grid.first().getAttribute("src"), origin);
+      assert.equal(first.searchParams.get("image"), gridItem.image);
+      assert.equal(first.searchParams.get("discount"), String(discount));
+      assert.equal(first.searchParams.get("shape"), "grid");
+      assert.equal(await preview.locator('img[src*=".gif" i], .lc-badge, .lc-salebar').count(), 0);
+    }
+    async function assertConsistentColors() {
+      const body = preview.locator("body");
+      const swatches = () => body.evaluate(el => {
+        const colors = {};
+        for (const selector of [".lc-paper", ".lc-band", ".lc-name", ".lc-price", ".lc-cta",
+          ".lcf-offer", ".lcf-stub", ".lcf-code", ".lcf-gifts", ".lcf-footer"]) {
+          const style = getComputedStyle(el.querySelector(selector));
+          colors[selector] = [style.color, style.backgroundColor, style.backgroundImage];
+        }
+        return colors;
+      });
+      await page.emulateMedia({ colorScheme: "light" });
+      const original = await swatches();
+      assert.equal(original[".lc-paper"][1], "rgb(255, 245, 223)");
+      await page.emulateMedia({ colorScheme: "dark" });
+      assert.deepEqual(await swatches(), original, "System dark mode must preserve the original colors");
+      await page.emulateMedia({ colorScheme: "light" });
+      for (const attr of ["data-ogsc", "data-ogsb"]) {
+        await body.evaluate((el, name) => el.setAttribute(name, ""), attr);
+        assert.deepEqual(await swatches(), original, "Outlook must preserve the original colors");
+        await body.evaluate((el, name) => el.removeAttribute(name), attr);
+      }
     }
     async function openDraft(brand) {
       await page.goto(origin + "/?brand=" + brand);
@@ -105,7 +134,7 @@ const data = {
     }
     async function assertPreview() {
       await preview.locator('.lc-feature a[href="' + replacement.url + '"]').first().waitFor({ state: "attached" });
-      await assertTorchPhoto(".lc-pick", "460");
+      await assertPhotos(replacement, picks[0], 60);
       assert.equal(await preview.locator(".lc-pick").count(), 5);
       const featured = await preview.locator(".lc-feature").textContent();
       assert.match(featured, /Snow Cloves/);
@@ -122,7 +151,8 @@ const data = {
     assert.equal(await option.textContent(), "Last Call for Reefmas");
     await template.selectOption(preset);
     await button(page, "Edit email and preview").click();
-    await assertTorchPhoto(".lc-feature", "616");
+    await assertPhotos(picks[0], picks[1], 25);
+    await assertConsistentColors();
     await button(editor, "Products").click();
     assert.equal(await list.getByRole("button", { name: /^Replace / }).count(), 6);
     await button(list, "Move " + picks[0].title + " down").click();
@@ -133,6 +163,7 @@ const data = {
     await button(editor, "Choose Snow Cloves · Two polyps").click();
     await button(editor, "Mobile").click();
     await assertPreview();
+    await assertConsistentColors();
     await button(editor, "Save email").click();
     await editor.getByRole("status").filter({ hasText: "Email saved" }).waitFor();
     assert.equal(saves.length, 1);
@@ -144,7 +175,7 @@ const data = {
     await button(page, "Edit email and preview").click();
     await assertPreview();
     assert.deepEqual(errors, []);
-    console.log("Last Call editor passed brand isolation, six replace controls, featured swap, static photos, save and reopen.");
+    console.log("Last Call editor passed brand isolation, featured swap, photo discounts, palette consistency, save and reopen.");
   } finally {
     await browser.close();
   }

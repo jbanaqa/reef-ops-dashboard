@@ -12,25 +12,29 @@ const serif = "Fraunces,Georgia,serif";
 const terms = "Ends Dec 25 at 11:30 p.m. PT · One use per customer";
 const giftTerms = "One gift card per qualifying order, for a future purchase.";
 
-// Keep the ticket high contrast in both themes. Each color override has its
-// own selector so it also works in clients that add attributes to the element.
-const dark = {
-  ice: "background-color:#142b43!important;border-color:#39506a!important",
-  ink: "color:#e4f3ff!important",
+// Match the email's inline colors in clients that add dark mode attributes.
+const colors = {
+  ice: "background-color:#e1f1fe!important;border-color:#bdd9ec!important",
+  cut: "background-color:#e1f1fe!important",
+  ink: "color:#082b50!important",
+  terms: "color:#1d4260!important",
   offer: "background-color:#062652!important;color:#fff!important",
-  gold: "color:#ffdb75!important",
-  stub: "background-color:#ffdc82!important;color:#082b50!important",
-  gifts: "background-color:#0e2927!important",
-  title: "color:#fff6de!important",
-  note: "color:#d3e7e1!important",
-  deadline: "color:#ffcd7a!important",
+  percent: "color:#ffebaa!important",
+  stub: "background-color:#ffe198!important;color:#051c35!important",
+  tear: "background-color:#ffe198!important;border-color:#965618!important",
+  gifts: "background-color:#fffcf6!important",
+  title: "color:#003f32!important",
+  note: "color:#365149!important",
+  deadline: "color:#ad0618!important",
+  gold: "color:#bd8025!important",
+  star: "color:#ffda84!important",
   cta: "background-color:#b60a1e!important;color:#fff!important",
-  footer: "background-color:#001e1b!important;color:#daeee7!important",
+  footer: "background-color:#00352f!important;color:#daeee7!important",
   nav: "color:#fff9e8!important",
 };
 
 function darkRules(outlook: boolean) {
-  return Object.entries(dark).map(([key, rule]) => {
+  return Object.entries(colors).map(([key, rule]) => {
     const cls = ".lcf-" + key;
     const selector = outlook ? `[data-ogsc] ${cls},[data-ogsb] ${cls},${cls}[data-ogsc],${cls}[data-ogsb]` : cls;
     return selector + "{" + rule + "}";
@@ -39,7 +43,7 @@ function darkRules(outlook: boolean) {
 
 export const closingStyles = `<style>
   @media only screen and (min-width:601px){
-    .lcf-offerline{font-size:34px!important}
+    .lcf-offerline{font-size:31px!important}
     .lcf-only{font-size:18px!important}
     .lcf-label{font-size:17px!important}
     .lcf-code{font-size:29px!important}
@@ -52,11 +56,11 @@ export const closingStyles = `<style>
   }
   @media only screen and (max-width:600px){
     .lcf-ice{padding:6vw 4% 3vw!important}
-    .lcf-offer,.lcf-stub{padding:5vw 0!important}
-    .lcf-offerline{font-size:20px!important;font-size:5.48vw!important}
-    .lcf-only{font-size:11px!important;font-size:3.04vw!important}
+    .lcf-offer,.lcf-stub{padding:3.45vw 0!important}
+    .lcf-offerline{font-size:17px!important;font-size:4.8vw!important}
+    .lcf-only{font-size:11px!important;font-size:2.95vw!important}
     .lcf-label{font-size:11px!important;font-size:3.05vw!important}
-    .lcf-code{font-size:17px!important;font-size:4.90vw!important}
+    .lcf-code{font-size:16px!important;font-size:4.36vw!important}
     .lcf-fine{font-size:12px!important;font-size:3.15vw!important;margin-top:3.6vw!important}
     .lcf-choice{font-size:14px!important;font-size:3.65vw!important;padding:10px 0!important}
     .lcf-gifts{padding:6.7vw 5% 7.7vw!important}
@@ -70,10 +74,54 @@ export const closingStyles = `<style>
   @media only screen and (max-width:355px){
     .lcf-fine{font-size:11px!important}
     .lcf-only{font-size:10px!important}
+    .lcf-code{font-size:14px!important}
   }
 </style>
 <style>@media (prefers-color-scheme:dark){${darkRules(false)}}</style>
 <style>${darkRules(true)}</style>`;
+
+// Each half of the cutout is part of a table cell. The borders and tear
+// line stay in place even when the email app removes shadows and images.
+function ticketEdge(edge: "top" | "bottom") {
+  const top = edge === "top";
+  const inside = top ? "bottom" : "top";
+  const gap = "font-size:0;line-height:0;height:10px;";
+  const rim = (side: "left" | "right", bg: string, rule: string, width: string) =>
+    `<td ${width} bgcolor="${bg}" valign="${inside}" style="${gap}background-color:${bg}">
+       <div style="height:4px;font-size:0;line-height:0;border-${edge}:1px solid ${rule};border-${side}:1px solid ${rule};border-${edge}-${side}-radius:4px">&nbsp;</div>
+    </td>`;
+  const notch = (side: "left" | "right", bg: string) =>
+    `<td width="10" bgcolor="${bg}" style="${gap}background-color:${bg}">
+       <div class="lcf-cut" style="${gap}background-color:#e1f1fe;border-${inside}-${side}-radius:10px">&nbsp;</div>
+    </td>`;
+  return `<tr aria-hidden="true">
+    <td width="5" bgcolor="#062652" style="${gap}background-color:#062652;border-${edge}-left-radius:6px">&nbsp;</td>
+    ${rim("left", "#062652", "#f4cc80", 'width="49%"')}
+    ${notch("left", "#062652")}${notch("right", "#ffe198")}
+    ${rim("right", "#ffe198", "#a8661c", "")}
+    <td width="5" bgcolor="#ffe198" style="${gap}background-color:#ffe198;border-${edge}-right-radius:6px">&nbsp;</td>
+  </tr>`;
+}
+
+function ticket() {
+  return `<table ${table} class="lcf-ticket" style="table-layout:fixed;border-collapse:separate;border-spacing:0">
+    ${ticketEdge("top")}
+    <tr>
+      <td bgcolor="#062652" style="font-size:0;line-height:0;background-color:#062652">&nbsp;</td>
+      <td colspan="2" align="center" valign="middle" bgcolor="#062652" class="lcf-offer" style="padding:20px 0;background-color:#062652;color:#fff;border-left:1px solid #f4cc80">
+        <div class="lcf-offerline" style="font:800 16px/1.04 BoldCA,Arial,sans-serif;text-transform:uppercase;letter-spacing:-.025em">Extra <span class="lcf-percent" style="font-size:1.14em;color:#ffebaa">20%</span> off</div>
+        <div class="lcf-only" style="font:700 10px/1.2 ${sans};margin-top:6px">Macroalgae &amp; WYSIWYG only</div>
+      </td>
+      <td bgcolor="#ffe198" class="lcf-tear" style="font-size:0;line-height:0;background-color:#ffe198;border-right:2px dashed #965618">&nbsp;</td>
+      <td align="center" valign="middle" bgcolor="#ffe198" class="lcf-stub" style="padding:20px 0;background-color:#ffe198;color:#051c35;border-right:1px solid #a8661c">
+        <div class="lcf-label" style="font:850 11px/1.1 ${sans};letter-spacing:.14em;text-transform:uppercase"><span aria-hidden="true">✦&nbsp;</span> Use code <span aria-hidden="true">&nbsp;✦</span></div>
+        <strong class="lcf-code" style="display:block;margin-top:5px;font:800 14px/1.1 Tall,Arial,sans-serif;letter-spacing:-.015em;user-select:all">DECKMYTANK</strong>
+      </td>
+      <td bgcolor="#ffe198" style="font-size:0;line-height:0;background-color:#ffe198">&nbsp;</td>
+    </tr>
+    ${ticketEdge("bottom")}
+  </table>`;
+}
 
 function reward(base: string, value: 50 | 100) {
   const src = base + "/api/marketing/reefmas-assets/reward-" + value + "-v1.jpg";
@@ -91,21 +139,10 @@ function collection(url: string, label: string) {
 
 export function lastCallClosing({ assetBaseUrl, organizationName, address, unsubscribe }: FooterOptions & { assetBaseUrl: string }) {
   const nav = (url: string, label: string) => `<a class="lcf-nav" href="${e(url)}" style="display:inline-block;padding:8px 4px;font-weight:650;text-underline-offset:3px;color:#fff9e8;text-decoration:underline">${label}</a>`;
-  const star = '<span aria-hidden="true" class="lcf-gold" style="color:#ffda84">&nbsp; ✦ &nbsp;</span>';
+  const star = '<span aria-hidden="true" class="lcf-star" style="color:#ffda84">&nbsp; ✦ &nbsp;</span>';
   return `<tr><td align="center" class="lcf-ice" bgcolor="#e1f1fe" style="background-color:#e1f1fe;border-top:1px solid #bdd9ec;border-bottom:1px solid #bdd9ec;padding:36px 4% 18px">
-    <table ${table} style="table-layout:fixed;border-collapse:separate;border-radius:14px;box-shadow:0 5px 10px #051d4930">
-      <tr>
-        <td width="54%" align="center" valign="middle" bgcolor="#062652" class="lcf-offer" style="padding:30px 0;border-radius:14px 0 0 14px;background-color:#062652;color:#fff;box-shadow:inset 0 0 0 5px #062652,inset 0 0 0 6px #f2c574">
-          <div class="lcf-offerline" style="font:700 17px/1 BoldCA,Arial,sans-serif;text-transform:uppercase;letter-spacing:-.025em">Extra <span class="lcf-gold" style="font-size:1.14em;color:#ffebaa">20%</span> off</div>
-          <div class="lcf-only" style="font:700 10px/1.2 ${sans};margin-top:6px">Macroalgae &amp; WYSIWYG only</div>
-        </td>
-        <td width="46%" align="center" valign="middle" bgcolor="#ffe198" class="lcf-stub" style="padding:30px 0;border-radius:0 14px 14px 0;background-color:#ffe198;color:#051c35;border-left:2px dashed #fff5ca;box-shadow:inset 0 0 0 5px #ffdc82,inset 0 0 0 6px #e5b95d">
-          <div class="lcf-label" style="font:850 12px/1.1 ${sans};letter-spacing:.17em;text-transform:uppercase">Use code</div>
-          <strong class="lcf-code" style="display:block;margin-top:6px;font:700 16px/1.1 Tall,Arial,sans-serif;letter-spacing:-.01em;user-select:all">DECKMYTANK</strong>
-        </td>
-      </tr>
-    </table>
-    <div class="lcf-fine lcf-ink" style="margin-top:21px;color:#1d4260;text-wrap:balance;font:550 13px/1.4 ${sans}">${terms}</div>
+    ${ticket()}
+    <div class="lcf-fine lcf-terms" style="margin-top:21px;color:#1d4260;text-wrap:balance;font:550 13px/1.4 ${sans}">${terms}</div>
     <table ${table} style="margin-top:6px;table-layout:fixed"><tr>
       ${collection(macro, "Shop macroalgae")}
       <td width="2%" valign="middle" align="center"><div style="background-color:#8eafc7;width:1px;height:19px;font-size:0;line-height:0">&nbsp;</div></td>
