@@ -58,6 +58,35 @@ test("uses exact calendar dates and Shopify date labels; legacy yearless dates u
   })), ["2026-12-31", "2027-01-02"]);
 });
 
+test("a stale merged copy requires confirmation and omits only fully removed units in that shipment", () => {
+  const source = { tags: ["COMBINED"], note: "TrioM merged into: 41003" };
+  const removed = line("a", { originalQuantity: 2, currentQuantity: 0 });
+  const a = order(41001, { ...source, items: [removed] });
+  const b = order(41002, { ...source, items: [line("b", { variantId: "gid://shopify/ProductVariant/102", currentQuantity: 11 })] });
+  const final = merge(41003, [a, b], { trioMPair: true, tags: ["December 1 2026"],
+    note: "TrioM merged from: 41001, 41002", items: [line("c", { currentQuantity: 2 }), { ...b.items[0], id: "d" }] });
+  const other = order(41004);
+  const orders = [a, b, final, other];
+  const review = buildPickList({ date: december1, orders });
+  assert.equal(review.unitCount, 1);
+  assert.equal(review.conflicts[0].unitCount, 11);
+  assert.deepEqual(review.conflicts[0].removedItems, ["2 × Strawberry Hammer"]);
+  const choices = [{ orderId: final.id, date: december1, fingerprint: review.conflicts[0].fingerprint }];
+  const saved = buildPickList({ date: december1, orders, choices });
+  assert.deepEqual([saved.orderCount, saved.unitCount], [2, 12]);
+  const rows = saved.sections[0].products[0].variants;
+  assert.deepEqual(rows.find(v => v.id === removed.variantId)?.orderNumbers, [other.name]);
+  assert.deepEqual(rows.find(v => v.id === b.items[0].variantId)?.orderNumbers, [final.name]);
+  assert.equal(final.items[0].currentQuantity, 2);
+  for (const changed of [{ currentQuantity: 1 }, { originalQuantity: 3 }, { originalQuantity: undefined }]) {
+    const stale = buildPickList({ date: december1, choices, orders: [
+      { ...a, items: [{ ...removed, ...changed }] }, b, final, other,
+    ] });
+    assert.equal(stale.unitCount, 1);
+    assert.ok(stale.conflicts[0].reason);
+  }
+});
+
 test("includes dated shipping and pickup together; an attribute alone does not qualify an ordinary order", () => {
   const orders = [
     order(41311, { items: [line("a", { currentQuantity: 2 })] }),

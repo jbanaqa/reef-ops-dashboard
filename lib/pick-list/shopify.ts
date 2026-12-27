@@ -102,7 +102,7 @@ export const PICK_MERGE_CUSTOMER_HISTORY = `
 
 const ORDER_LINES = `
   fragment PickListOrderLine on LineItem {
-    id title variantTitle sku currentQuantity isGiftCard
+    id title variantTitle sku quantity currentQuantity isGiftCard
     product { id title productType }
     variant { id }
   }
@@ -271,11 +271,18 @@ function mergeNoteReferences(order: PickOrder) {
   };
 }
 
-function structuredMergeNoteLines(note: string | null) {
-  const lines = (note ?? "").split(/\r\n?|\n/).flatMap((line) => {
+function structuredMergeNoteLines(order: PickOrder) {
+  const lines = (order.note ?? "").split(/\r\n?|\n/).flatMap((line) => {
     const marker = /^[ \t]*(TrioM merged (?:from|into)):[ \t]*(.*)$/i.exec(line);
     if (!marker) return [];
     const value = marker[2].trim();
+    // TrioM also emits two decimal Shopify IDs separated by a dash. Flow
+    // sometimes appends a literal RL. Never strip arbitrary trailing text.
+    const pair = /^([1-9]\d{11,19})-([1-9]\d{11,19})(?:[ \t]+RL)?$/.exec(value);
+    if (pair && /^TrioM merged from$/i.test(marker[1]) && isMergeOrder(order)) {
+      order.trioMPair = true;
+      return [`TrioM merged from: ${pair[1]}, ${pair[2]}`];
+    }
     // Preserve the marker on malformed input so the model won't fall back
     // to guessing; remove anything other than order references/separators.
     const separators = value.replace(/gid:\/\/shopify\/Order\/\d+/gi, "0");
@@ -352,7 +359,7 @@ function orderHeader(row: JsonRecord): PickOrder {
   };
   // Preserve only merge-note markers/references. Raw notes can contain PII.
   order.note = [
-    ...structuredMergeNoteLines(order.note),
+    ...structuredMergeNoteLines(order),
     ...mergeSourceOrderNumbers(order).map((name) => `${name}:`),
   ].join("\n") || null;
   return order;
@@ -368,6 +375,7 @@ function orderLine(row: JsonRecord): PickSourceItem {
     title: product ? asString(product.title) : asString(row.title),
     variantTitle: optionalString(row.variantTitle),
     sku: optionalString(row.sku),
+    originalQuantity: typeof row.quantity === "number" && Number.isSafeInteger(row.quantity) ? row.quantity : undefined,
     currentQuantity,
     productId: product ? asString(product.id) : null,
     variantId: variant ? asString(variant.id) : null,

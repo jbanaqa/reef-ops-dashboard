@@ -8,6 +8,7 @@ export type PickSourceItem = {
   variantTitle: string | null;
   sku: string | null;
   currentQuantity: number;
+  originalQuantity?: number;
   productId: string | null;
   variantId: string | null;
   productType: string | null;
@@ -30,6 +31,7 @@ export type PickOrder = {
   shippingAddressKey?: string | null;
   mergeHistoryComplete?: boolean;
   mergeHistoryOnly?: boolean;
+  trioMPair?: boolean;
 };
 
 export type PickPhoto = { id: string | null; url: string };
@@ -70,6 +72,7 @@ export type PickListConflict = {
   excludedForDate: boolean;
   dateEvidence: PickDateEvidence[];
   mergeCandidates: PickMergeCandidate[];
+  removedItems?: string[];
 };
 export type PickListResult = {
   date: string;
@@ -526,6 +529,39 @@ function fitsVariantCounts(candidate: ExactVariantEvidence, remaining: ReadonlyM
   return [...candidate.counts].every(([id, quantity]) => (remaining.get(id) ?? 0) >= quantity);
 }
 
+// A merged copy can still list goods removed from an original after merging.
+// Only propose a reduction when both originals point back to the same final
+// and the entire difference is accounted for by fully removed variants.
+// The corrected shipment stays off the sheet until a staff date confirmation.
+function reviewTrioMPair(final: MergeNode) {
+  const order = final.order;
+  const blocked = (reason: string) => ({ order, reason, removed: [] as PickSourceItem[] });
+  const sources = [...final.children];
+  if (sources.length !== 2 || final.exactSources?.size !== 2 || sources.some(s =>
+    !final.exactSources?.has(s) || s.order.cancelledAt || s.children.size || s.parents.size !== 1 ||
+    !markedCombined(s.order) || !mergeExplicitTargetOrderIds(s.order).includes(order.id))) {
+    return blocked("The two original orders could not both be verified against the final shipment.");
+  }
+  const originals = sources.flatMap(s => s.order.items);
+  const active = exactVariantEvidence({ ...order, items: originals });
+  const merged = exactVariantEvidence(order);
+  if (!active || !merged || !fitsVariantCounts(active, merged.counts)) {
+    return blocked("The merged shipment is missing items or has incomplete variant evidence.");
+  }
+  if (active.total === merged.total) return { order, reason: null, removed: [] };
+  const removed = order.items.filter(item =>
+    pickableUnits(item) && item.variantId && !active.counts.has(item.variantId));
+  const omitted = new Set(removed.map(item => item.id));
+  const adjusted = { ...order, items: order.items.filter(item => !omitted.has(item.id)) };
+  const before = exactVariantEvidence({ ...order, items: originals.map(item =>
+    item.currentQuantity === 0 && item.originalQuantity ? { ...item, currentQuantity: item.originalQuantity } : item) });
+  if (!before || before.total !== merged.total || !fitsVariantCounts(before, merged.counts) ||
+    variantEvidence(adjusted).total !== active.total) {
+    return blocked("Merged and original quantities differ. Check edits and refunds before picking.");
+  }
+  return { order: adjusted, reason: null, removed };
+}
+
 type HistoricalCandidate = { node: MergeNode; evidence: ExactVariantEvidence };
 
 function findUniqueHistoricalSources(
@@ -902,13 +938,18 @@ export function buildPickList({
     const choiceForReport = saved.some((choice) => choice.date === date);
     if (!choiceForReport && snapshots.every(order => order.mergeHistoryOnly === true)) continue;
     if (!(tagDates.size && dates.includes(date)) && !choiceForReport) continue;
-    const { node, reason } = finalOrder(component, confirmed);
-    const picked = node.order;
+    const resolved = finalOrder(component, confirmed);
+    const node = resolved.node;
+    const pair = !resolved.reason && node.order.trioMPair && !node.order.cancelledAt ? reviewTrioMPair(node) : null;
+    const reason = resolved.reason ?? pair?.reason ?? null;
+    const picked = pair?.order ?? node.order;
+    const removed = pair?.removed ?? [];
     if (picked.cancelledAt && !reason) continue;
-    if (reason || dates.length > 1 || (!tagDates.has(date) && choiceForReport)) {
+    if (reason || removed.length || dates.length > 1 || (!tagDates.has(date) && choiceForReport)) {
       const fingerprint = createHash("sha256").update(JSON.stringify({
         final: picked.id,
         orders: snapshots.map((order) => JSON.stringify(dateChoiceFingerprint(order))).sort(),
+        removed: removed.length ? removed.map(item => [item.id, item.variantId, item.currentQuantity]).sort() : undefined,
         reason,
       })).digest("hex");
       const validChoices = new Set(saved.filter((choice) =>
@@ -922,6 +963,7 @@ export function buildPickList({
         orderNumbers: [...new Set(snapshots.map((order) => order.name))].sort(pickCollator.compare),
         unitCount: picked.items.reduce((total, item) => total + pickableUnits(item), 0),
         reason, excludedForDate, dateEvidence: dateEvidence(snapshots),
+        ...(removed.length && { removedItems: removed.map(item => `${item.currentQuantity} × ${item.title}`) }),
         mergeCandidates: reason ? [...new Set(component.flatMap((member) => suggestions.get(member) ?? []))] : [],
       });
       if (selectedDate === date && !excludedForDate) selected.push(picked);

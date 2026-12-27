@@ -249,6 +249,7 @@ function ConflictCard(props: ReviewCardProps) {
           <p>{prettyCount.format(conflict.unitCount)} {conflict.unitCount === 1 ? "item" : "items"}</p>
         </div>
         {conflict.reason && <p>{conflict.reason}</p>}
+        {conflict.removedItems?.length ? <p>Confirm only if these items removed from the originals should stay off the pick list — {conflict.removedItems.join(", ")}.</p> : null}
         {conflict.reason && relatedOrders.length > 0 && <p>Related orders: {relatedOrders.join(", ")}</p>}
       </div>
       <ConflictActions {...props} />
@@ -265,6 +266,7 @@ function ReviewedCard(props: ReviewCardProps) {
         <div>
           <strong>{reviewOrderLabel(conflict)}</strong>
           <p>{reviewOutcome(conflict, reportDate)}</p>
+          {conflict.removedItems?.length ? <p>Omitted from the pick list — {conflict.removedItems.join(", ")}.</p> : null}
         </div>
         <button type="button" className={styles.changeDecision} disabled={disabled} aria-expanded={editing} onClick={() => setEditing(!editing)}>
           {editing ? "Cancel" : "Change decision"}

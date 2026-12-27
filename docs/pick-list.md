@@ -10,6 +10,8 @@ For conflicting dates, choose the verified delivery or pickup date from the date
 
 For new merges, configure TrioM's original-order note as `TrioM merged into: {new-order-id}` and its merged-order note as `TrioM merged from: {original-orders-ids}`. Keep existing tag inheritance and fulfillment actions unchanged.
 
+For pairs of IDs joined by a hyphen, both originals must reference the final order. If the merged copy still lists a variant fully removed from the originals, Reef Ops checks the original quantities and shows the proposed omissions for review. Confirm the date only after verifying those omissions. The shipment is left off the sheet until confirmed. Partial differences or missing evidence still require investigation. These decisions affect picking only and never issue a refund.
+
 The printout uses Letter paper, keeps categories on separate pages, retains the larger product photos, and repeats each category and its column headers on continuation pages. The Coralline Purple Encrusting Algae listing prints under Macroalgae; Flying Scallop, Marine Glass Shrimp, and Yellow Banded Coral Shrimp print under Inverts even when their Shopify product types are blank.
 
 **Download CSV** exports the same quantities as the printout, with one row per product variant and columns for category, subcategory, product, variant, SKU, quantity, and order numbers. The filename includes the selected delivery or pickup date.

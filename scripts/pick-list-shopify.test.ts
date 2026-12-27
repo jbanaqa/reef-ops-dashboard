@@ -197,6 +197,41 @@ test("structured merge notes pull the final and originals by ID despite differen
   ]);
 });
 
+test("dash-separated TrioM pairs accept only exact references and retain original quantities for review", async () => {
+  const a = 10000000000001, b = a + 1, c = a + 2;
+  const tags = ["COMBINED"];
+  const from = [order(a, { tags, note: `TrioM merged into: ${c}` }), order(b, { tags, note: `TrioM merged into: ${c}` })];
+  const load = async (tail: string) => {
+    const final = order(c, { app: { name: "TrioM: Order Merger" }, createdAt: "2026-11-29T03:00:00Z",
+      note: `A private note\nTrioM merged from: ${a}-${b}${tail}` });
+    return createPickListShopify({ shopDomain, now, graphql: async (document, variables) => {
+      if (document === PICK_ORDER_SEARCH) {
+        return { data: { orders: page(String(variables.query).startsWith('tag:"COMBINED"') ? [] : [final]) } };
+      }
+      const ids = variables.ids as string[];
+      if (document === PICK_ORDER_HEADERS) return { data: { nodes: ids.map(id => from.find(o => o.id === id)) } };
+      assert.equal(document, PICK_ORDER_DETAILS);
+      return { data: { nodes: ids.map((id, i) => ({
+        id, lineItems: page([{ ...line(i + 1), currentQuantity: id === final.id ? 4 : 2, quantity: id === final.id ? 4 : 2 }]),
+        shippingLines: page([]),
+      })) } };
+    } }).fetchPickListOrders(date);
+  };
+  for (const suffix of ["", " RL"]) {
+    const orders = await load(suffix);
+    assert.equal(orders.length, 3);
+    assert.equal(orders[0].items[0].originalQuantity, 4);
+    assert.equal(orders[0].note, `TrioM merged from: ${a}, ${b}`);
+    const report = buildPickList({ date, orders });
+    assert.deepEqual([report.orderCount, report.unitCount, report.conflicts.length], [1, 4, 0]);
+    const missing = orders.map(o => o.id === orderId(b) ? { ...o, note: null } : o);
+    assert.equal(buildPickList({ date, orders: missing }).orderCount, 0);
+  }
+  const malformed = await load(" RL and more");
+  assert.equal(malformed[0].note, "TrioM merged from:");
+  assert.equal(buildPickList({ date, orders: malformed }).orderCount, 0);
+});
+
 const historyDate = "2026-12-08";
 const historyCustomer = "gid://shopify/Customer/52413";
 const historyIdentity = {
