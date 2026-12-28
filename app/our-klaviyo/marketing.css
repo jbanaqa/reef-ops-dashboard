@@ -335,7 +335,7 @@ button.mk-flow-node{font:inherit;text-align:left;cursor:pointer;color:inherit;wi
 .mk-fixed-picks-editor .mk-bf-product-info span{display:inline-block}
 .mk-fixed-picks-editor .mk-bf-product-info span+span{margin-left:8px;color:var(--text-main);font-weight:600}
 .mk-fixed-picks-editor .mk-bf-product-list .mk-campaign-builder-actions{margin-top:6px}
-.mk-fixed-picks-editor .mk-bf-product-list .mk-campaign-builder-actions button:last-child{margin-left:auto}
+.mk-fixed-picks-editor .mk-bf-product-list .mk-campaign-builder-actions button[aria-expanded]:last-child{margin-left:auto}
 .mk-fixed-picks-editor .mk-bf-product-list>li:has(> .mk-campaign-builder-actions [aria-expanded=true]){border-color:var(--brand)}
 .marketing .mk-designer .mk-holiday-section>label{margin-top:0}
 .mk-fixed-picks-editor .mk-holiday-section .mk-bf-product-picker{border-top:0;padding-top:0}

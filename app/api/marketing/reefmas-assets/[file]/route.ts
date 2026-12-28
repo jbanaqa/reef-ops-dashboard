@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { newYearFiles } from "@/lib/marketing/new-year-2027";
 
 const mediaTypes = {
   "last-call-hero-v1.jpg": "image/jpeg",
@@ -37,11 +38,11 @@ const mediaTypes = {
 // Email clients need the original animated GIFs and artwork without dashboard login.
 export async function GET(_request: Request, context: { params: Promise<{ file: string }> }) {
   const { file } = await context.params;
-  if (!Object.hasOwn(mediaTypes, file)) return new Response(null, { status: 404 });
+  if (!Object.hasOwn(mediaTypes, file) && !newYearFiles.has(file)) return new Response(null, { status: 404 });
   const bytes = await readFile(join(process.cwd(), "public", "reefmas", file));
   return new Response(new Uint8Array(bytes), {
     headers: {
-      "Content-Type": mediaTypes[file as keyof typeof mediaTypes],
+      "Content-Type": mediaTypes[file as keyof typeof mediaTypes] ?? "image/jpeg",
       "Cache-Control": "public, max-age=31536000, immutable",
       "Access-Control-Allow-Origin": "*",
       "X-Content-Type-Options": "nosniff",

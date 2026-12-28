@@ -2,6 +2,7 @@ import { escapeHtml as e, type CampaignEmailProduct, type Content } from "./rule
 import { REEFMAS_BUNDLE, REEFMAS_SALE } from "./reefmas";
 import { reefmasPhotoUrl } from "./reefmas-photo-url";
 import { lastCallPlainText, renderLastCallEmail } from "./last-call-email";
+import { newYearPlainText, renderNewYearEmail } from "./new-year-2027-email";
 import { renderSnowglobeEmail, snowglobePlainText } from "./snowglobe-email";
 
 type Options = { assetBaseUrl: string; unsubscribe: string; address: string; organizationName: string };
@@ -64,6 +65,7 @@ function prices(product: CampaignEmailProduct) {
 }
 
 export function reefmasPlainText(c: Content, unsubscribe: string, address: string, organizationName: string) {
+  if (c.reefmas?.edition === "new-year-2027") return newYearPlainText(c, unsubscribe, address, organizationName);
   if (c.reefmas?.edition === "last-call") return lastCallPlainText(c, unsubscribe, address, organizationName);
   if (c.reefmas?.edition === "snowglobe") return snowglobePlainText(c, unsubscribe, address);
   return [
@@ -120,6 +122,7 @@ function pick(p: CampaignEmailProduct & ReturnType<typeof prices>, index: number
 }
 
 export function renderReefmasEmail(c: Content, options: Options) {
+  if (c.reefmas?.edition === "new-year-2027") return renderNewYearEmail(c, options);
   if (c.reefmas?.edition === "last-call") return renderLastCallEmail(c, options);
   if (c.reefmas?.edition === "snowglobe") return renderSnowglobeEmail(c, options);
   const { assetBaseUrl, unsubscribe, address, organizationName } = options;

@@ -8,7 +8,7 @@ import { flowEmailTemplates } from "@/lib/marketing/flow-email-templates";
 import { blackFridayCampaignTemplate, blackFridayTodayCampaignTemplate } from "@/lib/marketing/black-friday";
 import { macroBlackFridayCampaignTemplate } from "@/lib/marketing/macro-black-friday";
 import { macroHolidayCampaignTemplate } from "@/lib/marketing/macro-holiday";
-import { lastCallCampaignTemplate, reefmasCampaignTemplate, snowglobeCampaignTemplate } from "@/lib/marketing/reefmas";
+import { lastCallCampaignTemplate, newYearCampaignTemplate, reefmasCampaignTemplate, snowglobeCampaignTemplate } from "@/lib/marketing/reefmas";
 import { macroNewsletterDefinitions, macroNewsletterTemplates } from "@/lib/marketing/macro-newsletters";
 import FlowsWorkspace from "./FlowsWorkspace";
 import "./flows.css";
@@ -65,6 +65,7 @@ const macroHolidayTemplate = campaignPreset(macroHolidayCampaignTemplate);
 const reefmasTemplate = campaignPreset(reefmasCampaignTemplate);
 const snowglobeTemplate = campaignPreset(snowglobeCampaignTemplate);
 const lastCallTemplate = campaignPreset(lastCallCampaignTemplate);
+const newYearTemplate = campaignPreset(newYearCampaignTemplate);
 type Profile = {
   id: string;
   email: string | null;
@@ -355,7 +356,7 @@ export default function MarketingDashboard({ tab }: { tab: string }) {
   );
   const templates: Resource[] = data
     ? [
-        ...(isMacro ? [macroHolidayTemplate, macroBlackFridayTemplate] : [lastCallTemplate, snowglobeTemplate, reefmasTemplate, blackFridayTodayTemplate, blackFridayTemplate]),
+        ...(isMacro ? [macroHolidayTemplate, macroBlackFridayTemplate] : [newYearTemplate, lastCallTemplate, snowglobeTemplate, reefmasTemplate, blackFridayTodayTemplate, blackFridayTemplate]),
         ...(isMacro ? macroNewsletterTemplates(data.resources) : flowEmailTemplates(data.resources)),
         ...data.resources.filter((r) => r.kind === "TEMPLATE").map(resource => ({ ...resource, subject: resource.subject || (isMacro ? macroNewsletterDefinitions.find(definition => resource.key === `macro-newsletter-${definition.design}`)?.subject : undefined) })),
       ]
@@ -910,7 +911,9 @@ export default function MarketingDashboard({ tab }: { tab: string }) {
                       <div>
                         <strong>{campaign.subject || "Your campaign email"}</strong>
                         <span>{campaign.content.layout === "reefmas" && !isMacro
-                          ? campaign.content.reefmas?.edition === "last-call"
+                          ? campaign.content.reefmas?.edition === "new-year-2027"
+                            ? "Preview the New Year sale and use Products to reorder the six cards. Check prices and stock before scheduling."
+                          : campaign.content.reefmas?.edition === "last-call"
                             ? "Open Products to replace or reorder all six picks. The first product is featured."
                           : campaign.content.reefmas?.edition === "snowglobe"
                             ? "Open Products in the editor to replace or reorder the three best sellers."

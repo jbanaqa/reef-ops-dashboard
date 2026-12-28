@@ -1,5 +1,13 @@
 # Reef Ops / Our Klaviyo — account-switch handoff
 
+### 2027 New Year Grand Sale — December 27, 2026
+
+The Corals Anonymous campaign and reusable template pickers include **2027 New Year Grand Sale** (`corals-new-year-grand-sale-2027`). The fixed layout uses edition `new-year-2027`. It shows up to 70% off, six picks at $30 or less, and six collection links. Customers get individual variant links and a recipient-specific unsubscribe link. The business address defaults on.
+
+The six cards can be reordered. Each static JPEG contains the product name, prices, photo, and red discount ribbon so they travel together in email clients. The desktop source and mobile fallback use the same variant. The slot-specific files preserve the background and gutters. Preserve `ny27-v1-*` for old emails. Any new prices or picks require updated, versioned artwork and matching metadata. Recheck the six prices, stock and sale terms before sending. Subject, preview text and footer controls remain editable.
+
+Verify with `npm run marketing:test`, `node scripts/new-year.browser.test.cjs` and `npm run build:check`. Deploy both services at the same revision. Installing the preset does not create a recipient list, enqueue mail, or change any existing draft or automation.
+
 ### Last Call for Reefmas — December 22, 2026
 
 Corals Anonymous campaign and template pickers include Last Call for Reefmas (`corals-reefmas-last-call`, edition `last-call`). Replace and reorder the six variants from Products. The first slot is featured. All six cards use the selected Shopify photos, including the static Gold Torch thumbnail. Reordering a card keeps its photo. Preserve the original asset URLs for older previews.

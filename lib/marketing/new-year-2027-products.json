@@ -1,0 +1,64 @@
+[
+  {
+    "id": "gid://shopify/ProductVariant/45324768477410",
+    "title": "Starry Night Tube Anemone",
+    "url": "https://coralsanonymous.com/products/starry-night-tube-anemone?variant=45324768477410",
+    "image": "https://cdn.shopify.com/s/files/1/0443/0689/0912/files/corals-anonymous-tubeanemone-medium-1-3-starry-night-tube-anemone-40840102183138_610x.jpg?v=1750141495",
+    "salePrice": "$28.50",
+    "compareAtPrice": "$94.99",
+    "art": "pick6",
+    "alt": "Starry Night Tube Anemone. 70% off. $28.50, was $94.99."
+  },
+  {
+    "id": "gid://shopify/ProductVariant/43125709668578",
+    "title": "Red and White Coco Worm",
+    "variantLabel": "Medium (2-4”+)",
+    "url": "https://coralsanonymous.com/products/red-and-white-coco-worm-special-deal?variant=43125709668578",
+    "image": "https://cdn.shopify.com/s/files/1/0443/0689/0912/files/P3292219_610x.jpg?v=1774819703",
+    "salePrice": "$28.50",
+    "compareAtPrice": "$94.99",
+    "art": "pick1",
+    "alt": "Red and White Coco Worm — Medium (2-4”+). 70% off. $28.50, was $94.99."
+  },
+  {
+    "id": "gid://shopify/ProductVariant/46917914689762",
+    "title": "Blue Hornet Zoa",
+    "url": "https://coralsanonymous.com/products/blue-hornet-zoa-2-3-polyps?variant=46917914689762",
+    "image": "https://cdn.shopify.com/s/files/1/0443/0689/0912/files/PA128503_610x.jpg?v=1760334413",
+    "salePrice": "$30.00",
+    "compareAtPrice": "$59.99",
+    "art": "pick33",
+    "alt": "Blue Hornet Zoa (2-3 polyps). 50% off. $30.00, was $59.99."
+  },
+  {
+    "id": "gid://shopify/ProductVariant/45062759809250",
+    "title": "Neon Goniopora",
+    "url": "https://coralsanonymous.com/products/neon-goniopora-0-5-1-frag?variant=45062759809250",
+    "image": "https://cdn.shopify.com/s/files/1/0443/0689/0912/files/corals-anonymous-goniopora-default-title-neon-goniopora-0-5-1-frag-40548758356194_610x.png?v=1750141343",
+    "salePrice": "$15.00",
+    "compareAtPrice": "$29.99",
+    "art": "pick44",
+    "alt": "Neon Goniopora (0.5-1” Frag). 50% off. $15.00, was $29.99."
+  },
+  {
+    "id": "gid://shopify/ProductVariant/44705355333858",
+    "title": "Ocellaris Clownfish",
+    "variantLabel": "Single",
+    "url": "https://coralsanonymous.com/products/ocellaris-clownfish-black-friday-steal?variant=44705355333858",
+    "image": "https://cdn.shopify.com/s/files/1/0443/0689/0912/files/preview_images/79a41408458f42199490c7e15b64f3cf.thumbnail.0000000000_610x.jpg?v=1762557111",
+    "salePrice": "$20.99",
+    "compareAtPrice": "$34.99",
+    "art": "pick20",
+    "alt": "Ocellaris Clownfish — Single. 40% off. $20.99, was $34.99."
+  },
+  {
+    "id": "gid://shopify/ProductVariant/37949864247456",
+    "title": "Neon Galaxy Favia",
+    "url": "https://coralsanonymous.com/products/neon-galaxy-favia-coral-2-3-polyps-1?variant=37949864247456",
+    "image": "https://cdn.shopify.com/s/files/1/0443/0689/0912/files/P7275228_610x.jpg?v=1785196454",
+    "salePrice": "$23.99",
+    "compareAtPrice": "$39.99",
+    "art": "pick71",
+    "alt": "Neon Galaxy Favia Coral (2-3 Polyps). 40% off. $23.99, was $39.99."
+  }
+]

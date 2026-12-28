@@ -1,5 +1,6 @@
 import snowglobeProducts from "./snowglobe-products.json";
 import lastCallProducts from "./last-call-products.json";
+import { newYearCards, newYearProducts } from "./new-year-2027";
 import { blackFridayShopifyPhoto } from "./black-friday-badged-photo-url";
 import { cents } from "./holiday-prices";
 import products from "./reefmas-products.json";
@@ -12,7 +13,7 @@ export const REEFMAS_SALE = "https://coralsanonymous.com/collections/sale";
 export const REEFMAS_BUNDLE = "https://coralsanonymous.com/products/november-special-macroalgae-pack";
 
 export type ReefmasDesign = {
-  edition?: "snowglobe" | "last-call";
+  edition?: "snowglobe" | "last-call" | "new-year-2027";
   products: CampaignEmailProduct[];
   showPostalAddress?: boolean;
 };
@@ -65,10 +66,34 @@ export const lastCallCampaignTemplate = {
   } satisfies Content,
 };
 
+export const newYearCampaignTemplate = {
+  key: "corals-new-year-grand-sale-2027",
+  name: "2027 New Year Grand Sale",
+  subject: "New Year Grand Sale | Up to 70% off",
+  content: {
+    layout: "reefmas",
+    template: "campaign-sale",
+    heading: "2027 New Year Grand Sale",
+    body: "Up to 70% off. Shop six picks at $30 or less.",
+    preview: "Six picks at $30 or less, including the Starry Night Tube Anemone and Red and White Coco Worm.",
+    button: "Shop all deals",
+    url: REEFMAS_SALE,
+    reefmas: { edition: "new-year-2027", products: newYearProducts, showPostalAddress: true } as ReefmasDesign,
+  } satisfies Content,
+};
+
 export function normalizeReefmas(source: Content): Content {
   // Older campaigns have no edition. Never infer the design from the number of
   // products or silently replace saved picks when the catalog changes.
   const design = source.reefmas;
+  if (design?.edition === "new-year-2027") {
+    const products = productCards(newYearCards(design.products), REEFMAS_PICK_COUNT);
+    return {
+      ...newYearCampaignTemplate.content,
+      preview: shortText(source.preview, 300),
+      reefmas: { edition: "new-year-2027", products, showPostalAddress: design.showPostalAddress !== false },
+    };
+  }
   const snow = design?.edition === "snowglobe";
   const lastCall = design?.edition === "last-call";
   const count = snow ? SNOWGLOBE_PICK_COUNT : REEFMAS_PICK_COUNT;
@@ -99,6 +124,10 @@ export function normalizeReefmas(source: Content): Content {
 }
 
 export function validateReefmasCampaign(source: Content) {
+  if (source.reefmas?.edition === "new-year-2027") {
+    newYearCards(source.reefmas.products);
+    return;
+  }
   const snow = source.reefmas?.edition === "snowglobe";
   if (source.reefmas?.products.length !== (snow ? SNOWGLOBE_PICK_COUNT : REEFMAS_PICK_COUNT) ||
     source.reefmas.products.some(p => !p.image || !p.salePrice))

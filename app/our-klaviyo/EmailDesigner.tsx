@@ -26,7 +26,7 @@ import BlackFridayFields, { BlackFridayProductPicker } from "./BlackFridayFields
 import { applyCoralsReefDesign, reefDesignDefaults } from "@/lib/marketing/corals-reef";
 import { MACRO_BLACK_FRIDAY_FEATURED_LIMIT, MACRO_BLACK_FRIDAY_GRID_LIMIT } from "@/lib/marketing/macro-black-friday";
 import { holidaySectionLabels, MACRO_HOLIDAY_EXPANDED_COUNT, MACRO_HOLIDAY_HERO, MACRO_HOLIDAY_PICK_COUNT, MACRO_HOLIDAY_TITLE_LIMIT, type MacroHolidaySection } from "@/lib/marketing/macro-holiday";
-import { REEFMAS_PICK_COUNT, SNOWGLOBE_PICK_COUNT, lastCallCampaignTemplate, snowglobeCampaignTemplate } from "@/lib/marketing/reefmas";
+import { REEFMAS_PICK_COUNT, SNOWGLOBE_PICK_COUNT, lastCallCampaignTemplate, newYearCampaignTemplate, snowglobeCampaignTemplate } from "@/lib/marketing/reefmas";
 
 const emailLayoutNames: Record<EmailLayout, string> = {
   standard: "Standard",
@@ -117,7 +117,9 @@ export default function EmailDesigner({
   const reefmas = visualLayout === "reefmas" && !isMacro ? content.reefmas : undefined;
   const snowglobe = reefmas?.edition === "snowglobe";
   const lastCall = reefmas?.edition === "last-call";
-  const reefmasTitle = lastCall ? lastCallCampaignTemplate.name : snowglobe ? snowglobeCampaignTemplate.name : "Reefmas picks";
+  const newYear = reefmas?.edition === "new-year-2027";
+  const reefmasTitle = newYear ? newYearCampaignTemplate.name
+    : lastCall ? lastCallCampaignTemplate.name : snowglobe ? snowglobeCampaignTemplate.name : "Reefmas picks";
   const fixedPicks = reefmas ?? macroHoliday;
   const isSalePreset = !!(blackFriday || macroBlackFriday || fixedPicks);
   const reef = content.reefDesign || (flowKey ? applyCoralsReefDesign(content, flowKey, flowStepIndex, flowBranch).reefDesign : undefined);
@@ -129,7 +131,7 @@ export default function EmailDesigner({
     ...(content.productGridStyle || {}),
   };
   const [mobile, setMobile] = useState(false);
-  const desktopWidth = reefmas ? 680 : 640;
+  const desktopWidth = newYear ? 618 : reefmas ? 680 : 640;
   const [mobileWidth, setMobileWidth] = useState(fixedPicks ? 390 : 375);
   const [removedHolidayRow, setRemovedHolidayRow] = useState<CampaignEmailProduct[]>([]);
   const [recipient, setRecipient] = useState("");
@@ -315,10 +317,11 @@ export default function EmailDesigner({
               </button>}
               {fixedPicks && <div className="mk-campaign-builder-actions">
                 <button type="button" onClick={() => setPanel("layout")}>
-                  {macroHoliday ? "Edit products and titles" : `Edit ${reefmasTitle}`}
+                  {newYear ? "Reorder products" : macroHoliday ? "Edit products and titles" : `Edit ${reefmasTitle}`}
                 </button>
               </div>}
               {macroHoliday && <p>Red Fern and the Dec 25 offer are fixed. Check prices and stock before scheduling.</p>}
+              {newYear && <p>The prices and discount ribbons are part of each card. Check prices and stock before scheduling.</p>}
               {(snowglobe || lastCall) && <p>Check prices, stock and the DECKMYTANK offer before scheduling.</p>}
             </section>}
             {panel === "content" && macroBlackFriday && <section className="mk-editor-section">
@@ -1066,7 +1069,9 @@ export default function EmailDesigner({
                 {blackFriday && <BlackFridayFields design={blackFriday} onChange={design => changeContent("blackFriday", design)} />}
                 {reefmas && <section className="mk-editor-section" aria-label={reefmasTitle}>
                   <h3>{reefmasTitle}</h3>
-                  <p>{lastCall
+                  <p>{newYear
+                    ? "Use the arrows to reorder the six cards. Each photo, title, price and discount ribbon stays together with its product link."
+                    : lastCall
                     ? "The first product is featured. Use the arrows to reorder, or Replace to select a Shopify variant. Prices and stock reflect the last selection."
                     : snowglobe
                     ? "Replace a product or size, or use the arrows to reorder. Discount tags use the selected Shopify prices."
@@ -1566,7 +1571,7 @@ export default function EmailDesigner({
                 >
                   <option value={320}>320 px · small</option>
                   <option value={375}>375 px · standard</option>
-                  {fixedPicks && <option value={390}>390 px · {reefmas ? "Reefmas" : "Holiday Sale"}</option>}
+                  {fixedPicks && <option value={390}>390 px · {newYear ? "New Year" : reefmas ? "Reefmas" : "Holiday Sale"}</option>}
                   <option value={414}>414 px · large</option>
                 </select>
               </label>

@@ -49,7 +49,7 @@ function ProductThumbnail({ product }: { product: CampaignEmailProduct }) {
   return <img className="mk-bf-product-photo" width={40} height={40} alt="" loading="lazy" src={product.image} />;
 }
 
-type FixedGrid = "reefmas" | "macro-holiday" | "snowglobe" | "last-call";
+type FixedGrid = "reefmas" | "macro-holiday" | "snowglobe" | "last-call" | "new-year-2027";
 
 function hasVariantChoices(grid?: FixedGrid) {
   return grid === "macro-holiday" || grid === "snowglobe" || grid === "last-call";
@@ -233,6 +233,7 @@ export function BlackFridayProductPicker({ products, limit, onChange, editVarian
   const [replacing, setReplacing] = useState<number | null>(null);
   const [editingLabels, setEditingLabels] = useState<number | null>(null);
   const replaceButton = useRef<HTMLButtonElement>(null);
+  const reorderOnly = fixedGrid === "new-year-2027";
   const editLabels = fixedGrid === "macro-holiday" || fixedGrid === "last-call";
   const variantChoices = hasVariantChoices(fixedGrid);
   function updateProduct(index: number, patch: Partial<CampaignEmailProduct>) {
@@ -260,10 +261,10 @@ export function BlackFridayProductPicker({ products, limit, onChange, editVarian
             {fixedGrid && product.variantLabel && <span>{product.variantLabel}</span>}
             {product.salePrice && <span>{product.salePrice}</span>}
             {fixedGrid === "last-call" && product.stockQuantity != null && <span>{product.stockQuantity} in stock</span>}
-            {variantChoices && <HolidayDiscount product={product} />}
+            {(variantChoices || reorderOnly) && <HolidayDiscount product={product} />}
           </div>
         </div>
-        {editVariantLabel && <label>Variant label
+        {!reorderOnly && editVariantLabel && <label>Variant label
           <input
             aria-label={`Variant label for ${product.title}`}
             value={product.variantLabel || ""}
@@ -282,7 +283,7 @@ export function BlackFridayProductPicker({ products, limit, onChange, editVarian
               setEditingLabels(editingLabels === index ? null : index);
             }}
           >{editingLabels === index ? "Done" : "Edit labels"}</button>}
-          {fixedGrid ? (
+          {reorderOnly ? null : fixedGrid ? (
             <button type="button"
               ref={replacing === index ? replaceButton : undefined}
               aria-expanded={replacing === index}
@@ -296,7 +297,7 @@ export function BlackFridayProductPicker({ products, limit, onChange, editVarian
             <button type="button" aria-label={`Remove ${product.title}`} onClick={() => onChange(products.filter((_, itemIndex) => itemIndex !== index))}>Remove</button>
           )}
         </div>
-        {editingLabels === index && <>
+        {editLabels && editingLabels === index && <>
           <label>Product name
             <input required maxLength={200} value={product.title}
               onChange={event => updateProduct(index, { title: event.target.value })} />
@@ -306,7 +307,7 @@ export function BlackFridayProductPicker({ products, limit, onChange, editVarian
               onChange={event => updateProduct(index, { variantLabel: event.target.value })} />
           </label>
         </>}
-        {replacing === index && <ProductSearch
+        {!reorderOnly && replacing === index && <ProductSearch
           fixedGrid={fixedGrid}
           showVariant
           products={[...products, ...reservedProducts]}
