@@ -1,6 +1,6 @@
 import snowglobeProducts from "./snowglobe-products.json";
 import lastCallProducts from "./last-call-products.json";
-import { newYearCards, newYearProducts } from "./new-year-2027";
+import { newYearCards, newYearOffer, newYearProducts } from "./new-year-2027";
 import { blackFridayShopifyPhoto } from "./black-friday-badged-photo-url";
 import { cents } from "./holiday-prices";
 import products from "./reefmas-products.json";
@@ -69,12 +69,12 @@ export const lastCallCampaignTemplate = {
 export const newYearCampaignTemplate = {
   key: "corals-new-year-grand-sale-2027",
   name: "2027 New Year Grand Sale",
-  subject: "New Year Grand Sale | Up to 70% off",
+  subject: `New Year Grand Sale | ${newYearOffer}`,
   content: {
     layout: "reefmas",
     template: "campaign-sale",
     heading: "2027 New Year Grand Sale",
-    body: "Up to 70% off. Shop six picks at $30 or less.",
+    body: `${newYearOffer}. Shop six picks at $30 or less.`,
     preview: "Six picks at $30 or less, including the Starry Night Tube Anemone and Red and White Coco Worm.",
     button: "Shop all deals",
     url: REEFMAS_SALE,

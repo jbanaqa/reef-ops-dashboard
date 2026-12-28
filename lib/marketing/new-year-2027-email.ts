@@ -1,6 +1,6 @@
 import { escapeHtml as e, type Content } from "./rules";
 import { REEFMAS_SALE } from "./reefmas";
-import { newYearCards, newYearCollections } from "./new-year-2027";
+import { newYearAsset, newYearCards, newYearCollections, newYearOffer } from "./new-year-2027";
 
 type Options = { assetBaseUrl: string; unsubscribe: string; address: string; organizationName: string };
 type Tile = { art: string; alt: string; url?: string };
@@ -14,7 +14,7 @@ function sections(c: Content): Tile[][] {
     art, alt: "Shop " + label, url: store + "collections/" + slug,
   }));
   return [
-    [{ art: "hero", url: REEFMAS_SALE, alt: "Corals Anonymous. 2027 New Year Grand Sale. Up to 70% off. Shop all deals. 6 picks at $30 or less." }],
+    [{ art: "hero", url: REEFMAS_SALE, alt: `Corals Anonymous. 2027 New Year Grand Sale. ${newYearOffer}. Shop all deals. 6 picks at $30 or less.` }],
     picks.slice(0, 2), picks.slice(2, 4), picks.slice(4),
     [{ art: "shop", url: REEFMAS_SALE, alt: "Shop the full sale" }],
     [{ art: "collections", alt: "Shop by collection" }],
@@ -36,8 +36,8 @@ export function newYearPlainText(c: Content, unsubscribe: string, address: strin
 // The fallback JPEG still contains the whole card and the same discount.
 function tile(base: string, { art, alt, url }: Tile, count: number) {
   const percent = (100 / count).toFixed(6);
-  const small = e(base + "mobile-" + art + ".jpg");
-  const large = e(base + "desktop-" + art + ".jpg");
+  const small = e(base + newYearAsset("mobile", art));
+  const large = e(base + newYearAsset("desktop", art));
   const image = `<picture style="display:block"><source media="(min-width:480px)" srcset="${large}"><img width="${618 / count}" border="0" src="${small}" alt="${e(alt)}" style="width:100%;height:auto;vertical-align:top;border:0;display:block;color:#fff8eb;font:bold 14px/1.35 Arial,sans-serif;text-align:center"></picture>`;
   const linked = url ? `<a href="${e(url)}" style="display:block;border:0;text-decoration:none;line-height:0;font-size:0;color:#fff8eb">${image}</a>` : image;
   return `<td valign="top" align="center" width="${percent}%" style="width:${percent}%;font-size:0;line-height:0;padding:0;mso-line-height-rule:exactly">
@@ -47,7 +47,7 @@ ${linked}
 
 export function renderNewYearEmail(c: Content, options: Options) {
   const { address, assetBaseUrl, organizationName, unsubscribe } = options;
-  const base = assetBaseUrl.replace(/\/$/, "") + "/api/marketing/reefmas-assets/ny27-v1-";
+  const base = assetBaseUrl.replace(/\/$/, "") + "/api/marketing/reefmas-assets/";
   const rows = sections(c).map(group => `<tr><td valign="top" style="padding:0;line-height:0;font-size:0">
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="border-collapse:collapse;width:100%;table-layout:fixed"><tr>
 ${group.map(item => tile(base, item, group.length)).join("")}

@@ -10,6 +10,7 @@ import { content, render } from "../lib/marketing/rules";
 
 const origin = "https://dashboard.example";
 const base = "/api/marketing/reefmas-assets/ny27-v1-";
+const heroBase = "/api/marketing/reefmas-assets/ny27-v2-";
 const unsubscribe = "https://unsubscribe.example/u?profile=1&token=recipient";
 const address = "123 Ocean Avenue";
 const draft = () => structuredClone(preset.content);
@@ -49,6 +50,8 @@ function checkCards(doc: Document, expected: readonly (typeof offers)[number][])
 test("New Year saves a reordered grid without detaching cards from their Shopify variants", () => {
   assert.equal(preset.key, "corals-new-year-grand-sale-2027");
   assert.equal(preset.name, "2027 New Year Grand Sale");
+  assert.match(preset.subject, /up to 80% off/i);
+  assert.match(preset.content.body, /up to 80% off/i);
   const source = draft();
   assert.equal(source.layout, "reefmas");
   assert.equal(source.reefmas.edition, "new-year-2027");
@@ -99,7 +102,7 @@ test("Corals New Year delivery preserves the preview, sale and collection links,
   assert.ok(Buffer.byteLength(html) < 90 * 1024);
   assert.ok(doc.body.textContent!.includes(source.preview));
   assert.doesNotMatch(html, /<script|<video|<iframe|data:image|\.gif\b|animation:|position:\s*absolute|clip-path:/i);
-  assert.doesNotMatch(doc.body.textContent + text, /prices shown|DECKMYTANK|Reefmas|Christmas|Black Friday|80% off/i);
+  assert.doesNotMatch(doc.body.textContent + text, /prices shown|DECKMYTANK|Reefmas|Christmas|Black Friday|up to 70% off/i);
   for (const name of ["color-scheme", "supported-color-schemes"])
     assert.equal(doc.head.querySelector(`meta[name="${name}"]`)?.getAttribute("content"), "light only");
   assert.match(html, /color-scheme:\s*only light/i);
@@ -108,12 +111,15 @@ test("Corals New Year delivery preserves the preview, sale and collection links,
   assert.match(html, /\[data-ogsb\]/);
   assert.equal(doc.images.length, 16);
   for (const img of doc.images) {
-    assert.ok(img.src.startsWith(origin + base), img.src);
+    if (img !== doc.images[0]) assert.ok(img.src.startsWith(origin + base), img.src);
     assert.ok(img.alt.trim());
   }
   const sale = [...doc.images].filter(img => img.closest("a")?.href === REEFMAS_SALE);
   assert.equal(sale.length, 2);
-  assert.match(sale[0].alt, /New Year Grand Sale.*70% off/i);
+  assert.match(sale[0].alt, /New Year Grand Sale.*up to 80% off/i);
+  assert.equal(sale[0].src, origin + heroBase + "mobile-hero.jpg");
+  assert.equal(sale[0].closest("picture")?.querySelector("source")?.srcset, origin + heroBase + "desktop-hero.jpg");
+  assert.match(text, /New Year Grand Sale.*up to 80% off/i);
   assert.match(sale[1].alt, /shop the full sale/i);
   assert.ok(text.includes(REEFMAS_SALE));
   checkCards(doc, offers);
@@ -137,6 +143,20 @@ test("Corals New Year delivery preserves the preview, sale and collection links,
   assert.ok(!(compact.text + compact.html).includes(address));
   assert.ok(compact.text.includes(unsubscribe));
   assert.throws(() => runWithMarketingBrand("macroalgae-farms", message), /for Corals Anonymous/);
+
+  // The scheduled campaign predates the hero correction. Its product cards
+  // still advertise their own discounts, independently of the sale maximum.
+  const scheduled = emailBody({
+    id: "scheduled", to: "test@example.invalid", channel: "EMAIL",
+    subject: "🎆 NEW YEAR GRAND SALE — Up to 80% OFF!",
+    content: { ...draft(), body: "Up to 70% off. Shop six picks at $30 or less." }, unsubscribe,
+  }, address, "Corals Anonymous");
+  const stored = new JSDOM(scheduled.html).window.document;
+  assert.equal(stored.images[0].src, sale[0].src);
+  assert.equal(stored.images[0].alt, sale[0].alt);
+  assert.match(scheduled.text, /up to 80% off/i);
+  assert.doesNotMatch(scheduled.html + scheduled.text, /up to 70% off/i);
+  checkCards(stored, offers);
 });
 
 test("The New Year asset route serves both static JPEG sets and rejects unknown filenames", async () => {
@@ -147,8 +167,8 @@ test("The New Year asset route serves both static JPEG sets and rejects unknown 
     { params: Promise.resolve({ file }) });
   for (const device of ["mobile", "desktop"]) {
     const dimensions = new Map<string, string>();
-    for (const name of files) {
-      const file = `ny27-v1-${device}-${name}.jpg`;
+    for (const name of [...files, "newHero"]) {
+      const file = name === "newHero" ? `ny27-v2-${device}-hero.jpg` : `ny27-v1-${device}-${name}.jpg`;
       const response = await read(file);
       assert.equal(response.status, 200, file);
       assert.equal(response.headers.get("content-type"), "image/jpeg");
@@ -157,9 +177,11 @@ test("The New Year asset route serves both static JPEG sets and rejects unknown 
       assert.equal(info.pages ?? 1, 1);
       dimensions.set(name, info.width + "x" + info.height);
     }
+    assert.equal(dimensions.get("newHero"), dimensions.get("hero"));
     for (const [i, [original]] of offers.entries())
       for (const [name] of offers)
         assert.equal(dimensions.get(slotArt(name, i)), dimensions.get(original), device + " " + name);
   }
   assert.equal((await read("ny27-v1-mobile-unknown.jpg")).status, 404);
+  assert.equal((await read("ny27-v2-mobile-pick6.jpg")).status, 404);
 });

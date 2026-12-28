@@ -2,7 +2,7 @@
 
 ### 2027 New Year Grand Sale — December 27, 2026
 
-The Corals Anonymous campaign and reusable template pickers include **2027 New Year Grand Sale** (`corals-new-year-grand-sale-2027`). The fixed layout uses edition `new-year-2027`. It shows up to 70% off, six picks at $30 or less, and six collection links. Customers get individual variant links and a recipient-specific unsubscribe link. The business address defaults on.
+The Corals Anonymous campaign and reusable template pickers include **2027 New Year Grand Sale** (`corals-new-year-grand-sale-2027`). The fixed layout uses edition `new-year-2027`. The sale headline is up to 80% off. The six featured picks at $30 or less retain their own 40–70% discounts. The six collection links, variant links, recipient-specific unsubscribe link and business address are unchanged. Both screen sizes use the static `ny27-v2-*-hero.jpg` banner. The shared renderer also uses the corrected offer for previously scheduled New Year campaigns. Confirm promotion timing and the live Sale collection before sending.
 
 The six cards can be reordered. Each static JPEG contains the product name, prices, photo, and red discount ribbon so they travel together in email clients. The desktop source and mobile fallback use the same variant. The slot-specific files preserve the background and gutters. Preserve `ny27-v1-*` for old emails. Any new prices or picks require updated, versioned artwork and matching metadata. Recheck the six prices, stock and sale terms before sending. Subject, preview text and footer controls remain editable.
 

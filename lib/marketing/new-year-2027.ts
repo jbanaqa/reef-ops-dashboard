@@ -3,6 +3,12 @@ import { productCards } from "./corals-product-cards";
 import type { CampaignEmailProduct } from "./rules";
 
 export const newYearProducts = productCards(artwork, 6);
+// The hero describes the whole sale. Individual cards use their own prices.
+export const newYearOffer = "Up to 80% off";
+export function newYearAsset(device: "mobile" | "desktop", art: string) {
+  const version = art === "hero" ? "v2" : "v1";
+  return `ny27-${version}-${device}-${art}.jpg`;
+}
 
 export const newYearCollections = [
   ["corals", "Corals", "all-corals"],
@@ -36,10 +42,15 @@ function cardName(original: number, slot: number) {
   return artwork[original].art + (slot === original ? "" : "-slot" + (slot + 1));
 }
 
+const artNames = [
+  "hero", "shop", "collections", "wave",
+  ...newYearCollections.map(([art]) => art),
+  ...artwork.flatMap((_, original) => artwork.map((_, slot) => cardName(original, slot))),
+];
 export const newYearFiles = new Set(
-  ["desktop", "mobile"].flatMap(device => [
-    "hero", "shop", "collections", "wave",
-    ...newYearCollections.map(([art]) => art),
-    ...artwork.flatMap((_, original) => artwork.map((_, slot) => cardName(original, slot))),
-  ].map(art => "ny27-v1-" + device + "-" + art + ".jpg")),
+  (["desktop", "mobile"] as const).flatMap(device => [
+    // Keep old, immutable URLs available to previously delivered messages.
+    `ny27-v1-${device}-hero.jpg`,
+    ...artNames.map(art => newYearAsset(device, art)),
+  ]),
 );

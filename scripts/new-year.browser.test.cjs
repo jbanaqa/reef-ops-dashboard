@@ -44,7 +44,7 @@ const data = {
     await page.route("**/*", route => {
       const request = route.request(), url = new URL(request.url());
       if (request.method() === "GET") {
-        const asset = url.pathname.match(/^\/api\/marketing\/reefmas-assets\/(ny27-v1-[a-z0-9-]+\.jpg)$/);
+        const asset = url.pathname.match(/^\/api\/marketing\/reefmas-assets\/(ny27-v[12]-[a-z0-9-]+\.jpg)$/);
         if (url.origin === origin && asset)
           return route.fulfill({ contentType: "image/jpeg", path: path.join(__dirname, "../public/reefmas", asset[1]) });
         if (request.resourceType() === "image" && (url.origin === "https://cdn.shopify.com" || url.origin === origin))
@@ -91,7 +91,7 @@ const data = {
       await template.waitFor();
     }
     async function checkGrid(width, expected, stripped = false) {
-      await preview.locator('img[src*="ny27-v1-mobile-hero"]').waitFor();
+      await preview.locator('img[src$="ny27-v2-mobile-hero.jpg"]').waitFor();
       const result = await body.evaluate(async el => {
         const images = [...el.querySelectorAll("img")];
         await Promise.all(images.map(img => img.decode()));
@@ -115,8 +115,10 @@ const data = {
       assert.equal(result.cards.length, 16);
       assert.ok(result.color, "Unsubscribe link in preview");
       const device = width < 480 || stripped ? "mobile" : "desktop";
-      for (const image of result.cards) {
-        assert.ok(image.file.startsWith("ny27-v1-" + device + "-"), image.file);
+      assert.equal(result.cards[0].file, "ny27-v2-" + device + "-hero.jpg");
+      assert.match(result.cards[0].alt, /up to 80% off/i);
+      for (const [i, image] of result.cards.entries()) {
+        if (i > 0) assert.ok(image.file.startsWith("ny27-v1-" + device + "-"), image.file);
         assert.ok(image.alt && image.width > 0 && image.left >= -1 && image.right <= width + 1 && image.distortion < 1);
       }
       const products = result.cards.filter(img => img.href?.includes("/products/"));
@@ -186,6 +188,7 @@ const data = {
     await button(editor, "Save email").click();
     await editor.getByRole("status").filter({ hasText: "Email saved" }).waitFor();
     assert.equal(saves.length, 1);
+    assert.match(saves[0].subject, /up to 80% off/i);
     const saved = saves[0].content;
     assert.equal(saved.layout, "reefmas");
     assert.equal(saved.reefmas.edition, "new-year-2027");
