@@ -23,6 +23,7 @@ import { campaignDesignBrand, validateCampaignDesign, validateCampaignEmailSize 
 import { blackFridayPlainText } from "./black-friday";
 import { reefmasPlainText } from "./reefmas-email";
 import { macroHolidayPlainText } from "./macro-holiday-email";
+import { macroNewYearPlainText } from "./macro-new-year-email";
 import { macroBlackFridayPlainText } from "./macro-black-friday-email";
 
 function coralsReefText(c: Content, d: ReefDesign, unsubscribe: string, address: string, name: string | undefined, organizationName: string) {
@@ -173,6 +174,8 @@ export function emailBody(
       ? reefmasPlainText(effectiveContent, m.unsubscribe, address, organizationName)
       : effectiveContent.layout === "macro-holiday"
       ? macroHolidayPlainText(effectiveContent, m.unsubscribe, address, organizationName)
+      : effectiveContent.layout === "macro-new-year"
+      ? macroNewYearPlainText(effectiveContent, m.unsubscribe, address, organizationName)
       : effectiveContent.layout === "macro-black-friday"
       ? macroBlackFridayPlainText(effectiveContent, m.unsubscribe, m.branding?.showPostalAddress ? address : "", organizationName)
       : effectiveContent.layout === "black-friday"

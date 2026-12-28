@@ -8,6 +8,7 @@ import { blackFridayCampaignTemplate } from "../lib/marketing/black-friday";
 import { lastCallCampaignTemplate, reefmasCampaignTemplate, snowglobeCampaignTemplate } from "../lib/marketing/reefmas";
 import { macroBlackFridayCampaignTemplate } from "../lib/marketing/macro-black-friday";
 import { MACRO_HOLIDAY_ALGAE, macroHolidayCampaignTemplate } from "../lib/marketing/macro-holiday";
+import { macroNewYearCampaignTemplate } from "../lib/marketing/macro-new-year";
 import { defaultContent, withBranding } from "../lib/marketing/rules";
 import { newsletterTextDocument } from "../lib/marketing/newsletter-rich-text";
 import { paidOrderFixture } from "./paid-order.fixture";
@@ -36,6 +37,37 @@ async function isolatedCampaigns(context: Context, work: (coralsShop: string, ma
 }
 
 export function registerMarketingBrandRouteTests(context: () => Context) {
+  test("New Year Sale 2027 stays in Macro drafts, previews and reusable templates", async () => isolatedCampaigns(context(), async (_, macroShop) => {
+    const { prisma } = context();
+    const api = await import("../app/api/marketing/route");
+    const macro = (body: unknown) => api.POST(request("macroalgae-farms", body));
+    assert.equal((await macro({ action: "initialize" })).status, 200);
+    const source = structuredClone(macroNewYearCampaignTemplate.content);
+    source.macroNewYear.products.reverse();
+    source.preview = "A fresh start";
+    const draft = {
+      action: "save-campaign", name: "January", subject: "New Year",
+      content: source, audience: { version: 2, includeKeys: [], excludeKeys: [] },
+    };
+    const template = { action: "save-resource", kind: "TEMPLATE", name: "Farm copy", data: source };
+    const preview = { action: "preview", content: source };
+    for (const body of [draft, template, preview])
+      assert.equal((await api.POST(request("corals-anonymous", body))).status, 400);
+    const saved = await macro(draft);
+    assert.equal(saved.status, 200);
+    const { id } = await saved.json();
+    const row = await prisma.marketingCampaign.findUniqueOrThrow({ where: { id } });
+    assert.equal(row.status, "DRAFT");
+    assert.equal(row.shop, macroShop);
+    assert.deepEqual(row.content, source);
+    assert.deepEqual((await (await macro(template)).json()).data, source);
+    const { html } = await (await macro({ ...preview, content: row.content })).json();
+    assert.ok(html.includes("https://dashboard.example/api/marketing/macro-holiday-assets/maf-ny27-v1-"));
+    assert.ok(html.includes("A fresh start"));
+    assert.ok(html.indexOf("pom-left.jpg") < html.indexOf("grass-right.jpg"));
+    assert.equal(await prisma.marketingMessage.count({ where: { shop: macroShop } }), 0);
+  }));
+
   test("Macroalgae Farms Holiday Sale preserves all three rows in drafts, copies and previews only for that store", async () => isolatedCampaigns(context(), async (_coralsShop, macroShop) => {
     const { prisma } = context();
     const api = await import("../app/api/marketing/route");

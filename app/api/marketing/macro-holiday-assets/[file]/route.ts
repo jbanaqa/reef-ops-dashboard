@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { macroNewYearFiles } from "@/lib/marketing/macro-new-year";
 
 // Keep these versioned names available to previously delivered messages.
 // Inbox image proxies and web fonts need anonymous access to just these files.
@@ -20,6 +21,7 @@ const types = new Map([
   ["cormorant-v1.woff2", "font/woff2"],
   ["jost-v1.woff2", "font/woff2"],
 ]);
+for (const file of macroNewYearFiles) types.set(file, file.endsWith(".png") ? "image/png" : "image/jpeg");
 
 export async function GET(_request: Request, context: { params: Promise<{ file: string }> }) {
   const { file } = await context.params;

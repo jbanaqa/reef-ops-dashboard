@@ -1,5 +1,13 @@
 # Reef Ops / Our Klaviyo — account-switch handoff
 
+### Macroalgae Farms New Year Sale 2027 — December 28, 2026
+
+The Macroalgae Farms campaign and reusable template pickers include **New Year Sale 2027** (`macro-new-year-2027`, layout `macro-new-year`). The approved Grow something new draft uses the original Red Ribbon, Long Reef Grass and Pom Pom catalog photos in that order. The Products arrows move each complete linked card between left and right positions. The three variants, descriptions, prices and savings are part of the artwork. Recheck stock, prices and the qualifying subtotal before scheduling. The 55% maximum applies to 40%-off items on qualifying $1,000+ orders. The preset starts with the compact footer. Enable **Footer → Show business address in this email** before a commercial send. This control is local to the draft.
+
+The reference HTML and screenshots are in the chat workspace under `outputs/Macroalgae-Farms-New-Year/Current`. Keep the immutable `maf-ny27-v1-*` exports in `public/macro-holiday` and the anonymous artwork route for existing emails. Use new filenames and matching metadata for a future offer. Each collection, product, support link and recipient unsubscribe has its own destination and text alternative. The fallback when picture sources are stripped is the complete mobile artwork.
+
+Run `npm run marketing:test`, `node scripts/macro-new-year.browser.test.cjs` and `npm run build:check`. Deploy both the dashboard and worker at the same revision. The preset itself does not choose recipients, schedule mail or change sending settings.
+
 ### 2027 New Year Grand Sale — December 27, 2026
 
 The Corals Anonymous campaign and reusable template pickers include **2027 New Year Grand Sale** (`corals-new-year-grand-sale-2027`). The fixed layout uses edition `new-year-2027`. The sale headline is up to 80% off. The six featured picks at $30 or less retain their own 40–70% discounts. The six collection links, variant links, recipient-specific unsubscribe link and business address are unchanged. Both screen sizes use the static `ny27-v2-*-hero.jpg` banner. The shared renderer also uses the corrected offer for previously scheduled New Year campaigns. Confirm promotion timing and the live Sale collection before sending.

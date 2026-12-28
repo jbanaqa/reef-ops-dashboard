@@ -198,7 +198,7 @@ function campaignContent(value: unknown) {
 }
 
 function usesPresetFooter(layout: unknown) {
-  return layout === "macro-black-friday" || layout === "macro-holiday" || layout === "reefmas";
+  return layout === "macro-black-friday" || layout === "macro-holiday" || layout === "macro-new-year" || layout === "reefmas";
 }
 
 async function checkCampaignDesignSend(value: unknown) {

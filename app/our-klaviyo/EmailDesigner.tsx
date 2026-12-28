@@ -40,6 +40,7 @@ const emailLayoutNames: Record<EmailLayout, string> = {
   "black-friday": "Corals Anonymous · Black Friday Sale",
   "macro-black-friday": "Macroalgae Farms · Black Friday Sale",
   "macro-holiday": "Macroalgae Farms · Holiday Sale",
+  "macro-new-year": "Macroalgae Farms · New Year Sale 2027",
   reefmas: "Corals Anonymous · Mega Reefmas Sale",
 };
 
@@ -114,13 +115,15 @@ export default function EmailDesigner({
   const macroHoliday = visualLayout === "macro-holiday" && isMacro && content.macroHoliday
     ? { ...content.macroHoliday, sections: content.macroHoliday.sections.map(holidaySectionLabels) }
     : undefined;
+  const macroNewYear = visualLayout === "macro-new-year" && isMacro ? content.macroNewYear : undefined;
   const reefmas = visualLayout === "reefmas" && !isMacro ? content.reefmas : undefined;
   const snowglobe = reefmas?.edition === "snowglobe";
   const lastCall = reefmas?.edition === "last-call";
   const newYear = reefmas?.edition === "new-year-2027";
   const reefmasTitle = newYear ? newYearCampaignTemplate.name
     : lastCall ? lastCallCampaignTemplate.name : snowglobe ? snowglobeCampaignTemplate.name : "Reefmas picks";
-  const fixedPicks = reefmas ?? macroHoliday;
+  const fixedPicks = reefmas ?? macroHoliday ?? macroNewYear;
+  const fixedPicksKey = macroNewYear ? "macroNewYear" : macroHoliday ? "macroHoliday" : "reefmas";
   const isSalePreset = !!(blackFriday || macroBlackFriday || fixedPicks);
   const reef = content.reefDesign || (flowKey ? applyCoralsReefDesign(content, flowKey, flowStepIndex, flowBranch).reefDesign : undefined);
   const reefDefaults = reefDesignDefaults(reef?.variant || "cart");
@@ -317,10 +320,11 @@ export default function EmailDesigner({
               </button>}
               {fixedPicks && <div className="mk-campaign-builder-actions">
                 <button type="button" onClick={() => setPanel("layout")}>
-                  {newYear ? "Reorder products" : macroHoliday ? "Edit products and titles" : `Edit ${reefmasTitle}`}
+                  {newYear || macroNewYear ? "Reorder products" : macroHoliday ? "Edit products and titles" : `Edit ${reefmasTitle}`}
                 </button>
               </div>}
               {macroHoliday && <p>Red Fern and the Dec 25 offer are fixed. Check prices and stock before scheduling.</p>}
+              {macroNewYear && <p>Check prices and stock before scheduling. The 55% offer applies to items marked 40% off on orders of $1,000 or more.</p>}
               {newYear && <p>The prices and discount ribbons are part of each card. Check prices and stock before scheduling.</p>}
               {(snowglobe || lastCall) && <p>Check prices, stock and the DECKMYTANK offer before scheduling.</p>}
             </section>}
@@ -1083,6 +1087,16 @@ export default function EmailDesigner({
                     fixedGrid={reefmas.edition ?? "reefmas"}
                   />
                 </section>}
+                {macroNewYear && <section className="mk-editor-section" aria-label="Farm favorites on sale">
+                  <h3>Farm favorites on sale</h3>
+                  <p>Use the arrows to reorder the three cards. Each photo, description, price and discount stays with its product link.</p>
+                  <BlackFridayProductPicker
+                    fixedGrid="new-year-2027"
+                    products={macroNewYear.products}
+                    limit={3}
+                    onChange={products => changeContent("macroNewYear", { ...macroNewYear, products })}
+                  />
+                </section>}
                 {macroHoliday?.sections.map((section, index) => (
                   <section key={index} className="mk-editor-section mk-holiday-section" aria-label={`Section ${index + 1}`}>
                     <label>Section {index + 1} title
@@ -1190,13 +1204,15 @@ export default function EmailDesigner({
             {panel === "footer" && isNewsletter && <MacroNewsletterFields content={content} onChange={changeContent} panel="footer" />}
             {panel === "footer" && (blackFriday || fixedPicks) && <section className="mk-editor-section">
               <h3>Footer details</h3>
-              <p>{snowglobe
+              <p>{macroNewYear
+                ? "The footer includes Contact us, Shipping & policies and Unsubscribe. Include a valid business mailing address before sending a commercial email."
+                : snowglobe
                 ? "The footer includes both collection links, Corals Anonymous and Unsubscribe. Include a valid business mailing address before sending a commercial email."
                 : "The footer includes the store name and unsubscribe link. The mailing address follows your marketing settings."}</p>
               {fixedPicks && <label style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <input type="checkbox" style={{ width: "auto", margin: 0 }}
-                  checked={fixedPicks.showPostalAddress ?? !snowglobe}
-                  onChange={event => changeContent(macroHoliday ? "macroHoliday" : "reefmas", {
+                  checked={fixedPicks.showPostalAddress ?? !(snowglobe || macroNewYear)}
+                  onChange={event => changeContent(fixedPicksKey, {
                     ...fixedPicks, showPostalAddress: event.target.checked,
                   })}
                 />
@@ -1571,7 +1587,7 @@ export default function EmailDesigner({
                 >
                   <option value={320}>320 px · small</option>
                   <option value={375}>375 px · standard</option>
-                  {fixedPicks && <option value={390}>390 px · {newYear ? "New Year" : reefmas ? "Reefmas" : "Holiday Sale"}</option>}
+                  {fixedPicks && <option value={390}>390 px · {newYear || macroNewYear ? "New Year" : reefmas ? "Reefmas" : "Holiday Sale"}</option>}
                   <option value={414}>414 px · large</option>
                 </select>
               </label>
