@@ -27,6 +27,7 @@ async function runScheduledRotations() {
   const [
     { prisma },
     { shuffleCollection },
+    { getShopifyShopDomain },
     { syncAnalyticsForEnabledRotations },
     {
       getCollectionRotationIntervalMinutes,
@@ -36,6 +37,7 @@ async function runScheduledRotations() {
   ] = await Promise.all([
     import("../lib/prisma"),
     import("../lib/collection-rotation"),
+    import("../lib/shopify"),
     import("../lib/collection-rotation-analytics"),
     import("../lib/collection-rotation-schedule"),
   ]);
@@ -157,10 +159,16 @@ async function runScheduledRotations() {
   }
 
   let analyticsRefresh: Record<string, unknown>;
+  const refreshed = new Set<number>();
 
   try {
     analyticsRefresh =
       await syncAnalyticsForEnabledRotations();
+    for (const r of (analyticsRefresh.results ?? []) as Record<string, unknown>[]) {
+      if (r.source === "SHOPIFY_REPORTS" && !r.error && typeof r.rowCount === "number") {
+        refreshed.add(Number(r.lookbackDays));
+      }
+    }
   } catch (error) {
     analyticsRefresh = {
       skipped: true,
@@ -171,7 +179,7 @@ async function runScheduledRotations() {
     };
 
     console.error(
-      "[collection-rotation] Analytics refresh failed; continuing with cached and local data:",
+      "[collection-rotation] Analytics refresh failed. Affected rankings will be skipped.",
       analyticsRefresh.error
     );
   }
@@ -184,6 +192,7 @@ async function runScheduledRotations() {
     await prisma.collectionRotation.findMany({
       where: {
         isEnabled: true,
+        shop: getShopifyShopDomain(),
       },
 
       orderBy: [
@@ -197,6 +206,9 @@ async function runScheduledRotations() {
 
       select: {
         shopifyCollectionId: true,
+        analyticsLookbackDays: true,
+        strategy: true,
+        performanceWeight: true,
         collectionTitle: true,
       },
     });
@@ -229,6 +241,11 @@ async function runScheduledRotations() {
     );
 
     try {
+      const requiresSales = rotation.strategy !== "RANDOM" &&
+        (rotation.strategy !== "CUSTOM" || rotation.performanceWeight > 0);
+      if (requiresSales && !refreshed.has(rotation.analyticsLookbackDays)) {
+        throw new Error(`No complete ${rotation.analyticsLookbackDays}-day Shopify report this cycle. Order unchanged.`);
+      }
       const result =
         await shuffleCollection(
           rotation.shopifyCollectionId,
@@ -262,6 +279,16 @@ async function runScheduledRotations() {
         status: "Failed",
         error: message,
       });
+
+      // Preflight failures happen before a run exists. Make these visible on
+      // the affected collection too, without overwriting a concurrent success.
+      await prisma.collectionRotation.updateMany({
+        where: {
+          shop: getShopifyShopDomain(), shopifyCollectionId: rotation.shopifyCollectionId,
+          isEnabled: true, OR: [{ lastShuffledAt: null }, { lastShuffledAt: { lt: scheduleRun.startedAt } }],
+        },
+        data: { lastStatus: "Failed", lastError: message },
+      }).catch(() => console.error("[collection-rotation] Could not record collection status."));
 
       console.error(
         `[collection-rotation] Failed ${rotation.collectionTitle}: ${message}`

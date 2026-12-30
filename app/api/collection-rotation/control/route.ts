@@ -11,6 +11,7 @@ import {
 
 import {
   getCollectionWithProducts,
+  getCollectionForRotation,
 } from "@/lib/collection-rotation";
 
 export const runtime = "nodejs";
@@ -23,6 +24,7 @@ type ControlledAssignmentInput = {
 
 type SaveControlBody = {
   collectionId?: unknown;
+  controlRevision?: unknown;
   controlledTopCount?: unknown;
   assignments?: unknown;
   controlledBottomCount?: unknown;
@@ -30,6 +32,17 @@ type SaveControlBody = {
 };
 
 class CollectionMembershipChangedError extends Error {}
+
+// Ignore metadata updates from previews, scheduling and other tabs. A revision
+// represents the edit being replaced, including pins outside the collection.
+function controlRevision(rotation: {
+  controlledTopCount: number;
+  controlledBottomCount: number;
+  controlledProducts: {zone: string; position: number; shopifyProductId: string}[];
+} | null) {
+  return JSON.stringify([rotation?.controlledTopCount ?? 0, rotation?.controlledBottomCount ?? 0,
+    (rotation?.controlledProducts ?? []).map(p => [p.zone, p.position, p.shopifyProductId]).sort()]);
+}
 
 function normalizeCollectionId(
   value: unknown
@@ -68,7 +81,7 @@ export async function GET(
 
     const [collection, rotation] =
       await Promise.all([
-        getCollectionWithProducts(
+        getCollectionForRotation(
           collectionId
         ),
 
@@ -94,13 +107,9 @@ export async function GET(
         }),
       ]);
 
-    // A pin can outlive a product's membership (for example, when /sale is
-    // reused for a new promotion). Don't send hidden pins back to the editor.
-    // Loading is read-only; a successful save replaces the old assignments.
-    const liveProductIds = new Set(collection.products.map((product) => product.id));
-    const currentAssignments = (rotation?.controlledProducts ?? []).filter(
-      (assignment) => liveProductIds.has(assignment.shopifyProductId)
-    );
+    const liveProductIds = new Set(collection.products.map(p => p.id));
+    const currentAssignments = rotation?.controlledProducts ?? [];
+    const missing = currentAssignments.filter(p => !liveProductIds.has(p.shopifyProductId));
 
     const topAssignments =
       currentAssignments
@@ -149,17 +158,17 @@ export async function GET(
 
       bottomAssignments: bottomAssignments,
 
-      products:
-        collection.products.map(
-          (product) => ({
-            id: product.id,
-            title: product.title,
-            handle: product.handle,
-            imageUrl:
-              product.featuredImage?.url ??
-              null,
-          })
-        ),
+      controlRevision: controlRevision(rotation),
+      products: [
+        ...collection.products.map(p => ({
+          id: p.id, title: p.title, handle: p.handle, availability: p.availability,
+          imageUrl: p.featuredImage?.url ?? null,
+        })),
+        ...missing.map(p => ({
+          id: p.shopifyProductId, title: p.productTitle, handle: p.productHandle,
+          imageUrl: p.imageUrl, availability: "MISSING",
+        })),
+      ],
     });
   } catch (error) {
     console.error(
@@ -212,78 +221,23 @@ export async function POST(
         collectionId
       );
 
-    const requestedTopCount =
-      typeof body.controlledTopCount ===
-      "number"
-        ? Math.floor(
-            body.controlledTopCount
-          )
-        : Number(
-            body.controlledTopCount
-          );
-
-    if (
-      !Number.isFinite(
-        requestedTopCount
-      ) ||
-      requestedTopCount < 0
-    ) {
-      return NextResponse.json(
-        {
-          ok: false,
-          error:
-            "controlledTopCount must be zero or greater.",
-        },
-        {
-          status: 400,
-        }
-      );
+    const shop = getShopifyShopDomain();
+    const where = { shop_shopifyCollectionId: { shop, shopifyCollectionId: collection.id } };
+    const existing = await prisma.collectionRotation.findUnique({ where, include: { controlledProducts: true } });
+    const conflict = "Fixed product positions have changed. Reopen Fixed product positions before saving.";
+    if (body.controlRevision !== controlRevision(existing)) throw new CollectionMembershipChangedError(conflict);
+    const controlledTopCount = Number(body.controlledTopCount);
+    const controlledBottomCount = Number(body.controlledBottomCount);
+    // A collection may shrink below its saved capacity. Never truncate a pin
+    // silently. Preserve the previous capacity until staff explicitly shrink it.
+    const capacity = Math.max(collection.products.length,
+      (existing?.controlledTopCount ?? 0) + (existing?.controlledBottomCount ?? 0));
+    if (!Array.isArray(body.assignments) || !Array.isArray(body.bottomAssignments) ||
+        !Number.isInteger(controlledTopCount) || controlledTopCount < 0 ||
+        !Number.isInteger(controlledBottomCount) || controlledBottomCount < 0 ||
+        controlledTopCount + controlledBottomCount > capacity) {
+      return NextResponse.json({ok: false, error: "Check the number of fixed positions and refresh the collection."}, {status: 400});
     }
-
-    const controlledTopCount =
-      Math.min(
-        requestedTopCount,
-        collection.products.length
-      );
-
-    const requestedBottomCount =
-      typeof body.controlledBottomCount ===
-      "number"
-        ? Math.floor(
-            body.controlledBottomCount
-          )
-        : Number(
-            body.controlledBottomCount ?? 0
-          );
-
-    if (
-      !Number.isFinite(
-        requestedBottomCount
-      ) ||
-      requestedBottomCount < 0
-    ) {
-      return NextResponse.json(
-        {
-          ok: false,
-          error:
-            "controlledBottomCount must be zero or greater.",
-        },
-        {
-          status: 400,
-        }
-      );
-    }
-
-    // The top and bottom zones can never overlap in the middle of the
-    // collection - bottom claims whatever room the top zone hasn't already
-    // taken, same "clamp down" behavior controlledTopCount already gets
-    // above when it exceeds the collection's actual product count.
-    const controlledBottomCount =
-      Math.min(
-        requestedBottomCount,
-        collection.products.length -
-          controlledTopCount
-      );
 
     const productById =
       new Map(
@@ -339,8 +293,12 @@ export async function POST(
             );
           }
 
-          const product =
-            productById.get(productId);
+          const saved = existing?.controlledProducts.find(pin =>
+            pin.zone === zone && pin.position === position && pin.shopifyProductId === productId);
+          const product = productById.get(productId) ?? (saved && {
+            id: productId, title: saved.productTitle, handle: saved.productHandle,
+            featuredImage: { url: saved.imageUrl },
+          });
 
           if (!product) {
             throw new CollectionMembershipChangedError(
@@ -403,63 +361,29 @@ export async function POST(
       ...bottomAssignments,
     ];
 
-    const shop =
-      getShopifyShopDomain();
-
-    const rotation =
-      await prisma.collectionRotation.upsert({
-        where: {
-          shop_shopifyCollectionId: {
-            shop,
-            shopifyCollectionId:
-              collection.id,
-          },
-        },
-        update: {
-          collectionTitle:
-            collection.title,
-          collectionHandle:
-            collection.handle,
-          controlledTopCount,
-          controlledBottomCount,
-        },
-        create: {
-          shop,
-          shopifyCollectionId:
-            collection.id,
-          collectionTitle:
-            collection.title,
-          collectionHandle:
-            collection.handle,
-          controlledTopCount,
-          controlledBottomCount,
-        },
+    const revision = await prisma.$transaction(async tx => {
+      // Serialize saves even on a brand-new collection with no rotation row.
+      const lock = JSON.stringify(["rotation-controls", shop, collection.id]);
+      await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${lock}, 0))`;
+      const latest = await tx.collectionRotation.findUnique({ where, include: { controlledProducts: true } });
+      if (controlRevision(latest) !== body.controlRevision) throw new CollectionMembershipChangedError(conflict);
+      const config = {
+        collectionTitle: collection.title, collectionHandle: collection.handle,
+        controlledTopCount, controlledBottomCount,
+      };
+      const rotation = await tx.collectionRotation.upsert({
+        where, update: config, create: { ...where.shop_shopifyCollectionId, ...config },
       });
-
-    await prisma.$transaction([
-      prisma.collectionControlledProduct.deleteMany({
-        where: {
-          rotationId: rotation.id,
-        },
-      }),
-
-      ...(assignments.length > 0
-        ? [
-            prisma.collectionControlledProduct.createMany({
-              data: assignments.map(
-                (assignment) => ({
-                  rotationId:
-                    rotation.id,
-                  ...assignment,
-                })
-              ),
-            }),
-          ]
-        : []),
-    ]);
+      await tx.collectionControlledProduct.deleteMany({ where: { rotationId: rotation.id } });
+      if (assignments.length) await tx.collectionControlledProduct.createMany({
+        data: assignments.map(pin => ({ rotationId: rotation.id, ...pin })),
+      });
+      return controlRevision({ ...config, controlledProducts: assignments });
+    });
 
     return NextResponse.json({
       ok: true,
+      controlRevision: revision,
       controlledTopCount,
       controlledAssignedCount:
         topAssignments.length,

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
-import { getCollectionWithProducts } from "@/lib/collection-rotation";
+import { getCollectionForRotation } from "@/lib/collection-rotation";
 import { buildCollectionRotationPlan } from "@/lib/collection-rotation-plan";
 import { prisma } from "@/lib/prisma";
 import { getShopifyShopDomain } from "@/lib/shopify";
@@ -29,7 +29,7 @@ export async function GET(request: NextRequest) {
     }
 
     const shop = getShopifyShopDomain();
-    const collection = await getCollectionWithProducts(collectionId);
+    const collection = await getCollectionForRotation(collectionId);
     const rotation = await prisma.collectionRotation.upsert({
       where: {
         shop_shopifyCollectionId: {

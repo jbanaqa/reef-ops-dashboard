@@ -1,5 +1,6 @@
-import { createSign } from "node:crypto";
+import { createSign, randomUUID } from "node:crypto";
 
+import { getCollectionRotationIntervalMinutes } from "@/lib/collection-rotation-schedule";
 import { prisma } from "@/lib/prisma";
 import {
   getShopifyShopDomain,
@@ -59,7 +60,7 @@ function numberValue(value: unknown) {
 
 function normalizeProductId(value: unknown) {
   const text = String(value ?? "").trim();
-  const gidMatch = text.match(/gid:\/\/shopify\/Product\/(\d+)/i);
+  const gidMatch = text.match(/^gid:\/\/shopify\/Product\/(\d+)$/i);
 
   if (gidMatch) {
     return gidMatch[1];
@@ -89,37 +90,62 @@ function rowObject(
     : {};
 }
 
-export async function fetchShopifyReportMetrics(
-  lookbackDays: number,
-  periodOffset = 0
-  
-): Promise<AnalyticsRow[]> {
-  // periodOffset 0 = the window ending now. periodOffset 1 = the
-  // equal-length window immediately before that one (used to compute sales
-  // momentum by comparing recent vs. prior activity).
-  const windowEndedAt = new Date(
-    Date.now() - periodOffset * lookbackDays * 86_400_000
-  );
-  const windowStartedAt = new Date(
-    windowEndedAt.getTime() - lookbackDays * 86_400_000
-  );
-  const query = [
-    "FROM sales",
-    "SHOW net_items_sold, orders, net_sales",
-    "GROUP BY product_id, product_title",
-    `SINCE ${windowStartedAt.toISOString().slice(0, 10)}`,
-    `UNTIL ${windowEndedAt.toISOString().slice(0, 10)}`,
-    "ORDER BY net_sales DESC",
-    "LIMIT 1000",
-  ].join(" ");
+const SALES_REPORT_LIMIT = 1000;
+const MAX_SALES_PAGES = 10;
+const SALES_FIELDS = ["product_id", "product_title", "net_items_sold", "orders", "net_sales"];
+const SHOP_TIME_ZONE = "America/Los_Angeles";
+
+export function rotationSalesWindow(lookbackDays: number, periodOffset: number, now: Date) {
+  if (!Number.isInteger(lookbackDays) || lookbackDays < 1 || ![0, 1].includes(periodOffset)) {
+    throw new Error("Invalid sales reporting period.");
+  }
+  // ShopifyQL includes both dates. Move calendar dates, never 24-hour offsets
+  // from the current instant (a Pacific day can last 23 or 25 hours).
+  const today = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: SHOP_TIME_ZONE,
+    year: "numeric", month: "2-digit", day: "2-digit",
+  }).format(now);
+  const day = (offset: number) =>
+    new Date(Date.parse(today + "T00:00:00Z") + offset * 86_400_000).toISOString().slice(0, 10);
+  function midnight(date: string) {
+    // At 08 UTC it's either midnight or 1 am, before the 2 am DST change.
+    const offset = new Intl.DateTimeFormat("en-US", {
+      timeZone: SHOP_TIME_ZONE, timeZoneName: "longOffset",
+    }).formatToParts(new Date(date + "T08:00:00Z"))
+      .find((part) => part.type === "timeZoneName")?.value.slice(3);
+    if (!offset) throw new Error("Could not determine Pacific midnight.");
+    return new Date(date + "T00:00:00" + offset);
+  }
+  const end = -periodOffset * lookbackDays;
+  const since = day(end - lookbackDays + 1);
+  return {
+    since,
+    until: day(end),
+    windowStartedAt: midnight(since),
+    windowEndedAt: periodOffset === 0 ? now : new Date(midnight(day(end + 1)).getTime() - 1),
+  };
+}
+
+function salesMetric(value: unknown, name: string) {
+  if (
+    (typeof value !== "number" && (typeof value !== "string" || !value.trim())) ||
+    !Number.isFinite(Number(value)) ||
+    (name !== "net_sales" && !Number.isSafeInteger(Number(value)))
+  ) {
+    throw new Error(`Incomplete Shopify sales report: invalid ${name}.`);
+  }
+  return Number(value);
+}
+
+async function fetchSalesPage(query: string) {
   const response = await shopifyGraphql<ShopifyQlResponse>(
     SHOPIFY_REPORT_QUERY,
     { query }
   );
   const result = response.data?.shopifyqlQuery;
 
-  if (!result) {
-    throw new Error("Shopify did not return report data.");
+  if (!result || !Array.isArray(result.parseErrors)) {
+    throw new Error("Shopify did not return complete report data.");
   }
 
   if (result.parseErrors.length > 0) {
@@ -131,25 +157,89 @@ export async function fetchShopifyReportMetrics(
   }
 
   const table = result.tableData;
-
-  if (!table) {
-    return [];
+  if (
+    !Array.isArray(table?.rows) || !Array.isArray(table.columns) ||
+    !SALES_FIELDS.every((field) => table.columns.some((column) => column?.name === field))
+  ) {
+    throw new Error("Shopify returned an incomplete sales report.");
   }
+  if (table.rows.length > SALES_REPORT_LIMIT) {
+    throw new Error("Incomplete Shopify sales report: page exceeds requested limit.");
+  }
+  return table.rows.map((raw) => {
+    const row = rowObject(raw, table.columns);
+    if (!SALES_FIELDS.every((field) => row[field] !== undefined) ||
+        (row.product_title !== null && typeof row.product_title !== "string")) {
+      throw new Error("Incomplete Shopify sales report row.");
+    }
+    return row;
+  });
+}
 
-  return table.rows
-    .map((row) => rowObject(row, table.columns))
-    .map((row) => ({
-      productId: normalizeProductId(row.product_id),
-      productTitle: String(row.product_title ?? "").trim() || null,
-      productViews: 0,
-      listViews: 0,
-      listClicks: 0,
-      addsToCart: 0,
-      purchases: Math.max(0, Math.round(numberValue(row.orders))),
-      unitsSold: Math.max(0, Math.round(numberValue(row.net_items_sold))),
-      revenue: Math.max(0, numberValue(row.net_sales)),
-    }))
-    .filter((row) => row.productId);
+function salesBoundary(row: Record<string, unknown>) {
+  return JSON.stringify(SALES_FIELDS.map((field) => row[field]));
+}
+
+export async function fetchShopifyReportMetrics(
+  lookbackDays: number,
+  periodOffset = 0,
+  now = new Date()
+): Promise<AnalyticsRow[]> {
+  const { since, until } = rotationSalesWindow(lookbackDays, periodOffset, now);
+  const query = [
+    "FROM sales",
+    "SHOW net_items_sold, orders, net_sales",
+    "GROUP BY product_id, product_title",
+    `SINCE ${since}`,
+    `UNTIL ${until}`,
+    "ORDER BY product_id ASC, product_title ASC",
+    `LIMIT ${SALES_REPORT_LIMIT}`,
+  ].join(" ");
+  const rows: AnalyticsRow[] = [];
+  const groups = new Set<string>();
+  let boundary: string | undefined;
+  for (let page = 0; page < MAX_SALES_PAGES; page++) {
+    // Re-read the previous last group, including its metrics. If the sort
+    // shifted, the report changed or Shopify ignored OFFSET, don't publish.
+    const offset = page * (SALES_REPORT_LIMIT - 1);
+    const batch = await fetchSalesPage(offset ? `${query} OFFSET ${offset}` : query);
+    if (boundary && (!batch.length || salesBoundary(batch[0]) !== boundary)) {
+      throw new Error("Incomplete Shopify sales report: page boundary changed.");
+    }
+    for (const row of batch.slice(boundary ? 1 : 0)) {
+      const productId = row.product_id === null ? null : normalizeProductId(row.product_id);
+      const group = JSON.stringify([productId, row.product_title]);
+      if (groups.has(group)) {
+        throw new Error("Incomplete Shopify sales report: duplicate product and title.");
+      }
+      groups.add(group);
+      // A renamed product may have multiple distinct titles. Custom sales
+      // without a Shopify product cannot participate in rotation.
+      if (productId === null) continue;
+      if (!productId || !/^[1-9]\d*$/.test(productId)) {
+        throw new Error("Incomplete Shopify sales report: invalid product ID.");
+      }
+      rows.push({
+        productId,
+        productTitle: String(row.product_title ?? "").trim() || null,
+        productViews: 0,
+        listViews: 0,
+        listClicks: 0,
+        addsToCart: 0,
+        purchases: salesMetric(row.orders, "orders"),
+        unitsSold: salesMetric(row.net_items_sold, "net_items_sold"),
+        revenue: salesMetric(row.net_sales, "net_sales"),
+      });
+    }
+    if (batch.length < SALES_REPORT_LIMIT) {
+      if (groups.size && !rows.length) {
+        throw new Error("Incomplete Shopify sales report: no identifiable products.");
+      }
+      return rows;
+    }
+    boundary = salesBoundary(batch[batch.length - 1]);
+  }
+  throw new Error("Shopify sales report still full at the page safety limit. Rotation paused.");
 }
 
 function base64Url(value: string | Buffer) {
@@ -297,7 +387,7 @@ function aggregateAnalyticsRows(rows: AnalyticsRow[]): AnalyticsRow[] {
     // a bare numeric ID from one tag and "shopify_US_<productId>_<variantId>"
     // from another. normalizeProductId() collapses both to the same product
     // ID, so once that happens here we combine their metrics instead of
-    // letting the second row silently overwrite the first at upsert time.
+    // letting the second row silently overwrite the first.
     existing.productTitle = existing.productTitle ?? row.productTitle;
     existing.productViews += row.productViews;
     existing.listViews += row.listViews;
@@ -322,6 +412,50 @@ export function getAnalyticsAvailability() {
   };
 }
 
+// Legacy syncs are append-only upserts with no record of which period was
+// refreshed. Version the sync ID to distinguish complete replacements and
+// isolate prior-period attempts without changing the UI's source field.
+function salesSyncScope(shop: string, lookbackDays: number, periodOffset: number) {
+  return {
+    shop, lookbackDays, source: "SHOPIFY_REPORTS",
+    id: { startsWith: `sales-v2-${periodOffset}-` },
+  };
+}
+
+const newestSyncFirst = [{ startedAt: "desc" as const }, { id: "desc" as const }];
+
+export async function readRotationSalesSnapshot(shop: string, lookbackDays: number, periodOffset = 0) {
+  const scope = salesSyncScope(shop, lookbackDays, periodOffset);
+  // Read the receipt and rows from the same snapshot even if a second
+  // refresh commits between statements. A real, complete 0-row report is OK.
+  return prisma.$transaction(async (tx) => {
+    const sync = await tx.collectionAnalyticsSync.findFirst({
+      where: scope, orderBy: newestSyncFirst,
+    });
+    if (sync?.status !== "Completed" || !sync.completedAt) {
+      throw new Error(`No complete ${lookbackDays}-day Shopify sales snapshot. Refresh analytics before rotating.`);
+    }
+    const age = Date.now() - sync.startedAt.getTime();
+    if (age > (getCollectionRotationIntervalMinutes() + 30) * 60_000) {
+      throw new Error(`Stale ${lookbackDays}-day Shopify sales snapshot. Refresh analytics before rotating.`);
+    }
+    const rows = await tx.collectionProductAnalytics.findMany({
+      where: { shop, source: scope.source, lookbackDays, periodOffset },
+    });
+    const syncedAt = sync.completedAt;
+    const { windowStartedAt, windowEndedAt } = rotationSalesWindow(lookbackDays, periodOffset, sync.startedAt);
+    if (
+      rows.length !== sync.rowCount || rows.length !== sync.matchedCount ||
+      rows.some((row) => row.syncedAt.getTime() !== syncedAt.getTime() ||
+        row.windowStartedAt.getTime() !== windowStartedAt.getTime() ||
+        row.windowEndedAt.getTime() !== windowEndedAt.getTime())
+    ) {
+      throw new Error(`Incomplete ${lookbackDays}-day Shopify sales snapshot. Refresh analytics before rotating.`);
+    }
+    return { rows, syncedAt };
+  }, { isolationLevel: "RepeatableRead" });
+}
+
 export async function syncCollectionAnalytics(
   source: AnalyticsSource,
   lookbackDays: number,
@@ -332,66 +466,77 @@ export async function syncCollectionAnalytics(
     90,
     Math.max(7, Math.round(lookbackDays))
   );
+  const scope = salesSyncScope(shop, normalizedLookback, periodOffset);
   const sync = await prisma.collectionAnalyticsSync.create({
-    data: { shop, source, lookbackDays: normalizedLookback },
+    data: {
+      shop, source, lookbackDays: normalizedLookback,
+      ...(source === "SHOPIFY_REPORTS" ? { id: scope.id.startsWith + randomUUID() } : {}),
+    },
   });
 
   try {
-    // The prior-period window (used for sales momentum) only exists as a
-    // Shopify Reports concept right now - GA4 metrics aren't windowed this
-    // way, and momentum doesn't depend on GA4 anyway.
-    const rawRows =
-      source === "GA4"
-        ? await fetchGa4Metrics(normalizedLookback)
-        : await fetchShopifyReportMetrics(normalizedLookback, periodOffset);
+    const rawRows = source === "GA4"
+      ? await fetchGa4Metrics(normalizedLookback)
+      : await fetchShopifyReportMetrics(normalizedLookback, periodOffset, sync.startedAt);
     const rows = aggregateAnalyticsRows(rawRows);
-    const windowEndedAt = new Date(
-      Date.now() - periodOffset * normalizedLookback * 86_400_000
-    );
-    const windowStartedAt = new Date(
-      windowEndedAt.getTime() - normalizedLookback * 86_400_000
-    );
-
-    await prisma.$transaction(
-      rows.map((row) =>
-        prisma.collectionProductAnalytics.upsert({
+    const key = { shop, source, lookbackDays: normalizedLookback, periodOffset };
+    if (source === "SHOPIFY_REPORTS") {
+      const { windowStartedAt, windowEndedAt } =
+        rotationSalesWindow(normalizedLookback, periodOffset, sync.startedAt);
+      await prisma.$transaction(async (tx) => {
+        // Fetch outside the lock. An older, slower response must never
+        // overwrite a more recent sync, including one with zero sales.
+        const lock = JSON.stringify(key);
+        await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${lock}, 0))`;
+        const latest = await tx.collectionAnalyticsSync.findFirst({
+          where: scope, orderBy: newestSyncFirst, select: { id: true },
+        });
+        if (latest?.id !== sync.id) {
+          throw new Error("Sales refresh superseded by a newer report.");
+        }
+        const syncedAt = new Date();
+        await tx.collectionProductAnalytics.deleteMany({ where: key });
+        if (rows.length) {
+          // Combine returns across different titles for the same product
+          // before applying the existing nonnegative scoring boundaries.
+          await tx.collectionProductAnalytics.createMany({
+            data: rows.map((row) => ({
+              ...key, ...row, windowStartedAt, windowEndedAt, syncedAt,
+              purchases: Math.max(0, row.purchases),
+              unitsSold: Math.max(0, row.unitsSold),
+              revenue: Math.max(0, row.revenue),
+            })),
+          });
+        }
+        await tx.collectionAnalyticsSync.update({
+          where: { id: sync.id },
+          data: {
+            status: "Completed", rowCount: rows.length,
+            matchedCount: rows.length, completedAt: syncedAt,
+          },
+        });
+      });
+    } else {
+      // GA4 is an independent source, not a substitute for Shopify sales.
+      const windowEndedAt = new Date();
+      const windowStartedAt = new Date(windowEndedAt.getTime() - normalizedLookback * 86_400_000);
+      await prisma.$transaction([
+        ...rows.map((row) => prisma.collectionProductAnalytics.upsert({
           where: {
-            shop_productId_source_lookbackDays_periodOffset: {
-              shop,
-              productId: row.productId,
-              source,
-              lookbackDays: normalizedLookback,
-              periodOffset,
-            },
+            shop_productId_source_lookbackDays_periodOffset: { ...key, productId: row.productId },
           },
-          create: {
-            shop,
-            source,
-            lookbackDays: normalizedLookback,
-            periodOffset,
-            ...row,
-            windowStartedAt,
-            windowEndedAt,
+          create: { ...key, ...row, windowStartedAt, windowEndedAt },
+          update: { ...row, windowStartedAt, windowEndedAt, syncedAt: windowEndedAt },
+        })),
+        prisma.collectionAnalyticsSync.update({
+          where: { id: sync.id },
+          data: {
+            status: "Completed", rowCount: rows.length,
+            matchedCount: rows.length, completedAt: windowEndedAt,
           },
-          update: {
-            ...row,
-            windowStartedAt,
-            windowEndedAt,
-            syncedAt: new Date(),
-          },
-        })
-      )
-    );
-
-    await prisma.collectionAnalyticsSync.update({
-      where: { id: sync.id },
-      data: {
-        status: "Completed",
-        rowCount: rows.length,
-        matchedCount: rows.length,
-        completedAt: new Date(),
-      },
-    });
+        }),
+      ]);
+    }
 
     return {
       source: periodOffset > 0 ? `${source} (prior period)` : source,
@@ -402,8 +547,8 @@ export async function syncCollectionAnalytics(
     const message =
       error instanceof Error ? error.message : "Analytics sync failed.";
 
-    await prisma.collectionAnalyticsSync.update({
-      where: { id: sync.id },
+    await prisma.collectionAnalyticsSync.updateMany({
+      where: { id: sync.id, status: "Running" },
       data: { status: "Failed", errorMessage: message, completedAt: new Date() },
     });
 

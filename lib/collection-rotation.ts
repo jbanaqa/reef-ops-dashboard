@@ -1,3 +1,5 @@
+import { hydrateRotationAvailability, rotationRead } from "./collection-rotation-availability";
+import type { Prisma } from "@/app/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { buildCollectionRotationPlan } from "@/lib/collection-rotation-plan";
 import {
@@ -48,6 +50,21 @@ async function assertNoActiveCollectionOperation(
   }
 }
 
+// Two workers can finish planning together. Serialize only the claim, never
+// hold a database transaction open during the Shopify network calls.
+async function claimOperation(data: Prisma.CollectionRotationRunUncheckedCreateInput) {
+  return prisma.$transaction(async tx => {
+    const key = JSON.stringify(["rotation-run", data.shop, data.shopifyCollectionId]);
+    await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+    const active = await tx.collectionRotationRun.findFirst({
+      where: { shop: data.shop, shopifyCollectionId: data.shopifyCollectionId, status: "Running" },
+      select: { id: true },
+    });
+    if (active) throw new Error("This collection already has an operation in progress.");
+    return tx.collectionRotationRun.create({ data });
+  });
+}
+
 type ShopifyUserError = {
   field?: string[] | null;
   message: string;
@@ -65,6 +82,7 @@ export type CollectionProduct = {
   // scoring for the same reason it excludes out-of-stock ones: there's no
   // real "position" to compute for something Shopify won't actually show.
   status: string;
+  onlineStoreUrl: string | null;
   featuredImage: {
     url: string;
     altText: string | null;
@@ -89,18 +107,6 @@ export type ShopifyCollection =
 type ProductMove = {
   id: string;
   newPosition: string;
-};
-
-type ControlledProductRule = {
-  shopifyProductId: string;
-  position: number;
-  zone: string;
-};
-
-type CollectionControlRules = {
-  controlledTopCount: number;
-  controlledBottomCount: number;
-  controlledProducts: ControlledProductRule[];
 };
 
 type CollectionsPageResponse = {
@@ -221,6 +227,7 @@ const COLLECTION_PRODUCTS_QUERY = `
           title
           handle
           status
+          onlineStoreUrl
           createdAt
           featuredImage {
             url
@@ -596,7 +603,7 @@ export async function getCollectionWithProducts(
 
   do {
     const response: CollectionPageResponse =
-      await shopifyGraphql<CollectionPageResponse>(
+      await rotationRead<CollectionPageResponse>(
         COLLECTION_PRODUCTS_QUERY,
         {
           id: gid,
@@ -628,6 +635,13 @@ export async function getCollectionWithProducts(
       };
     }
 
+    if (collection.id !== gid || collection.productsCount.count !== baseCollection.productsCount ||
+        (collection.products.pageInfo.hasNextPage && (!collection.products.pageInfo.endCursor ||
+        collection.products.pageInfo.endCursor === after || !collection.products.nodes.length)) ||
+        products.length + collection.products.nodes.length > baseCollection.productsCount) {
+      throw new Error("Collection changed during pagination. Please retry.");
+    }
+
     products.push(
       ...collection.products.nodes
     );
@@ -646,49 +660,18 @@ export async function getCollectionWithProducts(
     );
   }
 
+  if (products.length !== baseCollection.productsCount || new Set(products.map(p => p.id)).size !== products.length) {
+    throw new Error("Incomplete Shopify collection. Please retry.");
+  }
   return {
     ...baseCollection,
     products,
   };
 }
 
-async function getControlRules(
-  shop: string,
-  collectionId: string
-): Promise<CollectionControlRules> {
-  const rotation =
-    await prisma.collectionRotation.findUnique({
-      where: {
-        shop_shopifyCollectionId: {
-          shop,
-          shopifyCollectionId:
-            collectionId,
-        },
-      },
-      select: {
-        controlledTopCount: true,
-        controlledBottomCount: true,
-        controlledProducts: {
-          select: {
-            shopifyProductId: true,
-            position: true,
-            zone: true,
-          },
-          orderBy: {
-            position: "asc",
-          },
-        },
-      },
-    });
-
-  return {
-    controlledTopCount:
-      rotation?.controlledTopCount ?? 0,
-    controlledBottomCount:
-      rotation?.controlledBottomCount ?? 0,
-    controlledProducts:
-      rotation?.controlledProducts ?? [],
-  };
+export async function getCollectionForRotation(collectionId: string) {
+  const collection = await getCollectionWithProducts(collectionId);
+  return { ...collection, products: await hydrateRotationAvailability(collection.products) };
 }
 
 async function ensureManualSortOrder(
@@ -846,7 +829,7 @@ export async function shuffleCollection(
     getShopifyShopDomain();
 
   const originalCollection =
-    await getCollectionWithProducts(
+    await getCollectionForRotation(
       collectionId
     );
 
@@ -896,11 +879,9 @@ export async function shuffleCollection(
       },
     });
 
-  const controlRules =
-    await getControlRules(
-      shop,
-      originalCollection.id
-    );
+  if (triggerType === "Scheduled" && !rotation.isEnabled) {
+    throw new Error("Rotation is no longer enabled for this collection.");
+  }
 
   const originalProductIds =
     originalCollection.products.map(
@@ -916,39 +897,23 @@ export async function shuffleCollection(
 
   let targetProductIds = plan.targetProductIds;
 
-  for (
-    let attempt = 1;
-    attempt <= 3 && arraysEqual(originalProductIds, targetProductIds);
-    attempt += 1
-  ) {
-    plan = await buildCollectionRotationPlan({
-      shop,
-      products: originalCollection.products,
-      rotation,
-      seed: `${plan.seed}:${attempt}`,
-    });
-    targetProductIds = plan.targetProductIds;
-  }
-
   const run =
-    await prisma.collectionRotationRun.create({
-      data: {
-        rotationId: rotation.id,
-        shop,
-        shopifyCollectionId:
-          originalCollection.id,
-        collectionTitle:
-          originalCollection.title,
-        triggerType,
-        status: "Running",
-        productCount:
-          originalProductIds.length,
-        previousProductIds:
-          originalProductIds,
-        shuffledProductIds:
-          targetProductIds,
-        scoringSnapshot: plan,
-      },
+    await claimOperation({
+      rotationId: rotation.id,
+      shop,
+      shopifyCollectionId:
+        originalCollection.id,
+      collectionTitle:
+        originalCollection.title,
+      triggerType,
+      status: "Running",
+      productCount:
+        originalProductIds.length,
+      previousProductIds:
+        originalProductIds,
+      shuffledProductIds:
+        targetProductIds,
+      scoringSnapshot: plan,
     });
 
   try {
@@ -957,7 +922,7 @@ export async function shuffleCollection(
     );
 
     const latestCollection =
-      await getCollectionWithProducts(
+      await getCollectionForRotation(
         originalCollection.id
       );
 
@@ -970,7 +935,9 @@ export async function shuffleCollection(
       !arraysEqual(
         originalProductIds,
         latestProductIds
-      )
+      ) || latestCollection.products.some((p, i) =>
+        p.availability !== originalCollection.products[i].availability ||
+        p.onlineQuantity !== originalCollection.products[i].onlineQuantity)
     ) {
       plan = await buildCollectionRotationPlan({
         shop,
@@ -991,9 +958,23 @@ export async function shuffleCollection(
             latestProductIds,
           shuffledProductIds:
             targetProductIds,
-        scoringSnapshot: plan,
+          scoringSnapshot: plan,
         },
       });
+    }
+
+    // Stop if a staff edit during the Shopify reads invalidated this plan.
+    const latest = await prisma.collectionRotation.findUniqueOrThrow({
+      where: { id: rotation.id },
+      include: { controlledProducts: true },
+    });
+    const settings = (r: typeof rotation) => JSON.stringify([
+      r.strategy, r.performanceWeight, r.exposureWeight, r.freshnessWeight, r.explorationWeight,
+      r.analyticsLookbackDays, r.controlledTopCount, r.controlledBottomCount, r.isEnabled,
+      r.controlledProducts.map(p => [p.zone, p.position, p.shopifyProductId]).sort(),
+    ]);
+    if (settings(latest) !== settings(rotation) || latestCollection.sortOrder !== "MANUAL") {
+      throw new Error("Collection rotation settings changed. Refresh and retry.");
     }
 
     const reorderResult =
@@ -1065,32 +1046,11 @@ export async function shuffleCollection(
           verifiedCollection.products
             .length,
       },
-      controlledTopCount:
-        Math.min(
-          controlRules.controlledTopCount,
-          verifiedProductIds.length
-        ),
-      controlledAssignedCount:
-        controlRules.controlledProducts.filter(
-          (rule) =>
-            rule.zone === "TOP" &&
-            verifiedProductIds.includes(
-              rule.shopifyProductId
-            )
-        ).length,
-      controlledBottomCount:
-        Math.min(
-          controlRules.controlledBottomCount,
-          verifiedProductIds.length
-        ),
-      controlledBottomAssignedCount:
-        controlRules.controlledProducts.filter(
-          (rule) =>
-            rule.zone === "BOTTOM" &&
-            verifiedProductIds.includes(
-              rule.shopifyProductId
-            )
-        ).length,
+      controlledTopCount: Math.min(rotation.controlledTopCount, plan.scores.length),
+      controlledAssignedCount: plan.appliedPins.filter(p => p.zone === "TOP").length,
+      controlledBottomCount: Math.min(rotation.controlledBottomCount, plan.scores.length),
+      controlledBottomAssignedCount: plan.appliedPins.filter(p => p.zone === "BOTTOM").length,
+      skippedPins: plan.skippedPins,
       movesCount:
         reorderResult.movesCount,
       jobIds: reorderResult.jobIds,
@@ -1222,23 +1182,21 @@ export async function undoLastCollectionShuffle(
   );
 
   const undoRun =
-    await prisma.collectionRotationRun.create({
-      data: {
-        rotationId: rotation.id,
-        shop,
-        shopifyCollectionId:
-          collection.id,
-        collectionTitle:
-          collection.title,
-        triggerType: "Undo",
-        status: "Running",
-        productCount:
-          currentProductIds.length,
-        previousProductIds:
-          currentProductIds,
-        shuffledProductIds:
-          targetProductIds,
-      },
+    await claimOperation({
+      rotationId: rotation.id,
+      shop,
+      shopifyCollectionId:
+        collection.id,
+      collectionTitle:
+        collection.title,
+      triggerType: "Undo",
+      status: "Running",
+      productCount:
+        currentProductIds.length,
+      previousProductIds:
+        currentProductIds,
+      shuffledProductIds:
+        targetProductIds,
     });
 
   try {

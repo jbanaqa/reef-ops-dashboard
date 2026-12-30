@@ -48,12 +48,8 @@ export type ProductMetric = {
   currentWindowCoverage: number;
   priorWindowCoverage: number;
   hasCoverageData: boolean;
-  // Current on-hand inventory (summed across locations). Still actively used
-  // - not by Performance scoring (Sell-Through Rate was retired for the same
-  // noisiness reason as Momentum), but to exclude confirmed out-of-stock
-  // products from scoring entirely (see isConfirmedOutOfStock in
-  // collection-rotation-plan.ts). hasInventoryData is false if this product
-  // has never had an inventory webhook recorded.
+  // Inventory webhook history is retained for diagnostics. The rotation
+  // planner decides online eligibility before passing products to scoring.
   availableInventory: number;
   hasInventoryData: boolean;
   // Units that disappeared from inventory during the lookback window with no
@@ -200,12 +196,8 @@ function percentileRanks(values: number[]) {
 // value by position 12 (1 - 11 * 0.035).
 const TOP_TIER_MIN_OPPORTUNITY = 1 - 11 * 0.035;
 
-// Past position 12, opportunity decays as a fraction of the collection's
-// ACTUAL remaining depth (0 just past the top 12, 1 at the very last
-// product) rather than a fixed absolute distance - so the decay always
-// spans the collection's whole real tail no matter how many products it
-// has (a product halfway back scores the same whether the collection has
-// 60 products or 6,000).
+// Past position 12, opportunity decays over the remaining eligible products.
+// Unavailable products in the Shopify admin order must not dilute exposure.
 //
 // That decay is LINEAR, not exponential. An earlier exponential version
 // dropped fast early and then flattened out, so most of a large
@@ -233,20 +225,16 @@ function opportunityForPosition(position: number, totalProducts: number) {
 
 function exposureBreakdown(
   productId: string,
-  runOrders: string[][],
+  runOrders: Map<string, number>[],
   currentPosition: number,
   currentTotalProducts: number
 ) {
   const opportunities = runOrders
     .map((order) => {
-      const index = order.indexOf(productId);
-      // Each historical run's own length is that run's real collection
-      // size at the time - using it (rather than the current size) keeps
-      // past positions honest even if products have since been added to or
-      // removed from the collection.
-      return index === -1
-        ? null
-        : opportunityForPosition(index + 1, order.length);
+      const position = order.get(productId);
+      // A product which wasn't eligible in this run had no opportunity
+      // to measure. Count only appearances, using each run's own depth.
+      return position == null ? null : opportunityForPosition(position, order.size);
     })
     .filter((value): value is number => value !== null);
 
@@ -287,28 +275,21 @@ function freshnessScore(createdAt: Date, now: Date) {
 }
 
 export function scoreProducts(input: {
+  // Current and historical orders are compressed to eligible items only.
   products: ScoringProduct[];
   metrics: Map<string, ProductMetric>;
   runOrders: string[][];
   weights: RotationWeights;
   seed: string;
   now?: Date;
-  // A caller may already have filtered `products` down to a subset (e.g.
-  // out-of-stock products excluded before scoring) - when that happens, a
-  // product's index in `products` no longer matches its real position in
-  // the full collection, and `products.length` no longer matches the real
-  // collection size. Exposure's cold-start fallback and its position-based
-  // decay both need the REAL position/size to be meaningful, so a caller in
-  // that situation should supply them here. Defaults to the in-array
-  // index/length when omitted, which is correct whenever `products` already
-  // represents the whole collection (e.g. the verify scripts below).
+  // Keep full Shopify positions for the change preview and audit trail only.
   realPositions?: Map<string, number>;
-  realCollectionSize?: number;
 }) {
   const weights = normalizeWeights(input.weights);
   const now = input.now ?? new Date();
-  const realCollectionSize =
-    input.realCollectionSize ?? input.products.length;
+  const exposureOrders = input.runOrders.map(
+    (order) => new Map(order.map((id, index) => [id, index + 1]))
+  );
   const metrics = input.products.map(
     (product) =>
       input.metrics.get(product.legacyResourceId) ?? {
@@ -366,9 +347,9 @@ export function scoreProducts(input: {
       input.realPositions?.get(product.id) ?? index + 1;
     const exposureInfo = exposureBreakdown(
       product.id,
-      input.runOrders,
-      currentPosition,
-      realCollectionSize
+      exposureOrders,
+      index + 1,
+      input.products.length
     );
     const exposure = exposureInfo.need;
     const freshness = freshnessScore(product.createdAt, now);

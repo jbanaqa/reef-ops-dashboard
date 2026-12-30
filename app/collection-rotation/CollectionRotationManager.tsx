@@ -3,6 +3,7 @@ import RotationDrawer from "./RotationDrawer";
 import BulkStrategyEditor from "./BulkStrategyEditor";
 import CollectionAutomationPanel from "./CollectionAutomationPanel";
 import CollectionStrategyPanel from "./CollectionStrategyPanel";
+import { skippedPinLabels, type ProductAvailability } from "./pin-status";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import {
@@ -46,6 +47,7 @@ type ControlProduct = {
   title: string;
   handle: string;
   imageUrl: string | null;
+  availability: ProductAvailability;
 };
 
 type ControlAssignment = {
@@ -60,15 +62,20 @@ type ControlAssignment = {
 type ControlZone = "TOP" | "BOTTOM";
 
 type ControlEditor = {
+  controlRevision: string;
   collectionId: string;
   collectionTitle: string;
-  productCount: number;
+  positionLimit: number;
   controlledTopCount: number;
   assignments: ControlAssignment[];
   controlledBottomCount: number;
   bottomAssignments: ControlAssignment[];
   products: ControlProduct[];
 };
+
+function lastAssignedPosition(assignments: ControlAssignment[]) {
+  return assignments.reduce((max, item) => Math.max(max, item.position), 0);
+}
 
 type HistoryRunProductRef = {
   productId: string;
@@ -137,7 +144,6 @@ async function readResponse<T>(response: Response): Promise<T> {
 export default function CollectionRotationManager() {
   const [workspace, setWorkspace] = useState("");
   const [editingCollectionId, setEditingCollectionId] = useState("");
-  const [strategyRevision, setStrategyRevision] = useState(0);
   const [bulkTargets, setBulkTargets] = useState<CollectionSummary[]>([]);
   const [collections, setCollections] = useState<CollectionSummary[]>([]);
 
@@ -312,6 +318,18 @@ export default function CollectionRotationManager() {
     );
   }, [visibleCollections, selectedIdSet]);
 
+  const controlProductsById = useMemo(
+    () => new Map(controlEditor?.products.map((product) => [product.id, product])),
+    [controlEditor?.products],
+  );
+  const eligibleProductCount = useMemo(
+    () => controlEditor?.products.filter((product) => product.availability === "AVAILABLE").length ?? 0,
+    [controlEditor?.products],
+  );
+  const wouldDropPins = controlEditor && (
+    lastAssignedPosition(controlEditor.assignments) > controlEditor.controlledTopCount ||
+    lastAssignedPosition(controlEditor.bottomAssignments) > controlEditor.controlledBottomCount
+  );
   const filteredControlProducts = useMemo(() => {
     if (!controlEditor) {
       return [];
@@ -333,7 +351,7 @@ export default function CollectionRotationManager() {
     ]);
 
     return controlEditor.products
-      .filter((product) => !assignedIds.has(product.id))
+      .filter((product) => product.availability !== "MISSING" && !assignedIds.has(product.id))
       .filter((product) => {
         if (!normalizedSearch) {
           return true;
@@ -513,6 +531,7 @@ export default function CollectionRotationManager() {
 
       const data = await readResponse<{
         ok: true;
+        controlRevision: string;
         collection: {
           id: string;
           title: string;
@@ -526,9 +545,15 @@ export default function CollectionRotationManager() {
       }>(response);
 
       setControlEditor({
+        controlRevision: data.controlRevision,
         collectionId: data.collection.id,
         collectionTitle: data.collection.title,
-        productCount: data.collection.productCount,
+        // A collection can shrink between campaigns. Existing slots must
+        // remain editable even if there are fewer products today.
+        positionLimit: Math.max(
+          data.collection.productCount,
+          data.controlledTopCount + data.controlledBottomCount,
+        ),
         controlledTopCount: data.controlledTopCount,
         assignments: data.assignments,
         controlledBottomCount: data.controlledBottomCount,
@@ -634,15 +659,12 @@ export default function CollectionRotationManager() {
 
       const normalizedCount = Math.min(
         Math.max(Math.floor(nextCount || 0), 0),
-        Math.max(currentEditor.productCount - otherZoneCount, 0),
+        Math.max(currentEditor.positionLimit - otherZoneCount, 0),
       );
 
       return {
         ...currentEditor,
         [countField(zone)]: normalizedCount,
-        [assignmentsField(zone)]: currentEditor[assignmentsField(zone)].filter(
-          (assignment) => assignment.position <= normalizedCount,
-        ),
       };
     });
 
@@ -660,7 +682,7 @@ export default function CollectionRotationManager() {
   }
 
   function assignProductToPosition(productId: string) {
-    if (!controlEditor || !selectedControlSlot) {
+    if (!controlEditor || !selectedControlSlot || isSavingControlEditor || wouldDropPins) {
       return;
     }
 
@@ -775,7 +797,7 @@ export default function CollectionRotationManager() {
   }
 
   async function saveControlEditor() {
-    if (!controlEditor) {
+    if (!controlEditor || wouldDropPins || isSavingControlEditor) {
       return;
     }
 
@@ -790,6 +812,7 @@ export default function CollectionRotationManager() {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
+          controlRevision: controlEditor.controlRevision,
           collectionId: controlEditor.collectionId,
           controlledTopCount: controlEditor.controlledTopCount,
           assignments: controlEditor.assignments,
@@ -822,6 +845,7 @@ export default function CollectionRotationManager() {
         } saved.`,
       );
 
+      updatePreviewSeed(controlEditor.collectionId, null);
       setControlEditor(null);
       setSelectedControlSlot(null);
 
@@ -845,7 +869,7 @@ export default function CollectionRotationManager() {
     const confirmed = window.confirm(
       `Shuffle ${selectedCollections.length} selected collection${
         selectedCollections.length === 1 ? "" : "s"
-      }?\n\nSaved controlled top positions will stay in their assigned places. The rest will be reordered using each collection's selected rotation strategy.`,
+      }?\n\nAvailable products keep their fixed positions when there is room. Other pins stay saved for later. Each collection’s strategy determines the remaining order.`,
     );
 
     if (!confirmed) {
@@ -1038,109 +1062,113 @@ export default function CollectionRotationManager() {
       return null;
     }
 
+    const assignmentsByPosition = new Map(assignments.map((item) => [item.position, item]));
+    const missingAt = (position: number) => {
+      const pin = assignmentsByPosition.get(position);
+      return pin && (controlProductsById.get(pin.productId)?.availability ?? "MISSING") === "MISSING";
+    };
+    // Keep a pin visible even when the count field is temporarily empty.
+    const visiblePositions = Math.max(count, lastAssignedPosition(assignments));
+
     return (
       <div className="rotation-position-panel">
         <h4 className="rotation-control-panel-title">{title}</h4>
 
         <p className="rotation-control-panel-subtitle">{helpText}</p>
 
-        {count === 0 ? (
+        {visiblePositions === 0 ? (
           <div className="rotation-control-empty">
             Increase the number of {title.toLowerCase()} to pin a product here.
           </div>
         ) : (
           <div className="rotation-position-list">
-            {Array.from({ length: count }, (_, index) => index + 1).map(
+            {Array.from({ length: visiblePositions }, (_, index) => index + 1).map(
               (position) => {
-                const assignment = assignments.find(
-                  (item) => item.position === position,
+                const assignment = assignmentsByPosition.get(position);
+                const product = assignment && controlProductsById.get(assignment.productId);
+                const availability = product?.availability ?? "MISSING";
+                const topPosition = eligibleProductCount - position + 1;
+                const overlappingTopPin = zone === "BOTTOM" && controlEditor.assignments.some(
+                  (item) => item.position === topPosition && item.position <= controlEditor.controlledTopCount &&
+                    controlProductsById.get(item.productId)?.availability === "AVAILABLE",
                 );
-
-                const product = assignment
-                  ? controlEditor.products.find(
-                      (item) => item.id === assignment.productId,
-                    )
-                  : null;
+                const skipped = availability !== "AVAILABLE" ? availability
+                  : position > eligibleProductCount || overlappingTopPin ? "OUT_OF_RANGE" : null;
+                const name = product?.title || assignment?.productId;
+                const location = `${zone.toLowerCase()} position ${position}`;
 
                 const isActive =
                   selectedControlSlot?.zone === zone &&
                   selectedControlSlot?.position === position;
 
                 return (
-                  <button
+                  <div
                     key={`${zone}-${position}`}
-                    type="button"
                     className={`rotation-position-slot ${
                       isActive ? "rotation-position-slot-active" : ""
                     }`}
-                    onClick={() =>
-                      setSelectedControlSlot({
-                        zone,
-                        position,
-                      })
-                    }
                   >
-                    <span className="rotation-position-number">{position}</span>
-
-                    {product ? (
-                      <>
-                        {product.imageUrl ? (
-                          <img
-                            src={product.imageUrl}
-                            alt=""
-                            className="rotation-position-image"
-                          />
-                        ) : (
-                          <div className="rotation-position-image rotation-position-image-empty">
-                            No image
-                          </div>
-                        )}
-
-                        <span className="rotation-position-product">
-                          {product.title}
-                        </span>
-
-                        <span className="rotation-position-buttons">
-                          <span
-                            role="button"
-                            tabIndex={0}
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              moveAssignment(zone, position, -1);
-                            }}
-                          >
-                            ↑
+                    <button
+                      type="button"
+                      className="cr-choose-position"
+                      aria-pressed={isActive}
+                      disabled={isSavingControlEditor || position > count}
+                      onClick={() => setSelectedControlSlot({ zone, position })}
+                    >
+                      <span className="rotation-position-number">{position}</span>
+                      {assignment ? (
+                        <>
+                          {product?.imageUrl ? (
+                            <img
+                              src={product.imageUrl}
+                              alt=""
+                              className="rotation-position-image"
+                            />
+                          ) : (
+                            <span className="rotation-position-image rotation-position-image-empty">
+                              No image
+                            </span>
+                          )}
+                          <span className="rotation-position-product">
+                            {name}
+                            {skipped && (
+                              <small className="cr-pin-status">
+                                Skipped · {skippedPinLabels[skipped]}
+                              </small>
+                            )}
                           </span>
-
-                          <span
-                            role="button"
-                            tabIndex={0}
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              moveAssignment(zone, position, 1);
-                            }}
+                        </>
+                      ) : (
+                        <span className="rotation-position-random">Use strategy</span>
+                      )}
+                    </button>
+                    {assignment && (
+                      <span className="rotation-position-buttons">
+                        {([-1, 1] as const).map((direction) => (
+                          <button
+                            key={direction}
+                            type="button"
+                            aria-label={`Move ${name} ${direction < 0 ? "up" : "down"}`}
+                            disabled={isSavingControlEditor || availability === "MISSING" ||
+                              position + direction < 1 || position + direction > count ||
+                              missingAt(position + direction)}
+                            onClick={() => moveAssignment(zone, position, direction)}
                           >
-                            ↓
-                          </span>
-
-                          <span
-                            role="button"
-                            tabIndex={0}
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              removePositionAssignment(zone, position);
-                            }}
-                          >
-                            ×
-                          </span>
-                        </span>
-                      </>
-                    ) : (
-                      <span className="rotation-position-random">
-                        Random product
+                            {direction < 0 ? "↑" : "↓"}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          aria-label={`Unpin ${name} from ${location}`}
+                          title="Remove this pin"
+                          disabled={isSavingControlEditor}
+                          onClick={() => removePositionAssignment(zone, position)}
+                        >
+                          ×
+                        </button>
                       </span>
                     )}
-                  </button>
+                  </div>
                 );
               },
             )}
@@ -1189,13 +1217,13 @@ export default function CollectionRotationManager() {
           void loadCollections();
         }}
       >
-        <CollectionStrategyPanel
-          key={strategyRevision}
-          collections={collections}
-          requestedCollectionId={editingCollectionId}
-          active={workspace === "strategy"}
-          onPreviewSeedChange={updatePreviewSeed}
-        />
+        {workspace === "strategy" && (
+          <CollectionStrategyPanel
+            collections={collections}
+            requestedCollectionId={editingCollectionId}
+            onPreviewSeedChange={updatePreviewSeed}
+          />
+        )}
       </RotationDrawer>
       <RotationDrawer
         open={workspace === "bulk"}
@@ -1207,7 +1235,6 @@ export default function CollectionRotationManager() {
             targets={bulkTargets}
             onApplied={() => {
               setPreviewSeed(null);
-              setStrategyRevision((value) => value + 1);
               void loadCollections();
             }}
           />
@@ -1594,7 +1621,7 @@ export default function CollectionRotationManager() {
           className="rotation-control-overlay"
           role="presentation"
           onMouseDown={(event) => {
-            if (event.target === event.currentTarget) {
+            if (!isSavingControlEditor && event.target === event.currentTarget) {
               setControlEditor(null);
             }
           }}
@@ -1617,7 +1644,8 @@ export default function CollectionRotationManager() {
                 </h3>
 
                 <p className="card-description">
-                  Choose how many positions to pin, then assign a product to each. Empty positions rotate normally.
+                  {eligibleProductCount} eligible now. Unavailable pins stay saved and resume when eligible.
+                  Remove expired promotions with × or select a replacement.
                 </p>
               </div>
 
@@ -1625,6 +1653,7 @@ export default function CollectionRotationManager() {
                 type="button"
                 className="rotation-modal-close"
                 onClick={() => setControlEditor(null)}
+                disabled={isSavingControlEditor}
                 aria-label="Close"
               >
                 ×
@@ -1642,9 +1671,10 @@ export default function CollectionRotationManager() {
                   type="number"
                   min={0}
                   max={
-                    controlEditor.productCount -
+                    controlEditor.positionLimit -
                     controlEditor.controlledBottomCount
                   }
+                  disabled={isSavingControlEditor}
                   className="form-input rotation-control-count-input"
                   value={controlEditor.controlledTopCount}
                   onChange={(event) =>
@@ -1662,9 +1692,10 @@ export default function CollectionRotationManager() {
                   type="number"
                   min={0}
                   max={
-                    controlEditor.productCount -
+                    controlEditor.positionLimit -
                     controlEditor.controlledTopCount
                   }
+                  disabled={isSavingControlEditor}
                   className="form-input rotation-control-count-input"
                   value={controlEditor.controlledBottomCount}
                   onChange={(event) =>
@@ -1679,7 +1710,7 @@ export default function CollectionRotationManager() {
                 {renderControlPositionPanel(
                   "TOP",
                   "Top positions",
-                  "Position 1 is the first item in the collection.",
+                  "Position 1 is the first eligible product.",
                   controlEditor.controlledTopCount,
                   controlEditor.assignments,
                 )}
@@ -1687,7 +1718,7 @@ export default function CollectionRotationManager() {
                 {renderControlPositionPanel(
                   "BOTTOM",
                   "Bottom positions",
-                  "Position 1 is the last item in the collection.",
+                  "Position 1 is the last eligible product, before unavailable items.",
                   controlEditor.controlledBottomCount,
                   controlEditor.bottomAssignments,
                 )}
@@ -1714,11 +1745,15 @@ export default function CollectionRotationManager() {
                     />
 
                     <div className="rotation-product-picker-list">
+                      {!filteredControlProducts.length && (
+                        <p className="rotation-control-empty">No matching products to assign.</p>
+                      )}
                       {filteredControlProducts.map((product) => (
                         <button
                           key={product.id}
                           type="button"
                           className="rotation-product-picker-row"
+                          disabled={isSavingControlEditor || Boolean(wouldDropPins)}
                           onClick={() => assignProductToPosition(product.id)}
                         >
                           {product.imageUrl ? (
@@ -1737,6 +1772,11 @@ export default function CollectionRotationManager() {
                             <strong>{product.title}</strong>
 
                             <small>{product.handle}</small>
+                            {product.availability !== "AVAILABLE" && (
+                              <small className="cr-pin-status">
+                                {skippedPinLabels[product.availability]} · Skipped until eligible
+                              </small>
+                            )}
                           </span>
                         </button>
                       ))}
@@ -1751,6 +1791,11 @@ export default function CollectionRotationManager() {
             </div>
 
             <div className="rotation-control-modal-footer">
+              {(errorMessage || wouldDropPins) && (
+                <p role="alert" className="cr-pin-notice">
+                  {errorMessage || "A pin falls outside the new count. Restore the count or remove the pin before saving."}
+                </p>
+              )}
               <button
                 type="button"
                 className="button button-secondary"
@@ -1764,7 +1809,7 @@ export default function CollectionRotationManager() {
                 type="button"
                 className="button button-primary"
                 onClick={() => void saveControlEditor()}
-                disabled={isSavingControlEditor}
+                disabled={isSavingControlEditor || Boolean(wouldDropPins)}
               >
                 {isSavingControlEditor ? "Saving..." : "Save fixed positions"}
               </button>

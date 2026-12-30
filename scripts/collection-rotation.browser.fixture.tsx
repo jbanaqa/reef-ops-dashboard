@@ -22,8 +22,8 @@ const collections = [
   strategy: index === 1 ? "CUSTOM" : "BALANCED",
   controlledTopCount: index === 0 ? 3 : 0,
   controlledAssignedCount: index === 0 ? 3 : 0,
-  controlledBottomCount: 0,
-  controlledBottomAssignedCount: 0,
+  controlledBottomCount: index === 0 ? 1 : 0,
+  controlledBottomAssignedCount: index === 0 ? 1 : 0,
   lastShuffledAt: "2026-09-13T14:00:00Z",
   lastStatus: "Completed",
   lastError: null,
@@ -41,6 +41,19 @@ const presets = [
   { id: "preset-1", name: "New collection discovery", ...settings },
 ];
 const writes: unknown[] = [];
+const scenario = new URL(location.href).searchParams.get("scenario");
+const control = {
+  controlRevision: "revision-1",
+  controlledTopCount: 3,
+  assignments: [
+    { position: 1, productId: "p-0" },
+    { position: 2, productId: "missing" },
+    { position: 3, productId: "sold" },
+  ],
+  controlledBottomCount: 1,
+  bottomAssignments: [{ position: 1, productId: "unpublished" }],
+};
+let previewCount = 0;
 window.fetch = async (input, options) => {
   const url = new URL(String(input), location.origin);
   const body = options?.body ? JSON.parse(String(options.body)) : {};
@@ -70,17 +83,31 @@ window.fetch = async (input, options) => {
     });
     return response({ updatedCount: body.collections.length, failed: [] });
   }
-  if (url.pathname.endsWith("/strategy")) return response({ settings });
-  if (url.pathname.endsWith("/preview"))
+  if (url.pathname.endsWith("/strategy")) {
+    if (post) Object.assign(settings, body);
+    return response({ settings });
+  }
+  if (url.pathname.endsWith("/preview")) {
+    if (scenario === "stale" && previewCount++ > 0) {
+      return Response.json({ ok: false, error: "Stale Shopify sales snapshot. Refresh analytics." }, { status: 400 });
+    }
+    const sources = settings.performanceWeight ? ["SHOPIFY_REPORTS"] : [];
+    const completedAt = settings.performanceWeight ? "2026-12-30T15:30:00Z" : null;
     return response({
       preview: {
         seed: "sample-seed",
-        confidence: "MEDIUM",
-        sources: ["SHOPIFY_REPORTS"],
+        sources,
+        latestSyncs: sources.map((source) => ({ source, rowCount: 3, completedAt })),
+        appliedPins: scenario === "empty" ? [] : [{ shopifyProductId: "p-0", zone: "TOP", position: 1 }],
+        skippedPins: [
+          { shopifyProductId: "missing", zone: "TOP", position: 2, reason: "MISSING" },
+          { shopifyProductId: "sold", zone: "TOP", position: 3, reason: "SOLD_OUT" },
+          { shopifyProductId: "unpublished", zone: "BOTTOM", position: 1, reason: "UNPUBLISHED" },
+        ],
         runHistoryCount: 4,
-        outOfStockCount: 0,
-        archivedCount: 0,
-        scores: [
+        outOfStockCount: 1,
+        archivedCount: 2,
+        scores: scenario === "empty" ? [] : [
           "NY Knicks Indo Gold Torch",
           "Inferno HellFire Torch",
           "Dragon Soul Torch",
@@ -103,8 +130,8 @@ window.fetch = async (input, options) => {
             purchases: 3,
             unitsSold: 4,
             revenue: 400,
-            sources: ["SHOPIFY_REPORTS"],
-            newestSyncAt: null,
+            sources,
+            newestSyncAt: completedAt,
           },
           breakdown: {
             performance: {
@@ -125,24 +152,43 @@ window.fetch = async (input, options) => {
         })),
       },
     });
-  if (url.pathname.endsWith("/control"))
+  }
+  if (url.pathname.endsWith("/control")) {
+    if (post && scenario === "conflict") {
+      return Response.json({ ok: false, error: "Fixed positions changed. Reopen the editor." }, { status: 409 });
+    }
+    if (post) Object.assign(control, body);
     return response({
       collection: {
         id: url.searchParams.get("collectionId"),
         title: "Torch Corals",
         productCount: 25,
       },
-      controlledTopCount: 0,
-      assignments: [],
-      controlledBottomCount: 0,
-      bottomAssignments: [],
+      ...control,
+      controlledAssignedCount: control.assignments.length,
+      controlledBottomAssignedCount: control.bottomAssignments.length,
       products: [
         {
           id: "p-0",
           title: "NY Knicks Indo Gold Torch",
           handle: "gold-torch",
           imageUrl: null,
+          availability: "AVAILABLE",
         },
+        { id: "p-1", title: "Inferno Torch", handle: "inferno", imageUrl: null, availability: "AVAILABLE" },
+        { id: "p-2", title: "Dragon Soul Torch", handle: "dragon", imageUrl: null, availability: "AVAILABLE" },
+        { id: "missing", title: "Retired gift", handle: "", imageUrl: null, availability: "MISSING" },
+        { id: "sold", title: "Golden Torch", handle: "golden", imageUrl: null, availability: "SOLD_OUT" },
+        { id: "unpublished", title: "Upcoming frag", handle: "upcoming", imageUrl: null, availability: "UNPUBLISHED" },
+        { id: "archived", title: "Old frag", handle: "old", imageUrl: null, availability: "ARCHIVED" },
+      ],
+    });
+  }
+  if (url.pathname.endsWith("/analytics") && post)
+    return response({
+      results: [
+        { source: "SHOPIFY_REPORTS", rowCount: 3 },
+        { source: "SHOPIFY_REPORTS (prior period)", rowCount: 1 },
       ],
     });
   if (url.pathname.endsWith("/analytics"))

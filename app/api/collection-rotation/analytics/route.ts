@@ -74,13 +74,14 @@ export async function POST(request: NextRequest) {
     for (const source of sources) {
       results.push(await syncCollectionAnalytics(source, lookbackDays));
 
-      // Sales momentum (recent vs. prior period, used by Performance
-      // scoring) is derived entirely from Shopify Reports data, so refresh
-      // the prior-period window alongside the current one.
+      // Keep historical comparisons separate from current scoring. A prior
+      // report outage must not mark the current snapshot as failed.
       if (source === "SHOPIFY_REPORTS") {
-        results.push(
-          await syncCollectionAnalytics(source, lookbackDays, 1)
-        );
+        try {
+          results.push(await syncCollectionAnalytics(source, lookbackDays, 1));
+        } catch {
+          results.push({ source: "SHOPIFY_REPORTS (prior period)", error: "Prior report unavailable" });
+        }
       }
     }
 

@@ -1,87 +1,14 @@
 import assert from "node:assert/strict";
+// This check exercises the real position allocator without opening a connection.
+process.env.DATABASE_URL = "postgresql://test@127.0.0.1:1/test";
 
-// applyControlledPositions() in lib/collection-rotation-plan.ts isn't
-// exported (it's an internal helper the async, DB-backed
-// buildCollectionRotationPlan() calls), so - same approach as the other
-// verify-*.ts scripts in this folder take for logic that can't be invoked
-// directly against a real database - this mirrors its exact placement
-// algorithm as a standalone pure function and exercises it directly.
-//
-// Covers the new "pin to bottom" zone on top of the pre-existing "pin to
-// top" behavior: bottom assignments counting up from the end of the
-// collection, top and bottom zones never overlapping even if requested
-// counts together exceed the collection size, and a product that (invalidly,
-// since the unique DB constraint prevents this in practice) appears in both
-// a top and a bottom rule always resolving to its top placement.
-
-type ControlledRule = {
-  shopifyProductId: string;
-  position: number;
-  zone: "TOP" | "BOTTOM";
-};
-
-type Rotation = {
-  controlledTopCount: number;
-  controlledBottomCount: number;
-  controlledProducts: ControlledRule[];
-};
-
-function applyControlledPositions(
-  productIds: string[],
-  rankedProductIds: string[],
-  rotation: Rotation
-) {
-  const controlledTopCount = Math.min(
-    Math.max(0, rotation.controlledTopCount),
-    productIds.length
-  );
-  const controlledBottomCount = Math.min(
-    Math.max(0, rotation.controlledBottomCount),
-    productIds.length - controlledTopCount
-  );
-  const validIds = new Set(productIds);
-  const usedIds = new Set<string>();
-
-  function collectAssignments(zone: "TOP" | "BOTTOM", zoneCount: number) {
-    return rotation.controlledProducts
-      .filter(
-        (rule) =>
-          rule.zone === zone &&
-          rule.position >= 1 &&
-          rule.position <= zoneCount &&
-          validIds.has(rule.shopifyProductId) &&
-          !usedIds.has(rule.shopifyProductId)
-      )
-      .filter((rule) => {
-        usedIds.add(rule.shopifyProductId);
-        return true;
-      });
-  }
-
-  const topAssignments = collectAssignments("TOP", controlledTopCount);
-  const bottomAssignments = collectAssignments("BOTTOM", controlledBottomCount);
-
-  const remaining = rankedProductIds.filter((productId) => !usedIds.has(productId));
-  const target = new Array<string | null>(productIds.length).fill(null);
-
-  for (const assignment of topAssignments) {
-    target[assignment.position - 1] = assignment.shopifyProductId;
-  }
-
-  for (const assignment of bottomAssignments) {
-    target[target.length - assignment.position] = assignment.shopifyProductId;
-  }
-
-  let remainingIndex = 0;
-
-  for (let index = 0; index < target.length; index += 1) {
-    if (!target[index]) {
-      target[index] = remaining[remainingIndex] ?? null;
-      remainingIndex += 1;
-    }
-  }
-
-  return target.filter((value): value is string => Boolean(value));
+async function verify() {
+const { applyControlledPositions: place } = await import("../lib/collection-rotation-plan");
+function applyControlledPositions(ids: string[], ranked: string[], rotation: Parameters<typeof place>[2]) {
+  return place(ids.map(id => ({
+    id, legacyResourceId: id, title: id, handle: id, status: "ACTIVE", createdAt: "2026-01-01",
+    featuredImage: null, onlineStoreUrl: "https://shop.test/" + id, onlineQuantity: 1, availability: "AVAILABLE",
+  })), ranked, rotation).targetProductIds;
 }
 
 function buildIds(count: number) {
@@ -222,3 +149,7 @@ function buildIds(count: number) {
 }
 
 console.log("Controlled bottom-position verification passed.");
+
+
+}
+void verify();

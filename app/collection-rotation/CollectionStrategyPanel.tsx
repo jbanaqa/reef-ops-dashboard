@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { skippedPinLabels, type PinSkipReason } from "./pin-status";
 
 import {
   STRATEGY_LABELS,
@@ -9,7 +10,9 @@ import {
 } from "@/lib/collection-rotation-scoring";
 
 function sourceLabel(source: string) {
-  return source === "SHOPIFY_REPORTS" ? "Shopify reports" : source.replaceAll("_", " ");
+  if (source === "SHOPIFY_REPORTS") return "Shopify reports";
+  if (source === "SHOPIFY_REPORTS (prior period)") return "Shopify reports (prior period)";
+  return source.replaceAll("_", " ");
 }
 
 type CollectionOption = {
@@ -43,6 +46,19 @@ type Settings = {
   explorationWeight: number;
   analyticsLookbackDays: number;
 };
+
+type RotationPreview = {
+  seed: string;
+  scores: PreviewScore[];
+  runHistoryCount: number;
+  outOfStockCount: number;
+  archivedCount: number;
+  latestSyncs: Array<{ source: string; completedAt: string | null; rowCount: number }>;
+  appliedPins: PreviewPin[];
+  skippedPins: Array<PreviewPin & { reason: PinSkipReason }>;
+};
+
+type PreviewPin = { shopifyProductId: string; zone: string; position: number };
 
 type PreviewScore = {
   productId: string;
@@ -97,7 +113,7 @@ const SCORE_FACTOR_COPY: Record<
   performance:
     "Units sold and revenue vs. the rest of this collection — built entirely from Shopify Reports data, no page-view tracking required.",
   exposure:
-    "How little (or how much) prime real estate this product has gotten in recent rotations.",
+    "Products that appeared farther down the eligible list get a higher score.",
   freshness:
     "How recently this product was added — fades out over about a month.",
   exploration:
@@ -161,8 +177,8 @@ function FactorDetail({
     return (
       <p className="rotation-score-subbreakdown-note">
         {exposure.usedCurrentPositionFallback
-          ? `No saved rotation history yet — estimated from this product's current position, which already gets about ${exposure.averageOpportunityPercent}% of available prime-position opportunity.`
-          : `Appeared in ${exposure.appearedInRuns} of ${exposure.totalRuns} saved rotations, averaging ${exposure.averageOpportunityPercent}% of available prime-position opportunity already received.`}
+          ? `No recent eligible appearances. The current position gives an estimated ${exposure.averageOpportunityPercent}% exposure.`
+          : `Eligible in ${exposure.appearedInRuns} of ${exposure.totalRuns} saved rotations. Estimated exposure averaged ${exposure.averageOpportunityPercent}% across those appearances.`}
       </p>
     );
   }
@@ -181,8 +197,8 @@ function FactorDetail({
   return (
     <p className="rotation-score-subbreakdown-note">
       Deterministic hash of &ldquo;{exploration.seed}:{exploration.productId}
-      &rdquo; → {score.exploration}. Same seed always gives the same nudge; a
-      new shuffle seed gives a new one.
+      &rdquo; → {score.exploration}. Each product gets the same nudge until
+      the seed changes.
     </p>
   );
 }
@@ -238,15 +254,15 @@ function ScoreBreakdown({
         <div className="rotation-score-detail-grid">
           <div>
             <span>Purchases</span>
-            <strong>{score.metrics.purchases.toLocaleString()}</strong>
+            <strong>{weights.performanceWeight ? score.metrics.purchases.toLocaleString() : "—"}</strong>
           </div>
           <div>
             <span>Units sold</span>
-            <strong>{score.metrics.unitsSold.toLocaleString()}</strong>
+            <strong>{weights.performanceWeight ? score.metrics.unitsSold.toLocaleString() : "—"}</strong>
           </div>
           <div>
             <span>Revenue</span>
-            <strong>{formatCurrency(score.metrics.revenue)}</strong>
+            <strong>{weights.performanceWeight ? formatCurrency(score.metrics.revenue) : "—"}</strong>
           </div>
           <div>
             <span>Product age</span>
@@ -256,18 +272,16 @@ function ScoreBreakdown({
           </div>
         </div>
         <p className="rotation-score-detail-note">
-          Sources:{" "}
-          {score.metrics.sources.length > 0
-            ? score.metrics.sources.map(sourceLabel).join(", ")
-            : "none yet (cold start)"}{" "}
-          · Last synced: {formatSyncedAt(score.metrics.newestSyncAt)}
+          {weights.performanceWeight
+            ? `${score.metrics.sources.map(sourceLabel).join(", ")} · Last synced ${formatSyncedAt(score.metrics.newestSyncAt)}`
+            : "Sales were excluded because performance has zero weight."}
         </p>
       </div>
 
       <div className="rotation-score-detail-section">
-        <h5>How the four factors scored</h5>
+        <h5>Ranking factors</h5>
         <div className="rotation-score-factor-grid">
-          {factors.map((factor) => (
+          {factors.filter((factor) => factor.weight > 0).map((factor) => (
             <div key={factor.key} className="rotation-score-factor">
               <div className="rotation-score-factor-heading">
                 <strong>{factor.label}</strong>
@@ -286,7 +300,7 @@ function ScoreBreakdown({
         <h5>The math</h5>
         <p className="rotation-score-formula">
           (
-          {factors
+          {factors.filter((factor) => factor.weight > 0)
             .map((factor) => `${factor.value} × ${factor.weight}`)
             .join(" + ")}
           ) ÷ 100 = <strong>{score.score}</strong>
@@ -316,11 +330,11 @@ const STRATEGY_COPY: Record<Strategy, string> = {
   BALANCED:
     "Balances recent demand with fair exposure, newer products, and controlled exploration.",
   PERFORMANCE:
-    "Leans toward products already showing sales and shopper intent while retaining some rotation.",
+    "Favors units sold and revenue while retaining some rotation.",
   DISCOVERY:
     "Gives buried and newer products more opportunity without ignoring performance.",
   RANDOM:
-    "Keeps the original fully random behavior. Controlled positions still stay fixed.",
+    "Randomizes eligible products around available pins.",
   CUSTOM: "Use your own weights. The four values must add up to 100.",
 };
 
@@ -359,26 +373,18 @@ export default function CollectionStrategyPanel({
     analyticsLookbackDays: 30,
     ...presetWeights("BALANCED"),
   });
-  const [scores, setPreviewScores] = useState<PreviewScore[]>([]);
-  const [previewMeta, setPreviewMeta] = useState<{
-    seed: string;
-    confidence: string;
-    sources: string[];
-    runHistoryCount: number;
-    outOfStockCount: number;
-    archivedCount: number;
-  } | null>(null);
-  // The preview endpoint already returns every product in the collection,
-  // scored and sorted by proposed position (i.e. descending overall score) -
-  // the top-12 table just slices it. "View all" reuses that same array and
-  // paginates it instead of re-fetching anything.
+  const [previewMeta, setPreviewMeta] = useState<RotationPreview | null>(null);
+  const scores = previewMeta?.scores ?? [];
+  const salesReport = previewMeta?.latestSyncs.find((sync) => sync.source === "SHOPIFY_REPORTS");
+  const appliedPins = useMemo(
+    () => new Set(previewMeta?.appliedPins.map((pin) => pin.shopifyProductId)),
+    [previewMeta],
+  );
+  // The server returns eligible products in proposed order, including pins.
   const [viewAllProducts, setViewAllProducts] = useState(false);
   const [productSearch, setProductSearch] = useState("");
   const [productPage, setProductPage] = useState(0);
-  const setScores = useCallback((next: PreviewScore[]) => {
-    setPreviewScores(next);
-    setProductPage(0);
-  }, []);
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [availability, setAvailability] = useState({
     shopifyReports: true,
     ga4: false,
@@ -419,10 +425,7 @@ export default function CollectionStrategyPanel({
       freshnessWeight: preset.freshnessWeight,
       explorationWeight: preset.explorationWeight,
     }));
-    setScores([]);
-    setPreviewMeta(null);
-
-    if (activeCollectionId) onPreviewSeedChange?.(activeCollectionId, null);
+    resetPreview();
   }
 
   async function saveWeightPreset() {
@@ -489,19 +492,23 @@ export default function CollectionStrategyPanel({
   const activeCollectionId =
     requestedCollectionId || collectionId || orderedCollections[0]?.id || "";
 
+  const resetPreview = useCallback(() => {
+    setPreviewMeta(null);
+    setProductPage(0);
+    setMessage("");
+    setError("");
+    if (activeCollectionId) onPreviewSeedChange?.(activeCollectionId, null);
+  }, [activeCollectionId, onPreviewSeedChange]);
+
   useEffect(() => {
     if (!activeCollectionId) return;
     let cancelled = false;
 
-    // A different collection is now active, so any previously-generated
-    // preview seed no longer applies to whatever gets shuffled next.
-    onPreviewSeedChange?.(activeCollectionId, null);
-
     Promise.resolve().then(() => {
       if (!cancelled) {
         setBusy("settings");
-        setScores([]);
-        setPreviewMeta(null);
+        setSettingsLoaded(false);
+        resetPreview();
 
         setViewAllProducts(false);
         setProductSearch("");
@@ -527,6 +534,7 @@ export default function CollectionStrategyPanel({
         if (cancelled) return;
         setSettings(strategyData.settings);
         setAvailability(analyticsData.availability);
+        setSettingsLoaded(true);
       })
       .catch((loadError) => {
         if (!cancelled) {
@@ -544,7 +552,7 @@ export default function CollectionStrategyPanel({
     return () => {
       cancelled = true;
     };
-  }, [activeCollectionId, onPreviewSeedChange, setScores]);
+  }, [activeCollectionId, resetPreview]);
 
   const weightTotal =
     settings.performanceWeight +
@@ -578,12 +586,7 @@ export default function CollectionStrategyPanel({
       strategy,
       ...(strategy === "CUSTOM" ? {} : presetWeights(strategy)),
     }));
-    setScores([]);
-    setPreviewMeta(null);
-
-    // The scoring configuration just changed, so any earlier preview seed
-    // was computed against settings that no longer apply.
-    if (activeCollectionId) onPreviewSeedChange?.(activeCollectionId, null);
+    resetPreview();
   }
 
   function updateWeight(field: keyof Settings, value: number) {
@@ -592,10 +595,7 @@ export default function CollectionStrategyPanel({
       strategy: "CUSTOM",
       [field]: Math.min(100, Math.max(0, Math.round(value || 0))),
     }));
-    setScores([]);
-    setPreviewMeta(null);
-
-    if (activeCollectionId) onPreviewSeedChange?.(activeCollectionId, null);
+    resetPreview();
   }
 
   async function saveSettings() {
@@ -615,7 +615,7 @@ export default function CollectionStrategyPanel({
           }),
         }),
       );
-      setMessage("Strategy saved. Scheduled and manual rotations now use it.");
+      setMessage("Strategy saved for future rotations.");
       return true;
     } catch (saveError) {
       setError(
@@ -632,8 +632,7 @@ export default function CollectionStrategyPanel({
   async function buildPreview() {
     if (!activeCollectionId) return;
     setBusy("preview");
-    setError("");
-    setMessage("");
+    resetPreview();
 
     try {
       const saved = await saveSettings();
@@ -641,27 +640,18 @@ export default function CollectionStrategyPanel({
       setBusy("preview");
       const data = await readJson<{
         ok: true;
-        preview: {
-          seed: string;
-          scores: PreviewScore[];
-          confidence: string;
-          sources: string[];
-          runHistoryCount: number;
-          outOfStockCount: number;
-          archivedCount: number;
-        };
+        preview: RotationPreview;
       }>(
         await fetch(
           `/api/collection-rotation/preview?collectionId=${encodeURIComponent(activeCollectionId)}`,
           { cache: "no-store" },
         ),
       );
-      setScores(data.preview.scores);
       setPreviewMeta(data.preview);
 
-      onPreviewSeedChange?.(activeCollectionId, data.preview.seed);
+      if (data.preview.scores.length > 0) onPreviewSeedChange?.(activeCollectionId, data.preview.seed);
       setMessage(
-        "Preview ready. Nothing has been changed in Shopify yet — shuffling this collection now, without changing anything above first, will apply exactly this order.",
+        "Strategy saved. This preview leaves Shopify’s order unchanged. Availability, sales and recent rotations can change the final order.",
       );
     } catch (previewError) {
       setError(
@@ -676,14 +666,13 @@ export default function CollectionStrategyPanel({
 
   async function syncAnalytics() {
     setBusy("analytics");
-    setError("");
-    setMessage("");
+    resetPreview();
 
     try {
       const sources = ["SHOPIFY_REPORTS", ...(availability.ga4 ? ["GA4"] : [])];
       const data = await readJson<{
         ok: true;
-        results: Array<{ source: string; rowCount: number }>;
+        results: Array<{ source: string; rowCount: number; error?: string }>;
       }>(
         await fetch("/api/collection-rotation/analytics", {
           method: "POST",
@@ -695,16 +684,10 @@ export default function CollectionStrategyPanel({
         }),
       );
       setMessage(
-        `Analytics refreshed: ${data.results
-          .map((result) => `${sourceLabel(result.source)} ${result.rowCount} products`)
+        `${settings.analyticsLookbackDays}-day analytics refreshed. ${data.results
+          .map((result) => result.error ? result.error : `${sourceLabel(result.source)} · ${result.rowCount} ${result.rowCount === 1 ? "row" : "rows"}`)
           .join(" · ")}.`,
       );
-      setScores([]);
-      setPreviewMeta(null);
-
-      // The data behind any earlier preview just changed, so that seed no
-      // longer reflects what a fresh preview would produce.
-      if (activeCollectionId) onPreviewSeedChange?.(activeCollectionId, null);
     } catch (syncError) {
       setError(
         syncError instanceof Error
@@ -724,7 +707,7 @@ export default function CollectionStrategyPanel({
             {collections.find((c) => c.id === activeCollectionId)?.title || "Ranking strategy"}
           </h3>
           <p className="card-description">
-            Choose a strategy, then preview the order. Fixed positions take priority.
+            Preview saves your strategy for future rotations. Available pins take priority.
           </p>
         </div>
         {!requestedCollectionId && (
@@ -733,6 +716,7 @@ export default function CollectionStrategyPanel({
             <select
               className="form-select"
               value={activeCollectionId}
+              disabled={Boolean(busy)}
               onChange={(event) => setCollectionId(event.target.value)}
             >
               {orderedCollections.map((collection) => (
@@ -762,6 +746,7 @@ export default function CollectionStrategyPanel({
               settings.strategy === strategy ? "is-active" : ""
             }`}
             aria-pressed={settings.strategy === strategy}
+            disabled={Boolean(busy) || !settingsLoaded}
             onClick={() => chooseStrategy(strategy)}
           >
             <strong>{STRATEGY_LABELS[strategy]}</strong>
@@ -787,7 +772,7 @@ export default function CollectionStrategyPanel({
               min="0"
               max="100"
               value={settings[field]}
-              disabled={settings.strategy !== "CUSTOM"}
+              disabled={settings.strategy !== "CUSTOM" || Boolean(busy)}
               onChange={(event) =>
                 updateWeight(field, Number(event.target.value))
               }
@@ -798,7 +783,7 @@ export default function CollectionStrategyPanel({
                 min="0"
                 max="100"
                 value={settings[field]}
-                disabled={settings.strategy !== "CUSTOM"}
+                disabled={settings.strategy !== "CUSTOM" || Boolean(busy)}
                 onChange={(event) =>
                   updateWeight(field, Number(event.target.value))
                 }
@@ -829,6 +814,7 @@ export default function CollectionStrategyPanel({
                 <button
                   type="button"
                   className="rotation-weight-preset-apply"
+                  disabled={Boolean(busy) || !settingsLoaded}
                   title={`${preset.performanceWeight}/${preset.exposureWeight}/${preset.freshnessWeight}/${preset.explorationWeight} (performance/exposure/freshness/exploration)`}
                   onClick={() => applyWeightPreset(preset)}
                 >
@@ -891,12 +877,12 @@ export default function CollectionStrategyPanel({
             aria-label="Analytics data window"
             className="form-select"
             value={settings.analyticsLookbackDays}
-            onChange={(event) =>
-              setSettings((current) => ({
-                ...current,
-                analyticsLookbackDays: Number(event.target.value),
-              }))
-            }
+            disabled={Boolean(busy) || !settingsLoaded}
+            onChange={(event) => {
+              const analyticsLookbackDays = Number(event.target.value);
+              setSettings((current) => ({ ...current, analyticsLookbackDays }));
+              resetPreview();
+            }}
           >
             <option value={14}>Last 14 days</option>
             <option value={30}>Last 30 days</option>
@@ -905,14 +891,17 @@ export default function CollectionStrategyPanel({
           </select>
         </div>
         <p>
-          Shopify sales: ready · GA4 behavior:{" "}
-          {availability.ga4 ? "configured" : "not connected"}
+          {settings.performanceWeight === 0
+            ? "This strategy does not use sales."
+            : salesReport?.completedAt
+              ? `Preview used the ${settings.analyticsLookbackDays}-day Shopify report synced ${formatSyncedAt(salesReport.completedAt)}.`
+              : "Preview checks the selected Shopify sales window. Refresh analytics if the report is missing or stale."}
         </p>
         <button
           type="button"
           className="button button-secondary"
           onClick={() => void syncAnalytics()}
-          disabled={Boolean(busy)}
+          disabled={Boolean(busy) || !settingsLoaded}
         >
           {busy === "analytics" ? "Refreshing..." : "Refresh analytics"}
         </button>
@@ -934,7 +923,7 @@ export default function CollectionStrategyPanel({
         <button
           type="button"
           className="button button-secondary"
-          disabled={Boolean(busy) || weightTotal !== 100}
+          disabled={Boolean(busy) || !settingsLoaded || weightTotal !== 100}
           onClick={() => void saveSettings()}
         >
           {busy === "save" ? "Saving..." : "Save strategy"}
@@ -942,37 +931,46 @@ export default function CollectionStrategyPanel({
         <button
           type="button"
           className="button button-primary"
-          disabled={Boolean(busy) || weightTotal !== 100}
+          disabled={Boolean(busy) || !settingsLoaded || weightTotal !== 100}
           onClick={() => void buildPreview()}
         >
           {busy === "preview" ? "Building preview..." : "Preview next rotation"}
         </button>
       </div>
 
-      {scores.length > 0 ? (
+      {previewMeta ? (
         <div className="rotation-score-preview">
           <div className="rotation-score-heading">
             <div>
               <h4>
-                {viewAllProducts
-                  ? `All ${scores.length} scored product${scores.length === 1 ? "" : "s"}, ranked by overall score`
-                  : "Proposed first 12 products"}
+                {!scores.length ? "No eligible products" : viewAllProducts
+                  ? "Proposed product order"
+                  : `First ${Math.min(12, scores.length)} in proposed order`}
               </h4>
               <p>
-                {viewAllProducts
-                  ? "Every in-stock, active product in this collection with its full score breakdown, sorted highest to lowest — exactly the order the next shuffle would apply."
-                  : "These are the products customers see first in collection grids and featured sliders."}
+                {scores.length
+                  ? "Fixed positions can place a product ahead of one with a higher score."
+                  : "The collection has no products available for ranking."}
               </p>
             </div>
-            <span
-              className={`rotation-confidence is-${previewMeta?.confidence.toLowerCase()}`}
-            >
-              {previewMeta?.confidence} data confidence
+            <span className="rotation-confidence">
+              {scores.length} eligible
             </span>
           </div>
 
-          {previewMeta &&
-          (previewMeta.outOfStockCount > 0 || previewMeta.archivedCount > 0) ? (
+          {previewMeta.skippedPins.length > 0 && (
+            <div className="cr-pin-notice">
+              <strong>Skipped pins</strong> · These resume automatically when eligible.
+              <ul>
+                {previewMeta.skippedPins.map((pin) => (
+                  <li key={`${pin.zone}-${pin.position}`}>
+                    {pin.zone === "TOP" ? "Top" : "Bottom"} {pin.position} · {skippedPinLabels[pin.reason]}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {(previewMeta.outOfStockCount > 0 || previewMeta.archivedCount > 0) ? (
             <p className="rotation-score-detail-note rotation-out-of-stock-note rotation-score-oos-summary">
               {[
                 previewMeta.outOfStockCount > 0
@@ -984,13 +982,11 @@ export default function CollectionStrategyPanel({
               ]
                 .filter(Boolean)
                 .join(" and ")}{" "}
-              excluded from scoring — Shopify wouldn&apos;t show or sell them in
-              a top slot anyway, so they&apos;re left out of the ranking
-              entirely and moved to the end of the collection instead.
+              excluded from scoring and placed after eligible products.
             </p>
           ) : null}
 
-          <div className="rotation-score-view-controls">
+          {scores.length > 0 && <div className="rotation-score-view-controls">
             <div className="rotation-score-view-toggle">
               <button
                 type="button"
@@ -1029,7 +1025,7 @@ export default function CollectionStrategyPanel({
                 placeholder="Search by product title"
               />
             ) : null}
-          </div>
+          </div>}
 
           <div className="cr-ranked-products">
             {displayedScores.map((score) => (
@@ -1043,6 +1039,7 @@ export default function CollectionStrategyPanel({
                     <p>
                       Previously #{score.previousPosition} <span>→</span>{" "}
                       Proposed #{score.proposedPosition}
+                      {appliedPins.has(score.productId) && " · Pinned"}
                     </p>
                   </div>
                   <strong className="cr-score-value">
@@ -1052,7 +1049,7 @@ export default function CollectionStrategyPanel({
                 </div>
                 <div className="cr-score-factors">
                   <span>
-                    Performance <strong>{score.performance}</strong>
+                    Performance <strong>{salesReport ? score.performance : "—"}</strong>
                   </span>
                   <span>
                     Exposure <strong>{score.exposure}</strong>
@@ -1069,18 +1066,18 @@ export default function CollectionStrategyPanel({
                     Why this position? ·{" "}
                     {score.metrics.sources.length
                       ? score.metrics.sources.map(sourceLabel).join(", ")
-                      : "No analytics data"}
+                      : salesReport ? "No reported sales" : "No sales report used"}
                   </summary>
                   <ScoreBreakdown score={score} weights={settings} />
                 </details>
               </div>
             ))}
-            {displayedScores.length === 0 && (
+            {scores.length > 0 && displayedScores.length === 0 && (
               <p>No products match this search.</p>
             )}
           </div>
 
-          {viewAllProducts ? (
+          {viewAllProducts && scores.length > 0 ? (
             <div className="rotation-score-pagination">
               <button
                 type="button"
@@ -1115,8 +1112,8 @@ export default function CollectionStrategyPanel({
           ) : null}
 
           <p className="rotation-score-note">
-            Exposure reflects product positions, not page views. It gives extra
-            weight to the first 12 spots across the last 3 days
+            Exposure estimates visibility from eligible positions in the last 3 days,
+            giving extra weight to the first 12 spots
             ({previewMeta?.runHistoryCount ?? 0} saved rotation{previewMeta?.runHistoryCount === 1 ? "" : "s"}).
           </p>
         </div>
