@@ -1,4 +1,4 @@
-import { hydrateRotationAvailability, rotationRead } from "./collection-rotation-availability";
+import { hydrateRotationAvailability, isDealBusters, rotationRead } from "./collection-rotation-availability";
 import type { Prisma } from "@/app/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { buildCollectionRotationPlan } from "@/lib/collection-rotation-plan";
@@ -671,7 +671,8 @@ export async function getCollectionWithProducts(
 
 export async function getCollectionForRotation(collectionId: string) {
   const collection = await getCollectionWithProducts(collectionId);
-  return { ...collection, products: await hydrateRotationAvailability(collection.products) };
+  const prices = isDealBusters(getShopifyShopDomain(), collection.id);
+  return { ...collection, products: await hydrateRotationAvailability(collection.products, prices) };
 }
 
 async function ensureManualSortOrder(
@@ -937,6 +938,7 @@ export async function shuffleCollection(
         latestProductIds
       ) || latestCollection.products.some((p, i) =>
         p.availability !== originalCollection.products[i].availability ||
+        p.minimumDiscount !== originalCollection.products[i].minimumDiscount ||
         p.onlineQuantity !== originalCollection.products[i].onlineQuantity)
     ) {
       plan = await buildCollectionRotationPlan({

@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
-import type { RotationProduct } from "./collection-rotation-availability";
+import { isDealBusters, type RotationProduct } from "./collection-rotation-availability";
+import { fillDealGap } from "./deal-busters-gap";
 import { readRotationSalesSnapshot } from "./collection-rotation-analytics";
 import { EXPOSURE_BASIS, eligibleRunOrders, loadExposureHistory } from "./collection-exposure-history";
 import {
@@ -12,6 +13,7 @@ import {
 
 type RotationConfiguration = {
   id: string;
+  shopifyCollectionId: string;
   strategy: string;
   performanceWeight: number;
   exposureWeight: number;
@@ -134,11 +136,33 @@ export async function buildCollectionRotationPlan(input: {
     realPositions: new Map(products.map((p, i) => [p.id, i + 1])),
   });
   const positions = applyControlledPositions(products, scores.map(s => s.productId), rotation);
+  let dealBustersDiscovery;
+  if (isDealBusters(shop, rotation.shopifyCollectionId)) {
+    const discounts = new Map<string, number>();
+    for (const p of inStock) {
+      if (typeof p.minimumDiscount === "number") discounts.set(p.id, p.minimumDiscount);
+    }
+    const { order, ...decision } = fillDealGap({
+      order: positions.targetProductIds, eligibleCount: inStock.length,
+      pinned: new Set(positions.appliedPins.map(p => p.shopifyProductId)),
+      discounts, runOrders,
+    });
+    dealBustersDiscovery = {
+      version: 1,
+      ...decision,
+      before: positions.targetProductIds.slice(0, Math.min(4,inStock.length)).map(id => ({
+        productId: id, discount: discounts.get(id) ?? null,
+      })),
+      promotedDiscount: decision.promotedId ? discounts.get(decision.promotedId) ?? null : null,
+    };
+    positions.targetProductIds = order;
+  }
   const ranks = new Map(positions.targetProductIds.map((id, i) => [id, i + 1]));
   for (const score of scores) score.proposedPosition = ranks.get(score.productId)!;
   scores.sort((a, b) => a.proposedPosition - b.proposedPosition);
   return {
     ...positions, seed, scores, weights, sources, strategy: rotation.strategy as RotationStrategy,
+    ...(dealBustersDiscovery ? { dealBustersDiscovery } : {}),
     confidence: sales ? "MEDIUM" : "LOW",
     exposureBasis: EXPOSURE_BASIS,
     runHistoryCount: runOrders.length,
